@@ -1,7 +1,7 @@
 import { LockClosedIcon, MobileIcon, PersonIcon } from "@radix-ui/react-icons";
 import { Callout } from "@radix-ui/themes";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { ApiError } from "@/shared/api/api-error";
 import { useAppForm } from "@/shared/lib/form/use-app-form";
@@ -16,8 +16,10 @@ import { DUPLICATE_MOBILE_MESSAGE } from "../mobile";
 import { useRegister } from "../mutations/use-register";
 import { registerSchema } from "../validators/register.schema";
 import { AuthPageShell } from "./AuthPageShell";
+import { OtpLogin } from "./OtpLogin";
 
 function RegisterComponent() {
+  const [method, setMethod] = useState<"otp" | "password">("otp");
   const registerMutation = useRegister();
   const submittingRef = useRef(false);
   const form = useAppForm({
@@ -43,36 +45,63 @@ function RegisterComponent() {
     : null;
 
   return (
-    <AuthPageShell title="ساخت حساب تنظیم" description="در حال حاضر فقط اطلاعات ورود نیاز است و می‌توانید جزئیات پروفایل خود را بعداً تکمیل کنید." badge="راه‌اندازی سریع مدیریت موجودی و کسب‌وکار" descriptionAfterBadge switchText="از قبل حساب دارید؟" switchLabel="وارد شوید" switchTo="/auth/login" trustText={<>پیش از ساخت حساب، <RouterLink to="/legal/terms">وضعیت قوانین استفاده</RouterLink> و <RouterLink to="/legal/privacy">حریم خصوصی</RouterLink> را مرور کنید. متن حقوقی نهایی هنوز نیازمند تأیید است.</>}>
+    <AuthPageShell title="ساخت حساب تنظیم" description="با شماره موبایل (سریع و بدون رمز) یا با نام کاربری و رمز عبور حساب بسازید." badge="راه‌اندازی سریع مدیریت موجودی و کسب‌وکار" descriptionAfterBadge switchText="از قبل حساب دارید؟" switchLabel="وارد شوید" switchTo="/auth/login" trustText={<>پیش از ساخت حساب، <RouterLink to="/legal/terms">وضعیت قوانین استفاده</RouterLink> و <RouterLink to="/legal/privacy">حریم خصوصی</RouterLink> را مرور کنید. متن حقوقی نهایی هنوز نیازمند تأیید است.</>}>
       <section className="auth-card" aria-label="فرم ساخت حساب">
-        {serverError ? <Callout.Root color="red" dir="rtl" className="auth-server-error" role="alert"><Callout.Text>{serverError}</Callout.Text></Callout.Root> : null}
-        <Form className="auth-form" dir="rtl" noValidate isDirty={form.isDirty} isSubmitting={registerMutation.isPending} onSubmit={preventEventHandler(form.submit)}>
-          <div className="auth-field">
-            <label className="auth-field-label" htmlFor="register-username"><PersonIcon /> نام کاربری</label>
-            <TextInput id="register-username" className="auth-input" name="username" autoComplete="username" dir="ltr" placeholder="مثلاً tanzim.store" value={form.values.username} onChange={form.handleChange} aria-invalid={Boolean(form.errors.username)} aria-describedby="register-username-help" />
-            <p id="register-username-help" className={form.errors.username ? "auth-field-error" : "auth-field-description"}>{form.errors.username ?? "نامی یکتا و به‌یادماندنی برای ورود به حساب خود انتخاب کنید."}</p>
-          </div>
+        <div className="auth-method-tabs" role="tablist" aria-label="روش ثبت‌نام">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={method === "otp"}
+            className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
+            onClick={() => setMethod("otp")}
+          >
+            <MobileIcon /> ثبت‌نام سریع با پیامک (OTP)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={method === "password"}
+            className={`auth-method-tab ${method === "password" ? "auth-method-tab--active" : ""}`}
+            onClick={() => setMethod("password")}
+          >
+            <LockClosedIcon /> ثبت‌نام با رمز عبور
+          </button>
+        </div>
 
-          <div className="auth-field">
-            <label className="auth-field-label" htmlFor="register-phone"><MobileIcon /> شماره موبایل</label>
-            <TextInput id="register-phone" className="auth-input" name="phone" inputMode="numeric" autoComplete="tel" dir="ltr" placeholder="مثلاً ۰۹۱۲۳۴۵۶۷۸۹" value={form.values.phone} onChange={form.handleChange} aria-invalid={Boolean(form.errors.phone)} aria-describedby="register-phone-help" />
-            <p id="register-phone-help" className={form.errors.phone ? "auth-field-error" : "auth-field-description"}>{form.errors.phone ?? "برای دریافت اطلاعیه‌ها و امنیت حساب استفاده می‌شود."}</p>
-          </div>
+        {method === "otp" ? (
+          <OtpLogin />
+        ) : (
+          <>
+            {serverError ? <Callout.Root color="red" dir="rtl" className="auth-server-error" role="alert"><Callout.Text>{serverError}</Callout.Text></Callout.Root> : null}
+            <Form className="auth-form" dir="rtl" noValidate isDirty={form.isDirty} isSubmitting={registerMutation.isPending} onSubmit={preventEventHandler(form.submit)}>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="register-username"><PersonIcon /> نام کاربری</label>
+                <TextInput id="register-username" className="auth-input" name="username" autoComplete="username" dir="ltr" placeholder="مثلاً tanzim.store" value={form.values.username} onChange={form.handleChange} aria-invalid={Boolean(form.errors.username)} aria-describedby="register-username-help" />
+                <p id="register-username-help" className={form.errors.username ? "auth-field-error" : "auth-field-description"}>{form.errors.username ?? "نامی یکتا و به‌یادماندنی برای ورود به حساب خود انتخاب کنید."}</p>
+              </div>
 
-          <div className="auth-field">
-            <label className="auth-field-label" htmlFor="register-password"><LockClosedIcon /> رمز عبور</label>
-            <PasswordInput id="register-password" className="auth-input" name="password" eyeSide="left" autoComplete="new-password" placeholder="رمز عبور خود را وارد کنید" value={form.values.password} onChange={form.handleChange} aria-invalid={Boolean(form.errors.password)} aria-describedby="register-password-help" />
-            <p id="register-password-help" className={form.errors.password ? "auth-field-error" : "auth-field-description"}>{form.errors.password ?? "حداقل ۸ کاراکتر، شامل حرف بزرگ، حرف کوچک و عدد."}</p>
-          </div>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="register-phone"><MobileIcon /> شماره موبایل</label>
+                <TextInput id="register-phone" className="auth-input" name="phone" inputMode="numeric" autoComplete="tel" dir="ltr" placeholder="مثلاً ۰۹۱۲۳۴۵۶۷۸۹" value={form.values.phone} onChange={form.handleChange} aria-invalid={Boolean(form.errors.phone)} aria-describedby="register-phone-help" />
+                <p id="register-phone-help" className={form.errors.phone ? "auth-field-error" : "auth-field-description"}>{form.errors.phone ?? "برای دریافت اطلاعیه‌ها و امنیت حساب استفاده می‌شود."}</p>
+              </div>
 
-          <div className="auth-field">
-            <label className="auth-field-label" htmlFor="register-repeat-password"><LockClosedIcon /> تکرار رمز عبور</label>
-            <PasswordInput id="register-repeat-password" className="auth-input" name="repeatPassword" eyeSide="left" autoComplete="new-password" placeholder="رمز عبور را دوباره وارد کنید" value={form.values.repeatPassword} onChange={form.handleChange} aria-invalid={Boolean(form.errors.repeatPassword)} aria-describedby={form.errors.repeatPassword ? "register-repeat-password-error" : undefined} />
-            {form.errors.repeatPassword ? <p id="register-repeat-password-error" className="auth-field-error">{form.errors.repeatPassword}</p> : null}
-          </div>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="register-password"><LockClosedIcon /> رمز عبور</label>
+                <PasswordInput id="register-password" className="auth-input" name="password" eyeSide="left" autoComplete="new-password" placeholder="رمز عبور خود را وارد کنید" value={form.values.password} onChange={form.handleChange} aria-invalid={Boolean(form.errors.password)} aria-describedby="register-password-help" />
+                <p id="register-password-help" className={form.errors.password ? "auth-field-error" : "auth-field-description"}>{form.errors.password ?? "حداقل ۸ کاراکتر، شامل حرف بزرگ، حرف کوچک و عدد."}</p>
+              </div>
 
-          <Button type="submit" className="auth-submit" loading={registerMutation.isPending}>ساخت حساب</Button>
-        </Form>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="register-repeat-password"><LockClosedIcon /> تکرار رمز عبور</label>
+                <PasswordInput id="register-repeat-password" className="auth-input" name="repeatPassword" eyeSide="left" autoComplete="new-password" placeholder="رمز عبور را دوباره وارد کنید" value={form.values.repeatPassword} onChange={form.handleChange} aria-invalid={Boolean(form.errors.repeatPassword)} aria-describedby={form.errors.repeatPassword ? "register-repeat-password-error" : undefined} />
+                {form.errors.repeatPassword ? <p id="register-repeat-password-error" className="auth-field-error">{form.errors.repeatPassword}</p> : null}
+              </div>
+
+              <Button type="submit" className="auth-submit" loading={registerMutation.isPending}>ساخت حساب</Button>
+            </Form>
+          </>
+        )}
       </section>
     </AuthPageShell>
   );
