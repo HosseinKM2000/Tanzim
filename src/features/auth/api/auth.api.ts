@@ -6,9 +6,31 @@ import type {
   AuthResponse,
   LoginPayload,
   RegisterPayload,
+  OtpRequestPayload,
+  OtpRequestResponse,
+  OtpVerifyPayload,
   UpdateProfilePayload,
 } from "../types";
 import { normalizeUser } from "../normalize-user";
+
+export async function requestOtp(payload: OtpRequestPayload): Promise<OtpRequestResponse> {
+  return apiFetch<OtpRequestResponse>("/auth/otp/request", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export async function verifyOtp(payload: OtpVerifyPayload): Promise<AuthResponse> {
+  const response = await apiFetch<AuthResponse>("/auth/otp/verify", {
+    method: "POST",
+    json: {
+      phone: payload.phone,
+      code: payload.code,
+      device_fingerprint: getDeviceFingerprint(),
+    },
+  });
+  return { ...response, user: normalizeUser(response.user) };
+}
 
 export async function login(payload: LoginPayload): Promise<AuthResponse> {
   const credentials = {

@@ -105,6 +105,35 @@ class PasswordRecoveryResponse(BaseModel):
     delivery_available: bool = False
 
 
+class OtpRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("phone")
+    @classmethod
+    def clean_phone(cls, value: str) -> str:
+        return value.strip()
+
+
+class OtpRequestResponse(BaseModel):
+    success: bool = True
+    cooldown: int = 60
+    expires_in: int = 180
+    message: str = "کد ورود یکبار مصرف ارسال شد"
+
+
+class OtpVerifyRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+    code: str = Field(min_length=4, max_length=10)
+    device_fingerprint: str = Field(min_length=1, max_length=255)
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("phone", "code", "device_fingerprint")
+    @classmethod
+    def clean_fields(cls, value: str) -> str:
+        return value.strip()
+
+
 class UserUpdate(BaseModel):
     first_name: str | None = Field(default=None, min_length=1, max_length=120)
     last_name: str | None = Field(default=None, min_length=1, max_length=120)

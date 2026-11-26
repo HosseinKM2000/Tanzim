@@ -117,6 +117,11 @@ class Settings:
     DONGI_CHAT_URL: str = os.getenv("DONGI_CHAT_URL", "http://127.0.0.1:8031/v1/chat/completions")
     DONGI_CHAT_PUBLIC_URL: str = os.getenv("DONGI_CHAT_PUBLIC_URL", "https://chat.dongi.ir/v1/chat/completions")
     AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "gemini-1.5-flash")
+    KAVENEGAR_API_KEY: str = os.getenv("KAVENEGAR_API_KEY", "")
+    KAVENEGAR_OTP_TEMPLATE: str = os.getenv("KAVENEGAR_OTP_TEMPLATE", "tanzim-verify")
+    SMSIR_API_KEY: str = os.getenv("SMSIR_API_KEY", "")
+    SMSIR_TEMPLATE_ID: str = os.getenv("SMSIR_TEMPLATE_ID", "")
+    OTP_DEMO_CODE: str = os.getenv("OTP_DEMO_CODE", "12345")
 
 
 settings = Settings()

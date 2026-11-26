@@ -58,6 +58,23 @@ export type RegisterPayload = {
   password: string;
 };
 
+export type OtpRequestPayload = {
+  phone: string;
+};
+
+export type OtpRequestResponse = {
+  success: boolean;
+  cooldown: number;
+  expires_in: number;
+  message: string;
+};
+
+export type OtpVerifyPayload = {
+  phone: string;
+  code: string;
+  remember?: boolean;
+};
+
 export type UpdateProfilePayload = {
   first_name?: string;
   last_name?: string;

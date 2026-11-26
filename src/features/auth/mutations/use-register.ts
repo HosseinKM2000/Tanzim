@@ -11,6 +11,8 @@ import {
   login,
   logout,
   register,
+  requestOtp,
+  verifyOtp,
   updatePassword,
   updateProfile,
 } from "../api/auth.api";
@@ -56,6 +58,50 @@ export function useLogin() {
 
       await syncMetadataStorage.set("product-sync-initialized", 0);
 
+      await syncService.sync();
+
+      queryClient.setQueryData(authKeys.me, data.user);
+
+      await queryClient.invalidateQueries({
+        queryKey: authKeys.me,
+      });
+
+      toast.success("با موفقیت وارد شدید");
+
+      navigate({
+        to: "/dashboard",
+      });
+    },
+  });
+}
+
+export function useRequestOtp() {
+  return useMutation({
+    mutationFn: requestOtp,
+  });
+}
+
+export function useVerifyOtp() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: verifyOtp,
+
+    onSuccess: async (data: AuthResponse, variables) => {
+      setToken(data.access_token, variables.remember ?? true);
+      transitionToAccount(queryClient, data.user);
+
+      if (data.user.temporary_password_required) {
+        queryClient.setQueryData(authKeys.me, data.user);
+        toast.warning("برای ادامه رمز عبور موقت را تغییر دهید");
+        await navigate({ to: "/setting/security" });
+        return;
+      }
+
+      await entitlementService.verify();
+      await syncMetadataStorage.set("product-sync-cursor", 0);
+      await syncMetadataStorage.set("product-sync-initialized", 0);
       await syncService.sync();
 
       queryClient.setQueryData(authKeys.me, data.user);

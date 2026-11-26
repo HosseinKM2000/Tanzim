@@ -11,6 +11,9 @@ from ..schemas import (
     PasswordUpdate,
     PasswordRecoveryRequest,
     PasswordRecoveryResponse,
+    OtpRequest,
+    OtpRequestResponse,
+    OtpVerifyRequest,
     SignupRequest,
     TokenResponse,
     UserOut,
@@ -26,6 +29,7 @@ from ..services.auth_service import (
 )
 from ..services.catalog_provisioning_service import provision_industry_inventory
 from ..services.password_recovery_service import request_recovery
+from ..services.otp_service import request_otp, verify_otp_and_login
 
 router = APIRouter(
     prefix="/auth",
@@ -74,6 +78,43 @@ def signup(
     return signup_service(
         db=db,
         payload=payload,
+    )
+
+
+# =========================================================
+# OTP LOGIN & REGISTRATION
+# =========================================================
+
+@router.post(
+    "/otp/request",
+    response_model=OtpRequestResponse,
+)
+def otp_request_endpoint(
+    payload: OtpRequest,
+    request: Request,
+    db: DbSession,
+):
+    client_ip = request.client.host if request.client else "unknown"
+    return request_otp(
+        db=db,
+        phone_raw=payload.phone,
+        source_ip=client_ip,
+    )
+
+
+@router.post(
+    "/otp/verify",
+    response_model=TokenResponse,
+)
+def otp_verify_endpoint(
+    payload: OtpVerifyRequest,
+    db: DbSession,
+):
+    return verify_otp_and_login(
+        db=db,
+        phone_raw=payload.phone,
+        code_raw=payload.code,
+        device_fingerprint=payload.device_fingerprint,
     )
 
 
