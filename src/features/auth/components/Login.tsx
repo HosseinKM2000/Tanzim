@@ -2,6 +2,7 @@ import { useState } from "react";
 import { LockClosedIcon, PersonIcon, MobileIcon } from "@radix-ui/react-icons";
 import { Callout } from "@radix-ui/themes";
 import { Link as RouterLink } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 
 import { useAppForm } from "@/shared/lib/form/use-app-form";
 import { preventEventHandler } from "@/shared/lib/prevent-event";
@@ -13,11 +14,18 @@ import { TextInput } from "@/shared/ui/form/input/text-input";
 import { authErrorMessage } from "../auth-error";
 import { useLogin } from "../mutations/use-register";
 import { loginSchema } from "../validators/login.schema";
+import { getAuthConfig } from "../api/auth.api";
 import { AuthPageShell } from "./AuthPageShell";
 import { OtpLogin } from "./OtpLogin";
 
 function LoginComponent() {
-  const [method, setMethod] = useState<"otp" | "password">("otp");
+  const [method, setMethod] = useState<"otp" | "password">("password");
+  const { data: authConfig } = useQuery({
+    queryKey: ["auth-config"],
+    queryFn: getAuthConfig,
+  });
+  const otpEnabled = authConfig?.otp_enabled ?? false;
+
   const loginMutation = useLogin();
   const form = useAppForm({
     schema: loginSchema,
@@ -31,7 +39,11 @@ function LoginComponent() {
   return (
     <AuthPageShell
       title="ورود به تنظیم"
-      description="با شماره موبایل (پیامک سریع) یا نام کاربری و رمز عبور وارد شوید."
+      description={
+        otpEnabled
+          ? "با شماره موبایل (پیامک سریع) یا نام کاربری و رمز عبور وارد شوید."
+          : "با نام کاربری (یا شماره موبایل) و رمز عبور خود وارد شوید."
+      }
       badge="ورود امن و سریع به حساب کاربری"
       badgeIcon={<LockClosedIcon />}
       switchText="هنوز حساب ندارید؟"
@@ -40,28 +52,30 @@ function LoginComponent() {
       trustText="اطلاعات شما به‌صورت امن نگهداری می‌شود."
     >
       <section className="auth-card" aria-label="فرم ورود">
-        <div className="auth-method-tabs" role="tablist" aria-label="روش ورود">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={method === "otp"}
-            className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
-            onClick={() => setMethod("otp")}
-          >
-            <MobileIcon /> ورود سریع با پیامک (OTP)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={method === "password"}
-            className={`auth-method-tab ${method === "password" ? "auth-method-tab--active" : ""}`}
-            onClick={() => setMethod("password")}
-          >
-            <LockClosedIcon /> ورود با رمز عبور
-          </button>
-        </div>
+        {otpEnabled ? (
+          <div className="auth-method-tabs" role="tablist" aria-label="روش ورود">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === "password"}
+              className={`auth-method-tab ${method === "password" ? "auth-method-tab--active" : ""}`}
+              onClick={() => setMethod("password")}
+            >
+              <LockClosedIcon /> ورود با رمز عبور
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === "otp"}
+              className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
+              onClick={() => setMethod("otp")}
+            >
+              <MobileIcon /> ورود سریع با پیامک (OTP)
+            </button>
+          </div>
+        ) : null}
 
-        {method === "otp" ? (
+        {otpEnabled && method === "otp" ? (
           <OtpLogin />
         ) : (
           <>

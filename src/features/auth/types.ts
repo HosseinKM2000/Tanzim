@@ -56,6 +56,7 @@ export type RegisterPayload = {
   username: string;
   phone: string;
   password: string;
+  industry_id?: number | null;
 };
 
 export type OtpRequestPayload = {

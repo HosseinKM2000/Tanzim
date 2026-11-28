@@ -82,8 +82,11 @@ describe("navigation metadata", () => {
       "/tools/recovery",
     ]);
     expect(managementNavigationItems.map((item) => item.to)).toContain("/management/subscriptions");
+    expect(managementNavigationItems.map((item) => item.to)).toContain("/management/config");
+    expect(managementNavigationItems.map((item) => item.to)).toContain("/management/stores");
+    expect(managementNavigationItems.map((item) => item.to)).toContain("/management/logs");
     expect(visibleNavigationItems(managementNavigationItems, standardUser)).toEqual([]);
-    expect(visibleNavigationItems(managementNavigationItems, { ...standardUser, is_admin: true })).toHaveLength(4);
+    expect(visibleNavigationItems(managementNavigationItems, { ...standardUser, is_admin: true })).toHaveLength(7);
     const administrator = { ...standardUser, is_admin: true, role: "ADMIN" as const, is_store_owner: false };
     expect(visibleNavigationItems(settingsNavigationItems, administrator).map((item) => item.to)).toContain("/setting/personnel");
     expect(visibleNavigationItems(settingsNavigationItems, administrator).map((item) => item.to)).toContain("/setting/roles");

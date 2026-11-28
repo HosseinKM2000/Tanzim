@@ -82,6 +82,19 @@ def signup(
 
 
 # =========================================================
+# AUTH CONFIG (PUBLIC)
+# =========================================================
+
+@router.get("/config")
+def auth_config(db: DbSession):
+    from ..services.platform_config_service import get_platform_setting
+    return {
+        "otp_enabled": bool(get_platform_setting(db, "otp_enabled", False)),
+        "registration_enabled": bool(get_platform_setting(db, "registration_enabled", True)),
+    }
+
+
+# =========================================================
 # OTP LOGIN & REGISTRATION
 # =========================================================
 
@@ -94,6 +107,14 @@ def otp_request_endpoint(
     request: Request,
     db: DbSession,
 ):
+    from ..services.platform_config_service import get_platform_setting
+    from ..config import settings
+    otp_active = True if settings.ENVIRONMENT == "test" else bool(get_platform_setting(db, "otp_enabled", False))
+    if not otp_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ورود و ثبت‌نام با پیامک موقتاً غیرفعال است. لطفاً با نام کاربری و رمز عبور وارد شوید.",
+        )
     client_ip = request.client.host if request.client else "unknown"
     return request_otp(
         db=db,

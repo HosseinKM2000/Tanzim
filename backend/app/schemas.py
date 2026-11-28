@@ -36,6 +36,7 @@ class SignupRequest(UserBase):
     phone: str = Field(max_length=40)
     device_fingerprint: str
     password: str = Field(min_length=8, max_length=128)
+    industry_id: int | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -1112,6 +1113,75 @@ class AdminSubscriptionUpdate(BaseModel):
     plan: str
     subscription_started_at: datetime | None = None
     subscription_expires_at: datetime | None = None
+
+
+class PlatformConfigOut(BaseModel):
+    otp_enabled: bool = False
+    registration_enabled: bool = True
+    telewhat_alerts_enabled: bool = True
+    telewhat_target: str = "-1004353847525"
+    telewhat_relay_url: str = "http://127.0.0.1:8100/api/send"
+    maintenance_mode: bool = False
+
+
+class PlatformConfigUpdate(BaseModel):
+    otp_enabled: bool | None = None
+    registration_enabled: bool | None = None
+    telewhat_alerts_enabled: bool | None = None
+    telewhat_target: str | None = None
+    telewhat_relay_url: str | None = None
+    maintenance_mode: bool | None = None
+
+
+class AdminStatsOut(BaseModel):
+    total_users: int
+    active_users: int
+    users_by_plan: dict[str, int]
+    total_stores: int
+    total_items: int
+    total_quantity: float
+    total_inventory_value: float
+    total_logs_today: int
+    error_logs_today: int
+    config: dict[str, Any]
+
+
+class AdminStoreOut(BaseModel):
+    id: int
+    name: str
+    owner_user_id: int
+    owner_username: str | None = None
+    owner_name: str | None = None
+    owner_phone: str | None = None
+    plan: str
+    industry_id: int | None = None
+    industry_name: str | None = None
+    operating_mode: str
+    item_count: int = 0
+    total_units: float = 0.0
+    total_inventory_value: float = 0.0
+    created_at: datetime
+
+
+class AdminLogItem(BaseModel):
+    id: int
+    created_at: datetime
+    level: str
+    source: str
+    event: str
+    user_id: int | None = None
+    store_id: int | None = None
+    request_id: str | None = None
+    path: str | None = None
+    status_code: int | None = None
+    message: str
+    details: dict[str, Any] | None = None
+    ip_address: str | None = None
+
+
+class AdminLogsResponse(BaseModel):
+    total: int
+    items: list[AdminLogItem]
 
 
 class AdminUserOut(UserOut):

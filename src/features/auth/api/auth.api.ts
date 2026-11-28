@@ -101,3 +101,29 @@ export function logout(): Promise<void> {
     },
   });
 }
+
+export type AuthConfig = {
+  otp_enabled: boolean;
+  registration_enabled: boolean;
+};
+
+export async function getAuthConfig(): Promise<AuthConfig> {
+  return apiFetch<AuthConfig>("/auth/config", { method: "GET" }).catch(() => ({
+    otp_enabled: false,
+    registration_enabled: true,
+  }));
+}
+
+export type IndustryOption = {
+  id: number;
+  name: string;
+  slug: string;
+  icon?: string | null;
+  description?: string | null;
+  is_active: boolean;
+};
+
+export async function getIndustries(): Promise<IndustryOption[]> {
+  return apiFetch<IndustryOption[]>("/industries", { method: "GET" }).catch(() => []);
+}
+

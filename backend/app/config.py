@@ -122,6 +122,10 @@ class Settings:
     SMSIR_API_KEY: str = os.getenv("SMSIR_API_KEY", "")
     SMSIR_TEMPLATE_ID: str = os.getenv("SMSIR_TEMPLATE_ID", "")
     OTP_DEMO_CODE: str = os.getenv("OTP_DEMO_CODE", "12345")
+    OTP_ENABLED: bool = _environment_flag("OTP_ENABLED", default=False)
+    TELEWHAT_ENABLED: bool = _environment_flag("TELEWHAT_ENABLED", default=True)
+    TELEWHAT_RELAY_URL: str = os.getenv("TELEWHAT_RELAY_URL", "http://127.0.0.1:8100/api/send").strip()
+    TELEWHAT_TG_TARGET: str = os.getenv("TELEWHAT_TG_TARGET", "-1004353847525").strip()
 
 
 settings = Settings()

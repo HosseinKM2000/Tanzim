@@ -147,7 +147,7 @@ export function useRegister() {
       toast.success("ثبت نام با موفقیت انجام شد");
 
       navigate({
-        to: "/industry",
+        to: data.user.industry_id ? "/dashboard" : "/industry",
       });
     },
   });
