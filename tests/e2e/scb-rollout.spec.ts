@@ -55,7 +55,7 @@ async function seed(page: Page, {
       limits: { inventory_items: null }, tools: { categories: true },
     }));
   }, { user: activeOwner, captured: now });
-  await page.route("http://localhost:8000/api/**", async (route) => {
+  await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/auth/me") return json(route, activeOwner);
     if (path === "/api/plans/current") return json(route, {
@@ -65,6 +65,13 @@ async function seed(page: Page, {
       capabilities: { "inventory.read": true, "inventory.write": true, "barcode.lookup": true, "sync": true, "categories.write": true },
       limits: { inventory_items: null }, tools: { categories: true },
     });
+    if (path === "/api/industries") return json(route, [
+      { id: 12, name: "خودرو و قطعات", sector_code: "01", is_active: true, tools: {} },
+    ]);
+    if (path === "/api/auth/industry" && route.request().method() === "PATCH") {
+      activeOwner.industry_id = route.request().postDataJSON().industry_id;
+      return json(route, activeOwner);
+    }
     if (path === "/api/taxonomy/sectors") return json(route, [{
       id: 1, reference_key: "sector-01", code: "01", name_fa: "خودرو و قطعات",
       taxonomy_version: "scb-2026-11-14-v1", custom_categories_allowed: true,
@@ -206,15 +213,18 @@ async function seedRecategorizedProduct(page: Page) {
   }, { user: { id: owner.id, store_id: owner.store_id }, captured: now });
 }
 
-test("disabled adoption is explicit and cannot be submitted", async ({ page }) => {
+test("new store can select a reference industry before barcode rollout", async ({ page }) => {
   await seed(page);
   await page.goto("/industry");
   await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-display-size", "large");
-  await expect(page.getByText(/ثبت حوزه‌های جدید تا تکمیل آزمون/)).toBeVisible();
-  await page.getByRole("combobox").first().click();
-  await page.getByRole("option", { name: /01 — خودرو و قطعات/ }).click();
   await expect(page.getByRole("button", { name: "ذخیره و ادامه" })).toBeDisabled();
+  await page.getByRole("combobox").first().click();
+  await page.getByRole("option", { name: "خودرو و قطعات" }).click();
+  const save = page.waitForRequest(request => request.url().endsWith("/api/auth/industry") && request.method() === "PATCH");
+  await page.getByRole("button", { name: "ذخیره و ادامه" }).click();
+  expect((await save).postDataJSON()).toEqual({ industry_id: 12 });
+  await expect(page).toHaveURL(/dashboard/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
