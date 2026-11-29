@@ -440,7 +440,9 @@ def test_migration_reaches_head_with_all_expected_tables(migrated_empty_database
     assert MIGRATION_EVIDENCE["mode_rollback"] == ("20261101_0009", True)
     assert EXPECTED_TABLES <= set(inspect(engine).get_table_names())
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261120_0023"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261129_0026"
+        assert {"consent_version", "consent_accepted_at"} <= {c["name"] for c in inspect(engine).get_columns("users")}
+        assert {"bale_challenge_hash", "bale_chat_id"} <= {c["name"] for c in inspect(engine).get_columns("login_otp_codes")}
         seed_identity = MIGRATION_EVIDENCE["taxonomy_seed_identity"]
         assert seed_identity[0] == "scb-2026-11-14-v1"
         assert len(seed_identity[1]) == 64
@@ -494,8 +496,8 @@ def test_migration_reaches_head_with_all_expected_tables(migrated_empty_database
             assert features["invoices.purchase"] is True
             assert features["invoices.sale"] is True
             assert features["sync"] is True
-            assert row[2] in {4_900_000, 9_900_000, 18_900_000}
-            assert row[3:] == (1, "month", False)
+            assert row[2] == {"personal": 9_950_000, "pro": 24_900_000, "vip": 49_500_000}[row[0]]
+            assert row[3:] == (30, "day", True)
 
 
 @pytest.mark.postgres
