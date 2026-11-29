@@ -72,3 +72,16 @@ Across Dry-Run, Run 1, and Run 2 (with an active automotive customer Store prese
 Because staging ran exclusively against a disposable local SQLite QA file (`scratch/qa_automotive_connectors_batch_01.db`) and mapping ledger (`scratch/qa_batch_01_ledger.json`) with zero production/server/release-pointer impact, rollback is trivial: delete the disposable SQLite QA file and ledger, or run `git checkout milad2` to return to the prior branch cleanly.
 
 **Batch 02 is NOT started.** Awaiting operator review and rights/technical clearance.
+
+---
+
+## 6. Production Update (2026-11-29) — supersedes the QA-only classification above
+
+Operator decision recorded in conversation: image reuse rights attested by the operator, publication requested.
+
+- Server `103.75.199.135`: Gate 1-4 flags enabled, durable `REFERENCE_ASSET_STORAGE_DIR=/soft/st.parsindade.com/reference-assets`.
+- Industry 2 (`قطعات، لوازم و تجهیزات خودرو`): family `auto-connectors` (id 1), 20 `CatalogProduct` rows staged, zero fan-out (`inventory_items`, `sync_changes` delta = 0).
+- Media: 18 products ingested with `rights_confirmed=True`, source_reference `operator-attested-rights 2026-11-29 <ref>` (36 assets: preview 320x320, detail 800x800, WebP). `TZ-CAT-CON-0005` and `TZ-CAT-CON-0009` withheld (`TITLE_NEEDS_RECHECK`).
+- Release: `CatalogRelease` v1 `85695eea-0772-4a96-8e18-0e35f89716ca` published for industry 2 only.
+- Still open: technical verification of all 20 parts (pin count, gender, fitment, part numbers); source images are ~140px screenshot crops upscaled to 800px; titles 0005/0009 need confirmation, then release v2.
+- Ledger on server: `/soft/st.parsindade.com/backups/batch_01_industry2_ledger.json` (mode 600).
