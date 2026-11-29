@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LockClosedIcon, PersonIcon, MobileIcon } from "@radix-ui/react-icons";
 import { Callout } from "@radix-ui/themes";
 import { Link as RouterLink } from "@tanstack/react-router";
@@ -20,11 +20,23 @@ import { OtpLogin } from "./OtpLogin";
 
 function LoginComponent() {
   const [method, setMethod] = useState<"otp" | "password">("password");
+  const userToggledMethod = useRef(false);
   const { data: authConfig } = useQuery({
     queryKey: ["auth-config"],
     queryFn: getAuthConfig,
   });
   const otpEnabled = authConfig?.otp_enabled ?? false;
+
+  useEffect(() => {
+    if (otpEnabled && !userToggledMethod.current) {
+      setMethod("otp");
+    }
+  }, [otpEnabled]);
+
+  const selectMethod = (next: "otp" | "password") => {
+    userToggledMethod.current = true;
+    setMethod(next);
+  };
 
   const loginMutation = useLogin();
   const form = useAppForm({
@@ -57,20 +69,20 @@ function LoginComponent() {
             <button
               type="button"
               role="tab"
-              aria-selected={method === "password"}
-              className={`auth-method-tab ${method === "password" ? "auth-method-tab--active" : ""}`}
-              onClick={() => setMethod("password")}
+              aria-selected={method === "otp"}
+              className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
+              onClick={() => selectMethod("otp")}
             >
-              <LockClosedIcon /> ورود با رمز عبور
+              <MobileIcon /> ورود سریع با پیامک (OTP)
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={method === "otp"}
-              className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
-              onClick={() => setMethod("otp")}
+              aria-selected={method === "password"}
+              className={`auth-method-tab ${method === "password" ? "auth-method-tab--active" : ""}`}
+              onClick={() => selectMethod("password")}
             >
-              <MobileIcon /> ورود سریع با پیامک (OTP)
+              <LockClosedIcon /> ورود با رمز عبور
             </button>
           </div>
         ) : null}

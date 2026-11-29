@@ -153,7 +153,33 @@ def request_otp(
 
     # 5. Dispatch SMS
     sms_provider = get_sms_provider()
-    sms_provider.send_otp(to=phone, code=code)
+    provider_name = getattr(sms_provider, "provider_name", "unknown")
+    sent_ok = sms_provider.send_otp(to=phone, code=code)
+
+    try:
+        from .logging_service import send_shagerd_telegram_alert
+        send_shagerd_telegram_alert(
+            event_type="otp",
+            title="درخواست کد تایید پیامکی (OTP)",
+            fields={
+                "شماره موبایل": phone,
+                "درگاه پیامک": f"{provider_name} (قالب {settings.SMSIR_TEMPLATE_ID})" if provider_name == "sms.ir" else provider_name,
+                "وضعیت ارسال": "موفق" if sent_ok else "ناموفق",
+                "آی‌پی": source_ip or "-",
+            },
+            level="info" if sent_ok else "error",
+            db=db,
+            path="/api/auth/otp/request",
+            status_code=200 if sent_ok else 503,
+        )
+    except Exception:
+        pass
+
+    if not sent_ok:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ارسال پیامک با خطا مواجه شد. لطفاً لحظاتی بعد دوباره تلاش کنید یا با رمز عبور وارد شوید.",
+        )
 
     return {
         "success": True,
@@ -214,6 +240,21 @@ def verify_otp_and_login(
         record.attempts += 1
         db.commit()
         remaining_attempts = max(0, record.max_attempts - record.attempts)
+        try:
+            from .logging_service import record_app_log
+            record_app_log(
+                db,
+                level="warn",
+                source="backend",
+                event="otp_invalid",
+                message=f"کد تایید OTP نادرست برای {phone} (تلاش‌های باقی‌مانده: {remaining_attempts})",
+                path="/api/auth/otp/verify",
+                status_code=400,
+                details={"phone": phone, "remaining_attempts": remaining_attempts},
+                notify_telegram=False,
+            )
+        except Exception:
+            pass
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"OTP_INVALID_CODE:{remaining_attempts}",
@@ -227,6 +268,7 @@ def verify_otp_and_login(
     # User Lookup or Auto-Onboarding
     # ----------------------------------------------------
     user = db.scalar(select(User).where(User.phone == phone))
+    is_new_user = user is None
 
     if user is None:
         # First-time visitor logging in via OTP -> auto-create user & store
@@ -285,6 +327,28 @@ def verify_otp_and_login(
     db.commit()
     db.refresh(user)
     attach_store_context(db, user)
+
+    try:
+        from .logging_service import send_shagerd_telegram_alert
+        send_shagerd_telegram_alert(
+            event_type="signup" if is_new_user else "login",
+            title="ثبت‌نام سریع با پیامک (OTP)" if is_new_user else "ورود سریع با پیامک (OTP)",
+            fields={
+                "کاربر": f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username,
+                "نام کاربری": user.username,
+                "شماره تماس": user.phone or phone,
+                "نوع عملیات": "ساخت حساب و فروشگاه جدید" if is_new_user else "ورود به حساب موجود",
+                "طرح": user.plan,
+                "دستگاه": device_fingerprint[:24] if device_fingerprint else "-",
+            },
+            db=db,
+            user_id=user.id,
+            store_id=getattr(user, "store_id", None),
+            path="/api/auth/otp/verify",
+            status_code=200,
+        )
+    except Exception:
+        pass
 
     return TokenResponse(
         access_token=token,

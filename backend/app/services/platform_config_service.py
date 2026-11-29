@@ -12,7 +12,7 @@ from ..models import PlatformSetting
 logger = logging.getLogger("tanzim.platform_config")
 
 DEFAULT_PLATFORM_CONFIG = {
-    "otp_enabled": False,
+    "otp_enabled": True,
     "registration_enabled": True,
     "telewhat_alerts_enabled": True,
     "telewhat_target": "-1004353847525",

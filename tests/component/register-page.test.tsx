@@ -65,7 +65,7 @@ describe("Register Component", () => {
     expect(screen.queryByRole("tab", { name: /پیامک/i })).not.toBeInTheDocument();
   });
 
-  it("shows OTP tab and switches to OTP form when otp_enabled is true", async () => {
+  it("shows OTP tab and defaults to OTP form when otp_enabled is true, allowing switch to password", async () => {
     getAuthConfigMock.mockResolvedValue({ otp_enabled: true, registration_enabled: true });
     getIndustriesMock.mockResolvedValue([]);
 
@@ -74,11 +74,13 @@ describe("Register Component", () => {
     const otpTab = await screen.findByRole("tab", { name: /ثبت‌نام سریع با پیامک/i });
     const passwordTab = screen.getByRole("tab", { name: /ثبت‌نام با رمز عبور/i });
 
-    expect(passwordTab).toHaveAttribute("aria-selected", "true");
-    expect(otpTab).toHaveAttribute("aria-selected", "false");
-
-    fireEvent.click(otpTab);
-    expect(otpTab).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => {
+      expect(otpTab).toHaveAttribute("aria-selected", "true");
+    });
     expect(screen.getByRole("button", { name: /دریافت کد تایید/i })).toBeInTheDocument();
+
+    fireEvent.click(passwordTab);
+    expect(passwordTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText(/نام کاربری/i)).toBeInTheDocument();
   });
 });

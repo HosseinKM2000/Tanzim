@@ -2,7 +2,7 @@ import { CubeIcon, LockClosedIcon, MobileIcon, PersonIcon } from "@radix-ui/reac
 import { Callout } from "@radix-ui/themes";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@/shared/api/api-error";
 import { useAppForm } from "@/shared/lib/form/use-app-form";
@@ -22,6 +22,7 @@ import { OtpLogin } from "./OtpLogin";
 
 function RegisterComponent() {
   const [method, setMethod] = useState<"otp" | "password">("password");
+  const userToggledMethod = useRef(false);
   const { data: authConfig } = useQuery({
     queryKey: ["auth-config"],
     queryFn: getAuthConfig,
@@ -31,6 +32,17 @@ function RegisterComponent() {
     queryFn: getIndustries,
   });
   const otpEnabled = authConfig?.otp_enabled ?? false;
+
+  useEffect(() => {
+    if (otpEnabled && !userToggledMethod.current) {
+      setMethod("otp");
+    }
+  }, [otpEnabled]);
+
+  const selectMethod = (next: "otp" | "password") => {
+    userToggledMethod.current = true;
+    setMethod(next);
+  };
 
   const registerMutation = useRegister();
   const submittingRef = useRef(false);
@@ -88,20 +100,20 @@ function RegisterComponent() {
             <button
               type="button"
               role="tab"
-              aria-selected={method === "password"}
-              className={`auth-method-tab ${method === "password" ? "auth-method-tab--active" : ""}`}
-              onClick={() => setMethod("password")}
+              aria-selected={method === "otp"}
+              className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
+              onClick={() => selectMethod("otp")}
             >
-              <LockClosedIcon /> ثبت‌نام با رمز عبور
+              <MobileIcon /> ثبت‌نام سریع با پیامک (OTP)
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={method === "otp"}
-              className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
-              onClick={() => setMethod("otp")}
+              aria-selected={method === "password"}
+              className={`auth-method-tab ${method === "password" ? "auth-method-tab--active" : ""}`}
+              onClick={() => selectMethod("password")}
             >
-              <MobileIcon /> ثبت‌نام سریع با پیامک (OTP)
+              <LockClosedIcon /> ثبت‌نام با رمز عبور
             </button>
           </div>
         ) : null}

@@ -195,6 +195,7 @@ def send_shagerd_telegram_alert(
     icons = {
         "signup": "🎉",
         "login": "🔑",
+        "otp": "📲",
         "admin": "🛡",
         "inventory": "📦",
         "error": "🚨",
