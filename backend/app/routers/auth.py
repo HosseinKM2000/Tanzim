@@ -88,7 +88,9 @@ def signup(
 @router.get("/config")
 def auth_config(db: DbSession):
     from ..services.platform_config_service import get_platform_setting
+    from ..config import settings
     return {
+        "bale_enabled": bool(settings.BALE_BOT_TOKEN),
         "otp_enabled": bool(get_platform_setting(db, "otp_enabled", False)),
         "registration_enabled": bool(get_platform_setting(db, "registration_enabled", True)),
     }
@@ -120,6 +122,7 @@ def otp_request_endpoint(
         db=db,
         phone_raw=payload.phone,
         source_ip=client_ip,
+        channel=payload.channel,
     )
 
 
@@ -135,6 +138,7 @@ def otp_verify_endpoint(
         db=db,
         phone_raw=payload.phone,
         code_raw=payload.code,
+        consent_version=payload.consent_version,
         device_fingerprint=payload.device_fingerprint,
     )
 

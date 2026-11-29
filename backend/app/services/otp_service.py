@@ -68,6 +68,7 @@ def request_otp(
     db: Session,
     phone_raw: str,
     source_ip: str | None = None,
+    channel: str = "sms",
 ) -> dict[str, Any]:
     try:
         phone = normalize_iranian_mobile(phone_raw)
@@ -77,6 +78,8 @@ def request_otp(
             detail=str(err),
         ) from err
 
+    if channel == "bale" and not settings.BALE_BOT_TOKEN:
+        raise HTTPException(503, detail="درگاه بله هنوز فعال نشده است.")
     now = _now()
 
     # 1. Check Cooldown (at least 60 seconds between requests for same phone)
@@ -128,7 +131,7 @@ def request_otp(
             )
 
     # 4. Generate Code
-    is_demo_number = phone in DEMO_PHONES and settings.ENVIRONMENT != "production"
+    is_demo_number = phone in DEMO_PHONES and settings.ENVIRONMENT in {"test", "development", "dev"}
     if is_demo_number:
         code = settings.OTP_DEMO_CODE
     else:
@@ -138,7 +141,9 @@ def request_otp(
     code_hash = hash_otp_code(phone, code)
     expires_at = now + timedelta(seconds=OTP_EXPIRY_SECONDS)
 
+    challenge = secrets.token_urlsafe(24) if channel == "bale" else None
     record = LoginOtpCode(
+        bale_challenge_hash=hashlib.sha256(challenge.encode()).hexdigest() if challenge else None,
         phone=phone,
         code_hash=code_hash,
         attempts=0,
@@ -151,34 +156,17 @@ def request_otp(
     db.add(record)
     db.commit()
 
-    # 5. Dispatch SMS
-    sms_provider = get_sms_provider()
-    provider_name = getattr(sms_provider, "provider_name", "unknown")
-    sent_ok = sms_provider.send_otp(to=phone, code=code)
-
-    try:
-        from .logging_service import send_shagerd_telegram_alert
-        send_shagerd_telegram_alert(
-            event_type="otp",
-            title="درخواست کد تایید پیامکی (OTP)",
-            fields={
-                "شماره موبایل": phone,
-                "درگاه پیامک": f"{provider_name} (قالب {settings.SMSIR_TEMPLATE_ID})" if provider_name == "sms.ir" else provider_name,
-                "وضعیت ارسال": "موفق" if sent_ok else "ناموفق",
-                "آی‌پی": source_ip or "-",
-            },
-            level="info" if sent_ok else "error",
-            db=db,
-            path="/api/auth/otp/request",
-            status_code=200 if sent_ok else 503,
-        )
-    except Exception:
-        pass
-
-    if not sent_ok:
+    if challenge:
+        return {"success": True, "cooldown": OTP_COOLDOWN_SECONDS, "expires_in": OTP_EXPIRY_SECONDS,
+                "bot_url": f"https://ble.ir/{settings.BALE_BOT_USERNAME}?start={challenge}",
+                "message": "در گفت‌وگوی خصوصی بازو، شماره خود را تأیید کنید."}
+    provider = get_sms_provider()
+    if not provider.send_otp(to=phone, code=code):
+        record.consumed_at = _now()
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="ارسال پیامک با خطا مواجه شد. لطفاً لحظاتی بعد دوباره تلاش کنید یا با رمز عبور وارد شوید.",
+            detail="ارسال کد با خطا مواجه شد. لطفاً لحظاتی بعد دوباره تلاش کنید یا با رمز عبور وارد شوید.",
         )
 
     return {
@@ -194,6 +182,7 @@ def verify_otp_and_login(
     phone_raw: str,
     code_raw: str,
     device_fingerprint: str,
+    consent_version: str | None = None,
 ) -> TokenResponse:
     try:
         phone = normalize_iranian_mobile(phone_raw)
@@ -211,13 +200,13 @@ def verify_otp_and_login(
         select(LoginOtpCode)
         .where(
             LoginOtpCode.phone == phone,
-            LoginOtpCode.consumed_at.is_(None),
+
         )
         .order_by(LoginOtpCode.created_at.desc())
-        .limit(1)
+        .limit(1).with_for_update()
     )
 
-    if record is None:
+    if record is None or record.consumed_at is not None or record.bale_challenge_hash is not None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="OTP_NOT_FOUND_OR_EXPIRED",
@@ -262,7 +251,6 @@ def verify_otp_and_login(
 
     # Invalidate the OTP code immediately upon successful match
     record.consumed_at = now
-    db.commit()
 
     # ----------------------------------------------------
     # User Lookup or Auto-Onboarding
@@ -271,6 +259,8 @@ def verify_otp_and_login(
     is_new_user = user is None
 
     if user is None:
+        if consent_version != "2026-11-29":
+            raise HTTPException(422, detail="برای ساخت حساب، قوانین و حریم خصوصی را بپذیرید.")
         # First-time visitor logging in via OTP -> auto-create user & store
         generated_username = phone
         existing_username = db.scalar(select(User.id).where(User.username == generated_username))
@@ -278,6 +268,8 @@ def verify_otp_and_login(
             generated_username = f"{phone}_{uuid4().hex[:4]}"
 
         user = User(
+            consent_version=consent_version,
+            consent_accepted_at=now,
             first_name="کاربر",
             last_name="تنظیم",
             username=generated_username,
@@ -293,6 +285,9 @@ def verify_otp_and_login(
         db.flush()
         create_owner_store(db, user)
 
+    if consent_version and not user.consent_version:
+        user.consent_version = consent_version
+        user.consent_accepted_at = now
     if not user.is_active:
         raise HTTPException(status_code=423, detail="ACCOUNT_DISABLED")
 

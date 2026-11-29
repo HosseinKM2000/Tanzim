@@ -1,3 +1,4 @@
+import { getIndustries, setIndustry as saveIndustry } from "../../api/industry.api";
 
 import { preventEventHandler } from "@/shared/lib/prevent-event";
 import { FormField } from "@/shared/ui/form/field/form-field";
@@ -28,20 +29,27 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
     queryKey: ["taxonomy", "sectors"], queryFn: getReferenceSectors, staleTime: Infinity,
   });
   const stateQuery = useQuery({ queryKey: ["taxonomy", "state"], queryFn: getTaxonomyState });
+  const legacy = !embedded && stateQuery.data?.adoption_enabled === false && !stateQuery.data.taxonomy_version;
+  const industries = useQuery({ queryKey: ["industries", "onboarding"], queryFn: getIndustries, enabled: legacy });
   const setIndustryMutation = useMutation({
-    mutationFn: () => adoptTaxonomy(industry, stateQuery.data?.taxonomy_policy_version ?? 0),
+    mutationFn: async () => {
+      if (legacy) { await saveIndustry(Number(industry)); return null; }
+      return adoptTaxonomy(industry, stateQuery.data?.taxonomy_policy_version ?? 0);
+    },
     onSuccess: async (state) => {
-      const selected = sectors.find((sector) => sector.code === state.sector_code);
-      await Promise.all([
-        syncMetadataStorage.set("taxonomy-version", state.taxonomy_version),
-        syncMetadataStorage.set("taxonomy-sector-code", state.sector_code),
-        syncMetadataStorage.set("taxonomy-custom-categories", selected?.custom_categories_allowed ? "1" : "0"),
-      ]);
+      if (state) {
+        const selected = sectors.find((sector) => sector.code === state.sector_code);
+        await Promise.all([
+          syncMetadataStorage.set("taxonomy-version", state.taxonomy_version),
+          syncMetadataStorage.set("taxonomy-sector-code", state.sector_code),
+          syncMetadataStorage.set("taxonomy-custom-categories", selected?.custom_categories_allowed ? "1" : "0"),
+        ]);
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["taxonomy"] }),
         queryClient.invalidateQueries({ queryKey: authKeys.me }),
       ]);
-      toast.success("حوزه کاری و دسته‌های مصوب ثبت شد.");
+      toast.success("حوزه کاری فروشگاه ثبت شد.");
       navigate({ to: "/dashboard" });
     },
   });
@@ -96,7 +104,7 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
               </Callout.Text>
             </Callout.Root>
           )}
-          {stateQuery.data && !stateQuery.data.adoption_enabled && !stateQuery.data.taxonomy_version ? (
+          {!legacy && stateQuery.data && !stateQuery.data.adoption_enabled && !stateQuery.data.taxonomy_version ? (
             <Callout.Root color="amber" role="status">
               <Callout.Text>
                 ثبت حوزه‌های جدید تا تکمیل آزمون خوانایی و چاپ بارکد غیرفعال است. اطلاعات فعلی فروشگاه تغییری نمی‌کند.
@@ -110,7 +118,7 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
                 name="industry"
                 size="3"
                 options={
-                  sectors.map((sector) => ({
+                  legacy ? (industries.data ?? []).filter(item => item.is_active && !item.sector_code).map(item => ({ label: item.name, value: String(item.id) })) : sectors.map((sector) => ({
                     label: `${sector.code} — ${sector.name_fa}`,
                     value: sector.code,
                   })) ?? []
@@ -126,7 +134,7 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
               type="submit"
               style={{ width: "100%" }}
               loading={setIndustryMutation.isPending}
-              disabled={industriesLoading || stateQuery.isLoading || stateQuery.data?.adoption_enabled !== true || !industry}
+              disabled={industriesLoading || stateQuery.isLoading || (!legacy && stateQuery.data?.adoption_enabled !== true) || !industry}
             >
               {embedded ? "ذخیره تغییرات" : "ذخیره و ادامه"}
             </Button>

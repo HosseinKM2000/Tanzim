@@ -206,7 +206,7 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
   await expect(page.getByRole("heading", { name: "تأیید ثبت فاکتور" })).toBeVisible();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
-  await expect(page.getByRole("heading", { name: "فاکتور با موفقیت ثبت شد" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   const state = await page.evaluate(async () => {
     const request = indexedDB.open("inventory-db");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
@@ -239,7 +239,7 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   await page.getByLabel("عنوان فاکتور").fill("فروش بارکدی");
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
-  await expect(page.getByRole("heading", { name: "فاکتور با موفقیت ثبت شد" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   await context.setOffline(true);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "PDF", exact: true }).click();
@@ -249,8 +249,8 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   const bytes = await import("node:fs/promises").then((fs) => fs.readFile(path!));
   expect(bytes.subarray(0, 8).toString()).toBe("%PDF-1.4");
   expect(bytes.toString("latin1").match(/\/Type \/Page\b/g)?.length).toBeGreaterThanOrEqual(1);
-  await page.getByRole("button", { name: "اشتراک", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "فاکتور با موفقیت ثبت شد" })).toBeVisible();
+  await page.getByRole("button", { name: "ارسال PDF", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -293,4 +293,46 @@ test("dashboard reports only confirmed invoice snapshots and states coverage", a
     await page.getByRole("heading", { name: "۳۰ روز اخیر", level: 2 }).scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   }
+});
+
+test("receipt review creates an unknown purchase item once and only posts quantity after conversion", async ({ page }) => {
+  await seed(page);
+  await page.route("**/api/invoices/ocr", route => json(route, { invoice_no: "42", lines: [
+    { name_raw: "قطعه جدید", quantity: 3, unit_price: 25, matched_product_id: null },
+  ] }));
+  await page.getByRole("button", { name: "خرید", exact: true }).click();
+  await page.getByRole("button", { name: "اسکن فاکتور یا رسید" }).click();
+  await page.getByLabel("عکس فاکتور").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: Buffer.from("synthetic") });
+  await page.getByRole("button", { name: "ارسال و خواندن" }).click();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("25");
+  await page.getByRole("button", { name: "تأیید ساخت کالا با موجودی صفر" }).click();
+  await expect(page.getByLabel("محصول ردیف 1")).not.toHaveValue("");
+  await page.getByRole("button", { name: "ذخیرهٔ پیش‌فاکتور روی دستگاه" }).click();
+  await expect(page.getByRole("heading", { name: "پیش‌فاکتور ذخیره شد" })).toBeVisible();
+  await page.getByRole("button", { name: "بستن", exact: true }).click();
+  await page.getByRole("button", { name: "ویرایش و تبدیل به فاکتور" }).click();
+  await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
+  await page.getByRole("button", { name: "تأیید و ثبت" }).click();
+  await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
+  expect(await storedInvoiceCount(page)).toBe(1);
+});
+
+test("quick actions survive navigation and the device PIN protects a reopened session", async ({ page }) => {
+  await seed(page);
+  await page.getByRole("button", { name: "ثبت و دسترسی سریع" }).click();
+  await expect(page.getByRole("link", { name: "ثبت محصول", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "فهرست موجودی", exact: true }).last().click();
+  await expect(page.getByRole("textbox", { name: "جستجوی محصول" })).toBeVisible();
+  await page.getByRole("button", { name: "ثبت و دسترسی سریع" }).click();
+  await page.getByRole("link", { name: "ثبت فاکتور", exact: true }).click();
+  await expect(page).toHaveURL(/tools\/invoices/);
+  await page.goto("/setting/security");
+  await page.getByLabel("رمز شش‌رقمی", {exact: true}).fill("123456");
+  await page.getByLabel("تکرار رمز", {exact: true}).fill("123456");
+  await page.getByRole("button", {name: "ذخیرهٔ رمز دستگاه"}).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.reload();
+  await page.getByLabel("رمز دستگاه", {exact: true}).fill("123456");
+  await page.getByRole("button", {name: "ورود به برنامه"}).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
 });

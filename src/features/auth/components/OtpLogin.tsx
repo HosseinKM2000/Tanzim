@@ -1,3 +1,4 @@
+import { ConsentField, POLICY_VERSION } from "./consent-field";
 import { useState, useEffect } from "react";
 import { MobileIcon, ReloadIcon, ArrowRightIcon, LockClosedIcon } from "@radix-ui/react-icons";
 import { Callout } from "@radix-ui/themes";
@@ -21,11 +22,14 @@ function cleanDigits(val: string): string {
   return val.replace(/[۰-۹٠-٩]/g, (ch) => PERSIAN_TO_LATIN[ch] ?? ch).replace(/\D/g, "");
 }
 
-export function OtpLogin() {
+export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
+  const [channel, setChannel] = useState<"sms" | "bale">("sms");
+  const [accepted, setAccepted] = useState(false);
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [remember, setRemember] = useState(true);
+  const [botUrl, setBotUrl] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
 
   const requestOtpMutation = useRequestOtp();
@@ -49,13 +53,14 @@ export function OtpLogin() {
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phone || phone.length < 11) return;
+    if (!accepted || !phone || phone.length < 11) return;
 
     requestOtpMutation.mutate(
-      { phone },
+      { phone, channel },
       {
         onSuccess: (data) => {
           setStep("code");
+          setBotUrl(data.bot_url ?? null);
           setCountdown(data.cooldown || 60);
           setCode("");
         },
@@ -65,11 +70,12 @@ export function OtpLogin() {
 
   const handleVerifyOtp = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code || code.length < 4) return;
+    if (!code || code.length !== 5) return;
 
     verifyOtpMutation.mutate({
       phone,
       code,
+      consent_version: accepted ? POLICY_VERSION : undefined,
       remember,
     });
   };
@@ -77,9 +83,10 @@ export function OtpLogin() {
   const handleResend = () => {
     if (countdown > 0) return;
     requestOtpMutation.mutate(
-      { phone },
+      { phone, channel },
       {
         onSuccess: (data) => {
+          setBotUrl(data.bot_url ?? null);
           setCountdown(data.cooldown || 60);
           setCode("");
         },
@@ -125,21 +132,26 @@ export function OtpLogin() {
               autoFocus
             />
             <p className="auth-field-description">
-              کد تایید پیامکی ۵ رقمی به این شماره ارسال خواهد شد.
+              کد پنج‌رقمی از مسیر انتخابی شما فرستاده می‌شود.
             </p>
           </div>
 
+          <label>روش دریافت کد <select aria-label="روش دریافت کد" value={channel} onChange={e => setChannel(e.target.value as "sms" | "bale")}>
+            <option value="sms">پیامک</option><option value="bale" disabled={!baleEnabled}>بله{baleEnabled ? "" : " (فعال نشده)"}</option>
+          </select></label>
+          <ConsentField accepted={accepted} onChange={setAccepted} />
           <Button
             type="submit"
             className="auth-submit"
             loading={requestOtpMutation.isPending}
-            disabled={phone.length < 11 || isPending}
+            disabled={!accepted || phone.length < 11 || isPending}
           >
             دریافت کد تایید
           </Button>
         </form>
       ) : (
         <form onSubmit={handleVerifyOtp} className="auth-form" noValidate>
+          {botUrl && <p>در بازو روی «شروع» و سپس «ارسال شمارهٔ من» بزنید. <a href={botUrl} target="_blank" rel="noreferrer">دریافت کد از بازوی تنظیم</a></p>}
           <div className="auth-otp-phone-header">
             <span className="auth-otp-phone-display">
               کد ارسال شده به: <strong>{phone}</strong>
@@ -169,20 +181,11 @@ export function OtpLogin() {
               inputMode="numeric"
               dir="ltr"
               placeholder="— — — — —"
-              maxLength={6}
+              maxLength={5}
               value={code}
               autoFocus
               onChange={(e) => {
-                const nextCode = cleanDigits(e.target.value);
-                setCode(nextCode);
-                if (nextCode.length === 5) {
-                  // Auto-submit when 5 digits reached
-                  verifyOtpMutation.mutate({
-                    phone,
-                    code: nextCode,
-                    remember,
-                  });
-                }
+                setCode(cleanDigits(e.target.value));
               }}
             />
           </div>
@@ -220,7 +223,7 @@ export function OtpLogin() {
             type="submit"
             className="auth-submit"
             loading={verifyOtpMutation.isPending}
-            disabled={code.length < 4 || isPending}
+            disabled={code.length !== 5 || isPending}
           >
             ورود به حساب
           </Button>

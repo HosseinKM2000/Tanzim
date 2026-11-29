@@ -52,7 +52,7 @@ class MockSmsProvider(SmsProvider):
         self.outbox.insert(0, record)
         if len(self.outbox) > 100:
             self.outbox.pop()
-        logger.info("[SMS:MOCK] Verification code for %s is: %s", to, code)
+        logger.debug("Mock OTP queued")
         return True
 
 
@@ -79,7 +79,7 @@ class KavenegarSmsProvider(SmsProvider):
                 data = json.loads(resp.read().decode("utf-8"))
                 return bool(data.get("return", {}).get("status") == 200)
         except Exception as exc:
-            logger.error("Failed to send Kavenegar SMS to %s: %s", to, exc)
+            logger.error("Kavenegar OTP delivery failed")
             return False
 
 
@@ -111,14 +111,13 @@ class SmsIrProvider(SmsProvider):
                 data = json.loads(resp.read().decode("utf-8"))
                 ok = bool(data.get("status") == 1)
                 if not ok:
-                    logger.error("SMS.ir rejected OTP for %s: %s", to, data)
+                    logger.error("SMS.ir rejected OTP")
                 return ok
         except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="replace")[:300]
-            logger.error("SMS.ir HTTP %s for %s: %s", exc.code, to, body)
+            logger.error("SMS.ir HTTP %s", exc.code)
             return False
         except Exception as exc:
-            logger.error("Failed to send SMS.ir to %s: %s", to, exc)
+            logger.error("SMS.ir delivery failed")
             return False
 
 

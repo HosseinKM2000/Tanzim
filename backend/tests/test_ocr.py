@@ -112,6 +112,7 @@ def test_api_sample_invoice_ocr(client: TestClient):
     username = "ocr_test_owner"
     digits = int(hashlib.sha256(username.encode()).hexdigest()[:12], 16) % 1_000_000_000
     signup_resp = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "first_name": "OCR", "last_name": "Tester", "username": username,
         "phone": f"09{digits:09d}",
         "password": "StrongPassword123!", "device_fingerprint": f"device-{username}",
@@ -134,3 +135,20 @@ def test_api_sample_invoice_ocr(client: TestClient):
     assert len(data["lines"]) > 0
     assert data["quality"]["ok"] is True
     assert data.get("sample") is True
+
+
+def test_scan_keeps_unpriced_items_and_small_literal_prices():
+    result = parse_ocr_text("| شرح کالا | تعداد | فی |\n| کاغذ | 2 | |\n| دفتر | 3 | 90 |")
+    assert [(r["quantity"], r["unit_price"]) for r in result["lines"]] == [(2, None), (3, 90)]
+
+
+def test_category_suggestions_only_accept_current_choices(monkeypatch):
+    import io
+    from types import SimpleNamespace
+    from app.services import ocr_service
+    monkeypatch.setattr(ocr_service.settings, "DONGI_CHAT_URL", "https://test.invalid")
+    monkeypatch.setattr(ocr_service.urllib.request, "urlopen", lambda *_args, **_kwargs: io.BytesIO(b'{"reply":"[1,999]"}'))
+    lines = [{"name_raw": "دفتر"}, {"name_raw": "نامشخص"}]
+    ocr_service.suggest_categories(lines, [SimpleNamespace(id=37, name="نوشت‌افزار")])
+    assert lines[0]["suggested_category_id"] == 37
+    assert "suggested_category_id" not in lines[1]

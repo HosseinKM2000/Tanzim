@@ -20,15 +20,16 @@ async function push(items: SyncQueueItem[]): Promise<SyncHandlerResult[]> {
     if (!item) continue;
     const local = await invoiceRepository.get(item.entityId);
     const record = result.record as { invoice?: Invoice; products?: Array<Partial<Product> & Pick<Product, "id" | "quantity">> } | null;
+    if (result.status === "applied" && !record?.invoice) throw new Error("INVOICE_SYNC_RESULT_MISSING");
     if (result.status === "applied" && record?.invoice) {
       await invoiceRepository.save({ ...local, ...record.invoice, status: record.invoice.status === "cancelled" ? "cancelled" : "accepted" } as Invoice);
       for (const value of record.products ?? []) {
         const current = await inventoryRepository.get(value.id);
         if (current) await inventoryRepository.save({ ...current, ...value, status: productStatus(current, value.quantity) });
       }
-    } else if (local) {
+    } else if (local && local.status !== "proforma") {
       const effects = item.action === "CREATE" ? local.lines.map((line) => ({ product_id: line.product_id, before: line.before_quantity, after: line.after_quantity })) : local.cancel_effects ?? [];
-      for (const effect of effects) {
+      for (const effect of item.executionMode === "team" ? [] : effects) {
         const current = await inventoryRepository.get(effect.product_id);
         if (current?.quantity === effect.after) await inventoryRepository.save({ ...current, quantity: effect.before, status: productStatus(current, effect.before), updated_at: new Date().toISOString() });
       }

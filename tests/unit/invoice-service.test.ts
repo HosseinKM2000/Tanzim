@@ -56,6 +56,22 @@ describe("atomic local invoices", () => {
     expect(queued[0]).toMatchObject({ entity: "invoice", action: "CREATE", operationId: invoice.post_operation_id, attemptState: "never" });
   });
 
+  it("converts a quote exactly once and serializes concurrent stock changes", async () => {
+    await authenticate();
+    const input = { invoice_type: "sale" as const, title: "پیش‌فاکتور", lines: [
+      { product_id: 91, quantity: 2, unit: "unit" as const, pack_size: null, unit_price: 10 },
+    ] };
+    const quote = await invoiceService.post(input, { proforma: true });
+    expect(await inventoryStorage.get(91)).toMatchObject({ quantity: 5 });
+    expect(await db.syncQueue.count()).toBe(0);
+    const attempts = await Promise.allSettled([invoiceService.post(input, { quoteId: quote.id }), invoiceService.post(input, { quoteId: quote.id })]);
+    expect(attempts.filter(item => item.status === "fulfilled")).toHaveLength(1);
+    expect(await inventoryStorage.get(91)).toMatchObject({ quantity: 3 });
+    const sales = await Promise.allSettled([invoiceService.post(input), invoiceService.post(input)]);
+    expect(sales.filter(item => item.status === "fulfilled")).toHaveLength(1);
+    expect(await inventoryStorage.get(91)).toMatchObject({ quantity: 1 });
+  });
+
   it("rejects missing prices and insufficient sales without partial local effects", async () => {
     await authenticate();
     await expect(invoiceService.post({ invoice_type: "sale", title: "بدون قیمت", lines: [
@@ -87,7 +103,8 @@ describe("atomic local invoices", () => {
     const invoice = await invoiceService.post({ invoice_type: "purchase", title: "خرید", lines: [
       { product_id: 91, quantity: 2, unit: "unit", pack_size: null, unit_price: 500 },
     ] });
-    await invoiceService.cancel(invoice.id);
+    const cancellations = await Promise.allSettled([invoiceService.cancel(invoice.id), invoiceService.cancel(invoice.id)]);
+    expect(cancellations.filter(item => item.status === "fulfilled")).toHaveLength(1);
     expect(await inventoryStorage.get(91)).toMatchObject({ quantity: 5 });
     expect(await invoiceRepository.get(invoice.id)).toMatchObject({ status: "cancelled", lines: [{ product_name: "کالای فاکتور", before_quantity: 5, after_quantity: 7 }] });
     await expect(invoiceService.cancel(invoice.id)).rejects.toThrow("قبلاً لغو");

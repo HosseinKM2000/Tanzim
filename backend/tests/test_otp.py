@@ -53,7 +53,7 @@ def test_otp_request_and_verify_new_user(client: TestClient):
     fail_resp = client.post("/api/auth/otp/verify", json={
         "phone": phone,
         "code": "00000",
-        "device_fingerprint": device_fp,
+        "consent_version": "2026-11-29", "device_fingerprint": device_fp,
     })
     assert fail_resp.status_code == 400
     assert "OTP_INVALID_CODE" in fail_resp.json()["detail"]
@@ -62,7 +62,7 @@ def test_otp_request_and_verify_new_user(client: TestClient):
     verify_resp = client.post("/api/auth/otp/verify", json={
         "phone": phone,
         "code": found_code,
-        "device_fingerprint": device_fp,
+        "consent_version": "2026-11-29", "device_fingerprint": device_fp,
     })
     assert verify_resp.status_code == 200
     auth_data = verify_resp.json()
@@ -103,7 +103,7 @@ def test_otp_demo_number(client: TestClient):
     verify_resp = client.post("/api/auth/otp/verify", json={
         "phone": demo_phone,
         "code": "12345",
-        "device_fingerprint": device_fp,
+        "consent_version": "2026-11-29", "device_fingerprint": device_fp,
     })
     assert verify_resp.status_code == 200
     assert "access_token" in verify_resp.json()
@@ -136,7 +136,33 @@ def test_otp_persian_digits_normalization(client: TestClient):
     verify_resp = client.post("/api/auth/otp/verify", json={
         "phone": persian_phone,
         "code": persian_code,
-        "device_fingerprint": device_fp,
+        "consent_version": "2026-11-29", "device_fingerprint": device_fp,
     })
     assert verify_resp.status_code == 200
     assert verify_resp.json()["user"]["phone"] == "09127773344"
+
+
+def test_bale_requires_own_contact_and_pending_browser_challenge(client, monkeypatch):
+    from app.config import settings
+    from app.database import SessionLocal
+    from app.services import bale_bot
+    monkeypatch.setattr(settings, "BALE_BOT_TOKEN", "fixture")
+    sent = []
+    monkeypatch.setattr(bale_bot, "reply", lambda chat, text, keyboard=None: sent.append(text))
+    phone = "09127778129"
+    response = client.post("/api/auth/otp/request", json={"phone": phone, "channel": "bale"})
+    assert response.status_code == 200
+    challenge = response.json()["bot_url"].split("start=")[1]
+    actor = {"chat": {"id": 37, "type": "private"}, "from": {"id": 37}}
+    with SessionLocal() as db:
+        bale_bot.handle(db, {**actor, "text": "/start " + challenge})
+        bale_bot.handle(db, {**actor, "contact": {"user_id": 40, "phone_number": phone}})
+        assert not any("کد ورود تنظیم:" in message for message in sent)
+        bale_bot.handle(db, {**actor, "contact": {"user_id": 37, "phone_number": "989127778129"}})
+    code = sent[-1].split(": ")[-1]
+    assert code.isdecimal() and len(code) == 5
+    payload = {"phone": phone, "code": code, "device_fingerprint": "bale-test-device"}
+    assert client.post("/api/auth/otp/verify", json=payload).status_code == 422
+    payload["consent_version"] = "2026-11-29"
+    assert client.post("/api/auth/otp/verify", json=payload).status_code == 200
+    assert client.post("/api/auth/otp/verify", json=payload).status_code == 400

@@ -32,6 +32,7 @@ class UserBase(BaseModel):
 
 
 class SignupRequest(UserBase):
+    consent_version: Literal["2026-11-29"]
     email: EmailStr | None = None
     phone: str = Field(max_length=40)
     device_fingerprint: str
@@ -107,6 +108,7 @@ class PasswordRecoveryResponse(BaseModel):
 
 
 class OtpRequest(BaseModel):
+    channel: Literal["sms", "bale"] = "sms"
     phone: str = Field(min_length=10, max_length=20)
     model_config = ConfigDict(extra="forbid")
 
@@ -117,6 +119,7 @@ class OtpRequest(BaseModel):
 
 
 class OtpRequestResponse(BaseModel):
+    bot_url: str | None = None
     success: bool = True
     cooldown: int = 60
     expires_in: int = 180
@@ -124,6 +127,7 @@ class OtpRequestResponse(BaseModel):
 
 
 class OtpVerifyRequest(BaseModel):
+    consent_version: Literal["2026-11-29"] | None = None
     phone: str = Field(min_length=10, max_length=20)
     code: str = Field(min_length=4, max_length=10)
     device_fingerprint: str = Field(min_length=1, max_length=255)
@@ -1259,6 +1263,7 @@ class IndustryUpdate(BaseModel):
 
 
 class IndustryOut(IndustryBase):
+    sector_code: str | None = None
     id: int
     is_active: bool
     tools: dict[str, bool]

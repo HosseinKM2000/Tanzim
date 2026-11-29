@@ -31,6 +31,7 @@ def _account(client: TestClient, suffix: str):
     fingerprint = f"media-device-{suffix}"
     digits = int(hashlib.sha256(suffix.encode()).hexdigest()[:12], 16) % 1_000_000_000
     response = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "username": f"media-{suffix}", "password": "StrongPass123!",
         "phone": f"09{digits:09d}",
         "device_fingerprint": fingerprint,

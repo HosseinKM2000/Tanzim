@@ -348,6 +348,7 @@ def client(clean_rows):
 
 def signup(client: TestClient):
     return client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "first_name": "Postgres", "last_name": "Tester",
         "username": "postgres-user", "password": "StrongPass123!",
         "phone": "09120000001",
@@ -548,10 +549,10 @@ def test_paid_offer_constraints_reject_incomplete_or_non_toman_configuration(mig
 def test_concurrent_equivalent_mobile_signup_provisions_one_complete_workspace(client):
     usernames = ("postgres-mobile-concurrent-a", "postgres-mobile-concurrent-b")
     payloads = ({
-        "username": usernames[0], "phone": "۰۹۱۲۰۰۰۰۰۰۲",
+        "consent_version": "2026-11-29", "username": usernames[0], "phone": "۰۹۱۲۰۰۰۰۰۰۲",
         "password": "StrongPass123!", "device_fingerprint": "postgres-mobile-device-a",
     }, {
-        "username": usernames[1], "phone": "+989120000002",
+        "consent_version": "2026-11-29", "username": usernames[1], "phone": "+989120000002",
         "password": "StrongPass123!", "device_fingerprint": "postgres-mobile-device-b",
     })
 
@@ -713,6 +714,7 @@ def test_concurrent_catalog_reconciliation_creates_one_store_assignment(client):
 def test_cross_store_relationship_constraints_reject_existing_ids(client):
     first = signup(client)
     second = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "first_name": "Other", "last_name": "Store",
         "username": "postgres-other", "password": "StrongPass123!",
         "phone": "09120000004",

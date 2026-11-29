@@ -26,6 +26,7 @@ export async function verifyOtp(payload: OtpVerifyPayload): Promise<AuthResponse
     json: {
       phone: payload.phone,
       code: payload.code,
+      consent_version: payload.consent_version,
       device_fingerprint: getDeviceFingerprint(),
     },
   });
@@ -103,6 +104,7 @@ export function logout(): Promise<void> {
 }
 
 export type AuthConfig = {
+  bale_enabled?: boolean;
   otp_enabled: boolean;
   registration_enabled: boolean;
 };

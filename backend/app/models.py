@@ -28,6 +28,8 @@ def _now() -> datetime:
 
 # ---------- User ----------
 class User(Base):
+    consent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    consent_accepted_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
     __tablename__ = "users"
     __table_args__ = (
         UniqueConstraint("phone", name="uq_users_phone_canonical"),
@@ -329,6 +331,9 @@ class PasswordRecoveryEvent(Base):
 
 # ---------- One-Time Password (OTP) Codes ----------
 class LoginOtpCode(Base):
+    bale_challenge_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    bale_chat_id: Mapped[str | None] = mapped_column(String(32))
+
     """Stores cryptographically hashed one-time login codes with multi-layer rate limiting."""
 
     __tablename__ = "login_otp_codes"

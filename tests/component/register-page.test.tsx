@@ -43,7 +43,7 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 describe("Register Component", () => {
-  it("defaults to password registration with industry selection and hides OTP when disabled", async () => {
+  it("defaults to password registration with explicit consent and hides OTP when disabled", async () => {
     getAuthConfigMock.mockResolvedValue({ otp_enabled: false, registration_enabled: true });
     getIndustriesMock.mockResolvedValue([
       { id: 1, name: "لوازم یدکی خودرو", slug: "auto-parts", is_active: true },
@@ -53,14 +53,14 @@ describe("Register Component", () => {
 
     expect(screen.getByLabelText(/نام کاربری/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/شماره موبایل/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/صنف و زمینه فعالیت/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/صنف و زمینه فعالیت/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/^رمز عبور/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/تکرار رمز عبور/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /ساخت حساب/i })).toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(screen.getByRole("option", { name: "لوازم یدکی خودرو" })).toBeInTheDocument();
-    });
+    expect(screen.getByRole("button", { name: /ساخت حساب/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: /ساخت حساب/i })).toBeEnabled();
 
     expect(screen.queryByRole("tab", { name: /پیامک/i })).not.toBeInTheDocument();
   });
@@ -71,7 +71,7 @@ describe("Register Component", () => {
 
     renderWithClient(<RegisterComponent />);
 
-    const otpTab = await screen.findByRole("tab", { name: /ثبت‌نام سریع با پیامک/i });
+    const otpTab = await screen.findByRole("tab", { name: /ثبت‌نام با شماره موبایل/i });
     const passwordTab = screen.getByRole("tab", { name: /ثبت‌نام با رمز عبور/i });
 
     await waitFor(() => {

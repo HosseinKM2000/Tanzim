@@ -41,7 +41,7 @@ def _get_auth_headers(client: TestClient, phone: str = "09130000000") -> tuple[d
     assert req_resp.status_code == 200
     verify_resp = client.post(
         "/api/auth/otp/verify",
-        json={"phone": phone, "code": "12345", "device_fingerprint": device_fp},
+        json={"consent_version": "2026-11-29", "phone": phone, "code": "12345", "device_fingerprint": device_fp},
     )
     assert verify_resp.status_code == 200
     token = verify_resp.json()["access_token"]
