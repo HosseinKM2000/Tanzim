@@ -48,7 +48,10 @@ import { Route as SettingBackupRouteImport } from './routes/setting/backup'
 import { Route as SettingAppearanceRouteImport } from './routes/setting/appearance'
 import { Route as ManagementUsersRouteImport } from './routes/management/users'
 import { Route as ManagementSubscriptionsRouteImport } from './routes/management/subscriptions'
+import { Route as ManagementStoresRouteImport } from './routes/management/stores'
+import { Route as ManagementLogsRouteImport } from './routes/management/logs'
 import { Route as ManagementIndustriesRouteImport } from './routes/management/industries'
+import { Route as ManagementConfigRouteImport } from './routes/management/config'
 import { Route as ManagementCatalogsRouteImport } from './routes/management/catalogs'
 import { Route as LegalTermsRouteImport } from './routes/legal/terms'
 import { Route as LegalPrivacyRouteImport } from './routes/legal/privacy'
@@ -273,9 +276,24 @@ const ManagementSubscriptionsRoute = ManagementSubscriptionsRouteImport.update({
   path: '/subscriptions',
   getParentRoute: () => ManagementRouteRoute,
 } as any)
+const ManagementStoresRoute = ManagementStoresRouteImport.update({
+  id: '/stores',
+  path: '/stores',
+  getParentRoute: () => ManagementRouteRoute,
+} as any)
+const ManagementLogsRoute = ManagementLogsRouteImport.update({
+  id: '/logs',
+  path: '/logs',
+  getParentRoute: () => ManagementRouteRoute,
+} as any)
 const ManagementIndustriesRoute = ManagementIndustriesRouteImport.update({
   id: '/industries',
   path: '/industries',
+  getParentRoute: () => ManagementRouteRoute,
+} as any)
+const ManagementConfigRoute = ManagementConfigRouteImport.update({
+  id: '/config',
+  path: '/config',
   getParentRoute: () => ManagementRouteRoute,
 } as any)
 const ManagementCatalogsRoute = ManagementCatalogsRouteImport.update({
@@ -446,7 +464,10 @@ export interface FileRoutesByFullPath {
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
+  '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
+  '/management/logs': typeof ManagementLogsRoute
+  '/management/stores': typeof ManagementStoresRoute
   '/management/subscriptions': typeof ManagementSubscriptionsRoute
   '/management/users': typeof ManagementUsersRoute
   '/setting/appearance': typeof SettingAppearanceRoute
@@ -510,7 +531,10 @@ export interface FileRoutesByTo {
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
+  '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
+  '/management/logs': typeof ManagementLogsRoute
+  '/management/stores': typeof ManagementStoresRoute
   '/management/subscriptions': typeof ManagementSubscriptionsRoute
   '/management/users': typeof ManagementUsersRoute
   '/setting/appearance': typeof SettingAppearanceRoute
@@ -581,7 +605,10 @@ export interface FileRoutesById {
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
+  '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
+  '/management/logs': typeof ManagementLogsRoute
+  '/management/stores': typeof ManagementStoresRoute
   '/management/subscriptions': typeof ManagementSubscriptionsRoute
   '/management/users': typeof ManagementUsersRoute
   '/setting/appearance': typeof SettingAppearanceRoute
@@ -652,7 +679,10 @@ export interface FileRouteTypes {
     | '/legal/privacy'
     | '/legal/terms'
     | '/management/catalogs'
+    | '/management/config'
     | '/management/industries'
+    | '/management/logs'
+    | '/management/stores'
     | '/management/subscriptions'
     | '/management/users'
     | '/setting/appearance'
@@ -716,7 +746,10 @@ export interface FileRouteTypes {
     | '/legal/privacy'
     | '/legal/terms'
     | '/management/catalogs'
+    | '/management/config'
     | '/management/industries'
+    | '/management/logs'
+    | '/management/stores'
     | '/management/subscriptions'
     | '/management/users'
     | '/setting/appearance'
@@ -786,7 +819,10 @@ export interface FileRouteTypes {
     | '/legal/privacy'
     | '/legal/terms'
     | '/management/catalogs'
+    | '/management/config'
     | '/management/industries'
+    | '/management/logs'
+    | '/management/stores'
     | '/management/subscriptions'
     | '/management/users'
     | '/setting/appearance'
@@ -1128,11 +1164,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagementSubscriptionsRouteImport
       parentRoute: typeof ManagementRouteRoute
     }
+    '/management/stores': {
+      id: '/management/stores'
+      path: '/stores'
+      fullPath: '/management/stores'
+      preLoaderRoute: typeof ManagementStoresRouteImport
+      parentRoute: typeof ManagementRouteRoute
+    }
+    '/management/logs': {
+      id: '/management/logs'
+      path: '/logs'
+      fullPath: '/management/logs'
+      preLoaderRoute: typeof ManagementLogsRouteImport
+      parentRoute: typeof ManagementRouteRoute
+    }
     '/management/industries': {
       id: '/management/industries'
       path: '/industries'
       fullPath: '/management/industries'
       preLoaderRoute: typeof ManagementIndustriesRouteImport
+      parentRoute: typeof ManagementRouteRoute
+    }
+    '/management/config': {
+      id: '/management/config'
+      path: '/config'
+      fullPath: '/management/config'
+      preLoaderRoute: typeof ManagementConfigRouteImport
       parentRoute: typeof ManagementRouteRoute
     }
     '/management/catalogs': {
@@ -1445,7 +1502,10 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
 
 interface ManagementRouteRouteChildren {
   ManagementCatalogsRoute: typeof ManagementCatalogsRoute
+  ManagementConfigRoute: typeof ManagementConfigRoute
   ManagementIndustriesRoute: typeof ManagementIndustriesRoute
+  ManagementLogsRoute: typeof ManagementLogsRoute
+  ManagementStoresRoute: typeof ManagementStoresRoute
   ManagementSubscriptionsRoute: typeof ManagementSubscriptionsRoute
   ManagementUsersRoute: typeof ManagementUsersRoute
   ManagementIndexRoute: typeof ManagementIndexRoute
@@ -1453,7 +1513,10 @@ interface ManagementRouteRouteChildren {
 
 const ManagementRouteRouteChildren: ManagementRouteRouteChildren = {
   ManagementCatalogsRoute: ManagementCatalogsRoute,
+  ManagementConfigRoute: ManagementConfigRoute,
   ManagementIndustriesRoute: ManagementIndustriesRoute,
+  ManagementLogsRoute: ManagementLogsRoute,
+  ManagementStoresRoute: ManagementStoresRoute,
   ManagementSubscriptionsRoute: ManagementSubscriptionsRoute,
   ManagementUsersRoute: ManagementUsersRoute,
   ManagementIndexRoute: ManagementIndexRoute,

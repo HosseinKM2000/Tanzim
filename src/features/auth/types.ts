@@ -53,9 +53,31 @@ export type LoginPayload = {
 };
 
 export type RegisterPayload = {
+  consent_version: string;
   username: string;
   phone: string;
   password: string;
+  industry_id?: number | null;
+};
+
+export type OtpRequestPayload = {
+  channel?: "bale" | "sms";
+  phone: string;
+};
+
+export type OtpRequestResponse = {
+  bot_url?: string | null;
+  success: boolean;
+  cooldown: number;
+  expires_in: number;
+  message: string;
+};
+
+export type OtpVerifyPayload = {
+  consent_version?: string;
+  phone: string;
+  code: string;
+  remember?: boolean;
 };
 
 export type UpdateProfilePayload = {

@@ -1,4 +1,4 @@
-export type InvoiceStatus = "pending" | "accepted" | "conflict" | "rejected" | "cancel_pending" | "cancelled";
+export type InvoiceStatus = "proforma" | "pending" | "accepted" | "conflict" | "rejected" | "cancel_pending" | "cancelled";
 
 export type InvoiceLine = {
   id?: number;

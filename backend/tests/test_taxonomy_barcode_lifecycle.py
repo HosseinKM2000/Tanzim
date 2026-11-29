@@ -78,6 +78,7 @@ def _seed_reference_contract() -> None:
 def _signup(client: TestClient) -> tuple[dict[str, str], int]:
     suffix = uuid.uuid4().hex[:10]
     response = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "first_name": "Taxonomy",
         "last_name": "Owner",
         "username": f"taxonomy-{suffix}",

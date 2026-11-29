@@ -30,6 +30,7 @@ def industry_payload(industry: Industry) -> dict:
     return {
         "id": industry.id,
         "name": industry.name,
+        "sector_code": industry.sector_code,
         "description": industry.description,
         "is_active": industry.is_active,
         "tools": industry_tool_policy(industry),

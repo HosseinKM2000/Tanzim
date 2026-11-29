@@ -48,7 +48,7 @@ class Settings:
     ]
     SYSTEM_ADMIN_PASSWORD: str | None = os.getenv("SYSTEM_ADMIN_PASSWORD")
     APP_BUILD_ID: str = os.getenv("APP_BUILD_ID", "development").strip() or "development"
-    DATABASE_SCHEMA_VERSION: str = "20261120_0023"
+    DATABASE_SCHEMA_VERSION: str = "20261129_0026"
     PASSWORD_RECOVERY_WINDOW_MINUTES: int = int(
         os.getenv("PASSWORD_RECOVERY_WINDOW_MINUTES", "15")
     )
@@ -117,6 +117,17 @@ class Settings:
     DONGI_CHAT_URL: str = os.getenv("DONGI_CHAT_URL", "http://127.0.0.1:8031/v1/chat/completions")
     DONGI_CHAT_PUBLIC_URL: str = os.getenv("DONGI_CHAT_PUBLIC_URL", "https://chat.dongi.ir/v1/chat/completions")
     AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "gemini-1.5-flash")
+    KAVENEGAR_API_KEY: str = os.getenv("KAVENEGAR_API_KEY", "")
+    KAVENEGAR_OTP_TEMPLATE: str = os.getenv("KAVENEGAR_OTP_TEMPLATE", "tanzim-verify")
+    BALE_BOT_TOKEN: str = os.getenv("BALE_BOT_TOKEN", "")
+    BALE_BOT_USERNAME: str = os.getenv("BALE_BOT_USERNAME", "Tanzimapp_bot")
+    SMSIR_API_KEY: str = os.getenv("SMSIR_API_KEY", "")
+    SMSIR_TEMPLATE_ID: str = os.getenv("SMSIR_TEMPLATE_ID", "310684")
+    OTP_DEMO_CODE: str = os.getenv("OTP_DEMO_CODE", "12345")
+    OTP_ENABLED: bool = _environment_flag("OTP_ENABLED", default=True)
+    TELEWHAT_ENABLED: bool = _environment_flag("TELEWHAT_ENABLED", default=True)
+    TELEWHAT_RELAY_URL: str = os.getenv("TELEWHAT_RELAY_URL", "http://127.0.0.1:8100/api/send").strip()
+    TELEWHAT_TG_TARGET: str = os.getenv("TELEWHAT_TG_TARGET", "-1004353847525").strip()
 
 
 settings = Settings()

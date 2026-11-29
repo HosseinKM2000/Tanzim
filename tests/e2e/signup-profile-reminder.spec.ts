@@ -27,6 +27,7 @@ test("minimal signup is reachable, responsive, and submits only one credential r
   await page.locator('input[name="phone"]').fill("+۹۸۹۱۲۳۴۵۶۷۸۹");
   await page.locator('input[name="password"]').fill("StrongPass123!");
   await page.locator('input[name="repeatPassword"]').fill("DifferentPass123!");
+  await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "ساخت حساب" }).click();
   await expect(page.getByText(/یکسان نیست/)).toBeVisible();
 

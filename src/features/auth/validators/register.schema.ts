@@ -22,6 +22,7 @@ export const registerSchema = z
     phone: mobileSchema,
     password: passwordSchema,
     repeatPassword: z.string(),
+    industry_id: z.number().nullable().optional(),
   })
   .refine((data) => data.password === data.repeatPassword, {
     message: "رمز عبور و تکرار آن یکسان نیست.",

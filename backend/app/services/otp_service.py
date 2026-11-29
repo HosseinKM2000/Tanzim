@@ -1,0 +1,352 @@
+"""
+One-Time Password (OTP) Authentication Service
+Manages rate limiting, secure code hashing, single-use expiration,
+and seamless user onboarding for phone-based logins.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import logging
+import secrets
+from typing import Any
+from uuid import uuid4
+
+from fastapi import HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..mobile import normalize_iranian_mobile
+from ..models import LoginOtpCode, User
+from ..schemas import TokenResponse, UserOut
+from ..security import create_access_token, hash_password
+from .plan_policy import can_add_device
+from .session_service import (
+    create_session,
+    get_active_sessions,
+    get_session_by_fingerprint,
+    update_last_seen,
+)
+from .sms_service import get_sms_provider
+from .store_service import attach_store_context, create_owner_store
+
+logger = logging.getLogger("tanzim.otp")
+
+DEMO_PHONES = {
+    "09120000000",
+    "09121111111",
+    "09130000000",
+    "09130000001",
+    "09130000002",
+}
+
+OTP_COOLDOWN_SECONDS = 60
+OTP_EXPIRY_SECONDS = 180
+OTP_HOURLY_LIMIT = 5
+OTP_IP_10MIN_LIMIT = 10
+OTP_MAX_ATTEMPTS = 5
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def hash_otp_code(phone: str, code: str) -> str:
+    salt = settings.SECRET_KEY
+    payload = f"{salt}:{phone}:{code}".encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def request_otp(
+    db: Session,
+    phone_raw: str,
+    source_ip: str | None = None,
+    channel: str = "sms",
+) -> dict[str, Any]:
+    try:
+        phone = normalize_iranian_mobile(phone_raw)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(err),
+        ) from err
+
+    if channel == "bale" and not settings.BALE_BOT_TOKEN:
+        raise HTTPException(503, detail="درگاه بله هنوز فعال نشده است.")
+    now = _now()
+
+    # 1. Check Cooldown (at least 60 seconds between requests for same phone)
+    latest_code = db.scalar(
+        select(LoginOtpCode)
+        .where(
+            LoginOtpCode.phone == phone,
+            LoginOtpCode.created_at >= now - timedelta(seconds=OTP_COOLDOWN_SECONDS),
+        )
+        .order_by(LoginOtpCode.created_at.desc())
+        .limit(1)
+    )
+    if latest_code:
+        elapsed = (now - _to_utc(latest_code.created_at)).total_seconds()
+        remaining = max(1, int(OTP_COOLDOWN_SECONDS - elapsed))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="OTP_COOLDOWN_ACTIVE",
+            headers={"Retry-After": str(remaining)},
+        )
+
+    # 2. Check Hourly Limit (maximum 5 requests per hour for same phone)
+    hourly_count = db.scalar(
+        select(func.count(LoginOtpCode.id)).where(
+            LoginOtpCode.phone == phone,
+            LoginOtpCode.created_at >= now - timedelta(hours=1),
+        )
+    ) or 0
+    if hourly_count >= OTP_HOURLY_LIMIT:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="OTP_HOURLY_LIMIT_EXCEEDED",
+            headers={"Retry-After": "3600"},
+        )
+
+    # 3. Check IP Rate Limit (maximum 10 requests per 10 minutes from same IP)
+    if source_ip and source_ip != "unknown":
+        ip_count = db.scalar(
+            select(func.count(LoginOtpCode.id)).where(
+                LoginOtpCode.source_ip == source_ip,
+                LoginOtpCode.created_at >= now - timedelta(minutes=10),
+            )
+        ) or 0
+        if ip_count >= OTP_IP_10MIN_LIMIT:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="OTP_IP_RATE_LIMITED",
+                headers={"Retry-After": "600"},
+            )
+
+    # 4. Generate Code
+    is_demo_number = phone in DEMO_PHONES and settings.ENVIRONMENT in {"test", "development", "dev"}
+    if is_demo_number:
+        code = settings.OTP_DEMO_CODE
+    else:
+        # Cryptographically secure 5-digit code (10000 - 99999)
+        code = str(secrets.randbelow(90000) + 10000)
+
+    code_hash = hash_otp_code(phone, code)
+    expires_at = now + timedelta(seconds=OTP_EXPIRY_SECONDS)
+
+    challenge = secrets.token_urlsafe(24) if channel == "bale" else None
+    record = LoginOtpCode(
+        bale_challenge_hash=hashlib.sha256(challenge.encode()).hexdigest() if challenge else None,
+        phone=phone,
+        code_hash=code_hash,
+        attempts=0,
+        max_attempts=OTP_MAX_ATTEMPTS,
+        source_ip=source_ip,
+        created_at=now,
+        expires_at=expires_at,
+        consumed_at=None,
+    )
+    db.add(record)
+    db.commit()
+
+    if challenge:
+        return {"success": True, "cooldown": OTP_COOLDOWN_SECONDS, "expires_in": OTP_EXPIRY_SECONDS,
+                "bot_url": f"https://ble.ir/{settings.BALE_BOT_USERNAME}?start={challenge}",
+                "message": "در گفت‌وگوی خصوصی بازو، شماره خود را تأیید کنید."}
+    provider = get_sms_provider()
+    if not provider.send_otp(to=phone, code=code):
+        record.consumed_at = _now()
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ارسال کد با خطا مواجه شد. لطفاً لحظاتی بعد دوباره تلاش کنید یا با رمز عبور وارد شوید.",
+        )
+
+    return {
+        "success": True,
+        "cooldown": OTP_COOLDOWN_SECONDS,
+        "expires_in": OTP_EXPIRY_SECONDS,
+        "message": "کد ورود یکبار مصرف ارسال شد",
+    }
+
+
+def verify_otp_and_login(
+    db: Session,
+    phone_raw: str,
+    code_raw: str,
+    device_fingerprint: str,
+    consent_version: str | None = None,
+) -> TokenResponse:
+    try:
+        phone = normalize_iranian_mobile(phone_raw)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(err),
+        ) from err
+
+    code = code_raw.strip().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    now = _now()
+
+    # Find the latest unconsumed OTP record for this phone
+    record = db.scalar(
+        select(LoginOtpCode)
+        .where(
+            LoginOtpCode.phone == phone,
+
+        )
+        .order_by(LoginOtpCode.created_at.desc())
+        .limit(1).with_for_update()
+    )
+
+    if record is None or record.consumed_at is not None or record.bale_challenge_hash is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP_NOT_FOUND_OR_EXPIRED",
+        )
+
+    if _to_utc(record.expires_at) < now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP_EXPIRED",
+        )
+
+    if record.attempts >= record.max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP_MAX_ATTEMPTS_EXCEEDED",
+        )
+
+    expected_hash = hash_otp_code(phone, code)
+    if not secrets.compare_digest(record.code_hash, expected_hash):
+        record.attempts += 1
+        db.commit()
+        remaining_attempts = max(0, record.max_attempts - record.attempts)
+        try:
+            from .logging_service import record_app_log
+            record_app_log(
+                db,
+                level="warn",
+                source="backend",
+                event="otp_invalid",
+                message=f"کد تایید OTP نادرست برای {phone} (تلاش‌های باقی‌مانده: {remaining_attempts})",
+                path="/api/auth/otp/verify",
+                status_code=400,
+                details={"phone": phone, "remaining_attempts": remaining_attempts},
+                notify_telegram=False,
+            )
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"OTP_INVALID_CODE:{remaining_attempts}",
+        )
+
+    # Invalidate the OTP code immediately upon successful match
+    record.consumed_at = now
+
+    # ----------------------------------------------------
+    # User Lookup or Auto-Onboarding
+    # ----------------------------------------------------
+    user = db.scalar(select(User).where(User.phone == phone))
+    is_new_user = user is None
+
+    if user is None:
+        if consent_version != "2026-11-29":
+            raise HTTPException(422, detail="برای ساخت حساب، قوانین و حریم خصوصی را بپذیرید.")
+        # First-time visitor logging in via OTP -> auto-create user & store
+        generated_username = phone
+        existing_username = db.scalar(select(User.id).where(User.username == generated_username))
+        if existing_username:
+            generated_username = f"{phone}_{uuid4().hex[:4]}"
+
+        user = User(
+            consent_version=consent_version,
+            consent_accepted_at=now,
+            first_name="کاربر",
+            last_name="تنظیم",
+            username=generated_username,
+            email=None,
+            phone=phone,
+            hashed_password=hash_password(secrets.token_urlsafe(32)),
+            plan="free",
+            is_active=True,
+            is_admin=False,
+            role="USER",
+        )
+        db.add(user)
+        db.flush()
+        create_owner_store(db, user)
+
+    if consent_version and not user.consent_version:
+        user.consent_version = consent_version
+        user.consent_accepted_at = now
+    if not user.is_active:
+        raise HTTPException(status_code=423, detail="ACCOUNT_DISABLED")
+
+    # ----------------------------------------------------
+    # Device Session & JWT Token Creation
+    # ----------------------------------------------------
+    session = get_session_by_fingerprint(
+        db=db,
+        user_id=user.id,
+        fingerprint=device_fingerprint,
+    )
+    token = create_access_token(user.id)
+
+    if session:
+        update_last_seen(session)
+        session.access_token = token
+    else:
+        db.execute(select(User).where(User.id == user.id).with_for_update())
+        active_sessions = get_active_sessions(db, user.id)
+        if not can_add_device(db, user, len(active_sessions)):
+            raise HTTPException(
+                status_code=403,
+                detail="Device limit reached for your plan.",
+            )
+        create_session(
+            db=db,
+            user=user,
+            fingerprint=device_fingerprint,
+            token=token,
+        )
+
+    db.commit()
+    db.refresh(user)
+    attach_store_context(db, user)
+
+    try:
+        from .logging_service import send_shagerd_telegram_alert
+        send_shagerd_telegram_alert(
+            event_type="signup" if is_new_user else "login",
+            title="ثبت‌نام سریع با پیامک (OTP)" if is_new_user else "ورود سریع با پیامک (OTP)",
+            fields={
+                "کاربر": f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username,
+                "نام کاربری": user.username,
+                "شماره تماس": user.phone or phone,
+                "نوع عملیات": "ساخت حساب و فروشگاه جدید" if is_new_user else "ورود به حساب موجود",
+                "طرح": user.plan,
+                "دستگاه": device_fingerprint[:24] if device_fingerprint else "-",
+            },
+            db=db,
+            user_id=user.id,
+            store_id=getattr(user, "store_id", None),
+            path="/api/auth/otp/verify",
+            status_code=200,
+        )
+    except Exception:
+        pass
+
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        user=UserOut.model_validate(user),
+    )

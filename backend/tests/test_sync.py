@@ -78,6 +78,7 @@ class SyncApiTest(unittest.TestCase):
         signup = cls.client.post(
             "/api/auth/signup",
             json={
+                "consent_version": "2026-11-29",
                 "first_name": "Offline",
                 "last_name": "Tester",
                 "username": "offline-sync-test",
@@ -290,6 +291,7 @@ class SyncApiTest(unittest.TestCase):
         self.assertEqual(history.status_code, 200, history.text)
         self.assertEqual(history.json()["lines"][0]["product_name"], "Invoice product")
         isolated = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "username": "invoice-isolated-owner", "phone": _mobile("invoice-isolated-owner"),
             "password": "StrongPass123!", "device_fingerprint": "invoice-isolated-device",
         })
@@ -299,6 +301,16 @@ class SyncApiTest(unittest.TestCase):
             "X-Device-Fingerprint": "invoice-isolated-device",
         }
         self.assertEqual(self.client.get(f"/api/invoices/{invoice_id}", headers=isolated_headers).status_code, 404)
+        shared = self.client.post(f"/api/invoices/{invoice_id}/share", headers=self.headers)
+        self.assertEqual(shared.status_code, 200, shared.text)
+        path = shared.json()["path"]
+        receipt = self.client.get(path + "?receipt=true")
+        self.assertEqual(receipt.status_code, 200)
+        self.assertIn("رسید خرید کالا", receipt.text)
+        self.assertIn("Invoice product", receipt.text)
+        self.assertNotIn("actor_user_id", receipt.text)
+        self.assertEqual(self.client.get(path + "0").status_code, 404)
+        self.assertEqual(self.client.post(f"/api/invoices/{invoice_id}/share", headers=isolated_headers).status_code, 404)
         cancel = {"operation_id": "invoice-purchase-cancel", "entity": "invoice", "entity_id": invoice_id,
                   "operation": "UPDATE", "payload": {"action": "cancel"}}
         cancelled = self.push([cancel])
@@ -329,6 +341,7 @@ class SyncApiTest(unittest.TestCase):
         self.assertEqual(updated.json()["phone"], "02112345678")
 
         isolated = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "username": "counterparty-isolated-owner",
             "phone": _mobile("counterparty-isolated-owner"),
             "password": "StrongPass123!",
@@ -708,6 +721,7 @@ class SyncApiTest(unittest.TestCase):
     def test_rebased_successor_conflicts_after_another_device_advances_version(self) -> None:
         username = f"rebase-device-{uuid.uuid4().hex[:8]}"
         signup = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "first_name": "Rebase", "last_name": "Owner", "username": username,
             "phone": _mobile(username),
             "password": "StrongPass123!", "device_fingerprint": "rebase-device-a",
@@ -882,6 +896,7 @@ class SyncApiTest(unittest.TestCase):
         self.assertEqual(product.json()["results"][0]["record"]["label_ids"], [label_id])
 
         signup = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "first_name": "Label", "last_name": "Tenant", "username": "label-tenant-test",
             "phone": _mobile("label-tenant-test"),
             "password": "StrongPass123!", "device_fingerprint": "label-tenant-device",
@@ -1553,6 +1568,7 @@ class SyncApiTest(unittest.TestCase):
         second_signup = self.client.post(
             "/api/auth/signup",
             json={
+                "consent_version": "2026-11-29",
                 "first_name": "Catalog",
                 "last_name": "Existing",
                 "username": "catalog-existing-user",
@@ -1844,6 +1860,7 @@ class SyncApiTest(unittest.TestCase):
         new_signup = self.client.post(
             "/api/auth/signup",
             json={
+                "consent_version": "2026-11-29",
                 "first_name": "Catalog",
                 "last_name": "New",
                 "username": "catalog-new-user",
@@ -2342,6 +2359,7 @@ class SyncApiTest(unittest.TestCase):
         signup = self.client.post(
             "/api/auth/signup",
             json={
+                "consent_version": "2026-11-29",
                 "first_name": "Second",
                 "last_name": "Tenant",
                 "username": "second-tenant-test",
@@ -2539,6 +2557,7 @@ class SyncApiTest(unittest.TestCase):
     def test_team_mode_requires_current_policy_and_preserves_historical_replay(self) -> None:
         suffix = uuid.uuid4().hex[:8]
         signup = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "first_name": "Mode", "last_name": "Owner", "username": f"mode-{suffix}",
             "phone": _mobile(f"mode-{suffix}"),
             "password": "StrongPass123!", "device_fingerprint": f"mode-device-{suffix}",
@@ -2658,6 +2677,7 @@ class SyncApiTest(unittest.TestCase):
         )
 
         signup = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "first_name": "Grant", "last_name": "Owner", "username": "grant-owner-test",
             "phone": _mobile("grant-owner-test"),
             "password": "StrongPass123!", "device_fingerprint": "grant-owner-device",
@@ -2747,6 +2767,7 @@ class SyncApiTest(unittest.TestCase):
 
     def test_grant_expiry_during_sync_uses_one_acceptance_instant(self) -> None:
         signup = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "first_name": "Boundary", "last_name": "Owner", "username": "grant-boundary-owner",
             "phone": _mobile("grant-boundary-owner"),
             "password": "StrongPass123!", "device_fingerprint": "grant-boundary-device",
@@ -2838,11 +2859,13 @@ class SyncApiTest(unittest.TestCase):
 
     def test_starter_is_readable_for_existing_assignment_but_not_newly_assignable(self) -> None:
         existing = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "first_name": "Legacy", "last_name": "Starter", "username": "legacy-starter-owner",
             "phone": _mobile("legacy-starter-owner"),
             "password": "StrongPass123!", "device_fingerprint": "legacy-starter-device",
         })
         new_user = self.client.post("/api/auth/signup", json={
+            "consent_version": "2026-11-29",
             "first_name": "New", "last_name": "Subscriber", "username": "new-starter-candidate",
             "phone": _mobile("new-starter-candidate"),
             "password": "StrongPass123!", "device_fingerprint": "new-starter-device",

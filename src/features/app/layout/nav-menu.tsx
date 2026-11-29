@@ -3,10 +3,10 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { primaryNavigationItems } from "./navigation-items";
 import { isPathActive, isPrimaryNavigationActive } from "@/shared/lib/navigation/is-path-active";
 import { useAuth } from "@/shared/auth/use-auth";
-import { PersonIcon, PlusIcon } from "@radix-ui/react-icons";
-import { accessState } from "@/shared/access/access-state";
+import { PersonIcon } from "@radix-ui/react-icons";
+import { QuickActions } from "./quick-actions";
 import { isAdmin } from "@/shared/access/authorization";
-import { useEntitlementAccess } from "@/shared/access/use-entitlement";
+
 import type { NavigationItem } from "./navigation-items";
 import { useNavigationLayout } from "./use-navigation-layout";
 import { useDraggableAdminShortcut } from "./use-draggable-admin-shortcut";
@@ -38,7 +38,7 @@ function NavigationLink({ item, active }: { item: NavigationItem; active: boolea
 
 const NavMenu = ({ hidden = false }: Props) => {
   const { navigationRef, keyboardOpen } = useNavigationLayout();
-  const access = useEntitlementAccess();
+
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -46,9 +46,6 @@ const NavMenu = ({ hidden = false }: Props) => {
   const administrator = isAdmin(user);
   const adminShortcut = useDraggableAdminShortcut(navigationRef, administrator);
   const items = primaryNavigationItems(user);
-  const canAddProduct = !access.requiresOnlineVerification
-    && accessState.canWrite()
-    && (accessState.hasStorePermission?.("products.create") ?? true);
   const beforeAction = items.slice(0, 2);
   const afterAction = items.slice(2);
   return (
@@ -64,7 +61,7 @@ const NavMenu = ({ hidden = false }: Props) => {
         overflow-visible
       "
       data-hidden={hidden || keyboardOpen}
-      data-has-primary-action={canAddProduct}
+      data-has-primary-action="true"
       aria-hidden={hidden || keyboardOpen}
       aria-label="ناوبری اصلی"
     >
@@ -103,18 +100,7 @@ const NavMenu = ({ hidden = false }: Props) => {
         {beforeAction.map((item) => (
           <NavigationLink key={item.to} item={item} active={isPrimaryNavigationActive(pathname, item.to)} />
         ))}
-        {canAddProduct && (
-          <Link
-            to="/inventory/add"
-            search={{ catalogId: undefined }}
-            className="app-bottom-navigation-add relative min-w-0"
-            aria-label="افزودن محصول"
-          >
-            <span className="app-bottom-navigation-add-button" aria-hidden="true">
-              <PlusIcon width="32" height="32" />
-            </span>
-          </Link>
-        )}
+        <QuickActions />
         {afterAction.map((item) => (
           <NavigationLink key={item.to} item={item} active={isPrimaryNavigationActive(pathname, item.to)} />
         ))}

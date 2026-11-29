@@ -22,6 +22,23 @@ async def global_exception_handler(request: Request, exc: Exception):
         type(exc).__name__,
         f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" if frame else "unavailable",
     )
+    try:
+        from .services.logging_service import send_shagerd_telegram_alert
+        send_shagerd_telegram_alert(
+            event_type="error",
+            title="🚨 خطای داخلی سرور (500)",
+            fields={
+                "مسیر": f"{request.method} {request.url.path}",
+                "شناسه درخواست": request_id,
+                "نوع خطا": type(exc).__name__,
+                "پیام": str(exc)[:300],
+                "مکان": f"{Path(frame.filename).name}:{frame.lineno}" if frame else "-",
+            },
+            level="error",
+            dedupe=True,
+        )
+    except Exception:
+        pass
     return JSONResponse(
         status_code=500,
         content={

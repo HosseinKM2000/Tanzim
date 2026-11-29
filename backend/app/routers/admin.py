@@ -3,13 +3,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 
 from ..deps import CurrentAdmin, CurrentPlanManager, CurrentUserManager, DbSession
 from ..config import settings
 from ..models import (
     AdminAuditLog,
+    AppLog,
     CatalogProduct,
+    Industry,
+    InventoryItem,
     Store,
     StoreMembership,
     StorePlanGrant,
@@ -24,6 +27,12 @@ from ..schemas import (
     AdminUserRoleUpdate,
     AdminUserStateUpdate,
     AdminDevicePolicyUpdate,
+    AdminStatsOut,
+    AdminStoreOut,
+    AdminLogsResponse,
+    AdminLogItem,
+    PlatformConfigOut,
+    PlatformConfigUpdate,
     PlanCreate,
     PlanDefinitionOut,
     PlanPatch,
@@ -31,6 +40,8 @@ from ..schemas import (
     StorePlanGrantOut,
     StorePlanGrantRevoke,
 )
+from ..services.platform_config_service import get_platform_config, update_platform_config
+from ..services.logging_service import send_shagerd_telegram_alert
 from ..services.audit_service import record_admin_action
 from ..plans import PLAN_CATALOG
 from ..entitlements import registry_payload, validate_policy
@@ -466,3 +477,264 @@ def audit_log(_: CurrentAdmin, db: DbSession, limit: int = 100):
         }
         for item in records
     ]
+
+
+# =========================================================
+# PLATFORM SETTINGS & CONFIG
+# =========================================================
+
+@router.get("/config", response_model=PlatformConfigOut)
+def get_config(_: CurrentAdmin, db: DbSession):
+    cfg = get_platform_config(db)
+    return PlatformConfigOut(**cfg)
+
+
+@router.patch("/config", response_model=PlatformConfigOut)
+def patch_config(
+    payload: PlatformConfigUpdate,
+    admin: CurrentAdmin,
+    db: DbSession,
+):
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        return PlatformConfigOut(**get_platform_config(db))
+
+    new_cfg = update_platform_config(db, updates)
+    record_admin_action(
+        db,
+        admin,
+        "platform_config.updated",
+        metadata=updates,
+    )
+    db.commit()
+
+    try:
+        send_shagerd_telegram_alert(
+            event_type="admin",
+            title="تغییر تنظیمات کلی سامانه",
+            fields={
+                "مدیر اقدام‌کننده": admin.username,
+                "تغییرات": ", ".join(f"{k}: {v}" for k, v in updates.items()),
+                "وضعیت OTP": "فعال" if new_cfg.get("otp_enabled") else "غیرفعال",
+                "ثبت‌نام عمومی": "فعال" if new_cfg.get("registration_enabled") else "غیرفعال",
+            },
+            db=db,
+            user_id=admin.id,
+            path="/api/admin/config",
+            status_code=200,
+        )
+    except Exception:
+        pass
+
+    return PlatformConfigOut(**new_cfg)
+
+
+# =========================================================
+# PLATFORM STATS & METRICS
+# =========================================================
+
+@router.get("/stats", response_model=AdminStatsOut)
+def get_stats(_: CurrentAdmin, db: DbSession):
+    total_users = db.scalar(select(func.count(User.id))) or 0
+    active_users = db.scalar(select(func.count(User.id)).where(User.is_active.is_(True))) or 0
+
+    plan_rows = db.execute(
+        select(User.plan, func.count(User.id)).group_by(User.plan)
+    ).all()
+    users_by_plan = {row[0] or "free": row[1] for row in plan_rows}
+
+    total_stores = db.scalar(select(func.count(Store.id))) or 0
+
+    inv_stats = db.execute(
+        select(
+            func.count(InventoryItem.id),
+            func.coalesce(func.sum(InventoryItem.quantity), 0.0),
+            func.coalesce(
+                func.sum(
+                    InventoryItem.quantity * func.coalesce(InventoryItem.price, InventoryItem.sale_price, 0.0)
+                ),
+                0.0,
+            ),
+        ).where(InventoryItem.deleted_at.is_(None))
+    ).first()
+
+    total_items = inv_stats[0] if inv_stats else 0
+    total_quantity = float(inv_stats[1]) if inv_stats else 0.0
+    total_inventory_value = float(inv_stats[2]) if inv_stats else 0.0
+
+    today_utc = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        total_logs_today = db.scalar(
+            select(func.count(AppLog.id)).where(AppLog.created_at >= today_utc)
+        ) or 0
+        error_logs_today = db.scalar(
+            select(func.count(AppLog.id)).where(
+                AppLog.created_at >= today_utc,
+                AppLog.level.in_(["error", "critical"]),
+            )
+        ) or 0
+    except Exception:
+        total_logs_today = 0
+        error_logs_today = 0
+
+    config = get_platform_config(db)
+
+    return AdminStatsOut(
+        total_users=total_users,
+        active_users=active_users,
+        users_by_plan=users_by_plan,
+        total_stores=total_stores,
+        total_items=total_items,
+        total_quantity=total_quantity,
+        total_inventory_value=total_inventory_value,
+        total_logs_today=total_logs_today,
+        error_logs_today=error_logs_today,
+        config=config,
+    )
+
+
+# =========================================================
+# STORES DIRECTORY
+# =========================================================
+
+@router.get("/stores", response_model=list[AdminStoreOut])
+def list_stores(_: CurrentAdmin, db: DbSession):
+    stores = list(db.scalars(select(Store).order_by(Store.created_at.desc(), Store.id.desc())))
+    result: list[AdminStoreOut] = []
+
+    for store in stores:
+        owner = db.get(User, store.owner_user_id) if store.owner_user_id else None
+        industry = db.get(Industry, store.industry_id) if store.industry_id else None
+
+        stats = db.execute(
+            select(
+                func.count(InventoryItem.id),
+                func.coalesce(func.sum(InventoryItem.quantity), 0.0),
+                func.coalesce(
+                    func.sum(
+                        InventoryItem.quantity * func.coalesce(InventoryItem.price, InventoryItem.sale_price, 0.0)
+                    ),
+                    0.0,
+                ),
+            ).where(
+                InventoryItem.store_id == store.id,
+                InventoryItem.deleted_at.is_(None),
+            )
+        ).first()
+
+        item_count = stats[0] if stats else 0
+        total_units = float(stats[1]) if stats else 0.0
+        total_inventory_value = float(stats[2]) if stats else 0.0
+
+        owner_name = None
+        if owner:
+            owner_name = f"{owner.first_name or ''} {owner.last_name or ''}".strip() or owner.username
+
+        result.append(
+            AdminStoreOut(
+                id=store.id,
+                name=store.name,
+                owner_user_id=store.owner_user_id or 0,
+                owner_username=owner.username if owner else None,
+                owner_name=owner_name,
+                owner_phone=owner.phone if owner else None,
+                plan=store.plan,
+                industry_id=store.industry_id,
+                industry_name=industry.name if industry else None,
+                operating_mode=store.operating_mode or "standard",
+                item_count=item_count,
+                total_units=total_units,
+                total_inventory_value=total_inventory_value,
+                created_at=store.created_at,
+            )
+        )
+
+    return result
+
+
+# =========================================================
+# SYSTEM LOGS & TELEGRAM RELAY
+# =========================================================
+
+@router.get("/logs", response_model=AdminLogsResponse)
+def list_logs(
+    _: CurrentAdmin,
+    db: DbSession,
+    level: str | None = None,
+    source: str | None = None,
+    query: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+):
+    try:
+        stmt = select(AppLog)
+        count_stmt = select(func.count(AppLog.id))
+
+        if level:
+            stmt = stmt.where(AppLog.level == level.lower())
+            count_stmt = count_stmt.where(AppLog.level == level.lower())
+        if source:
+            stmt = stmt.where(AppLog.source == source.lower())
+            count_stmt = count_stmt.where(AppLog.source == source.lower())
+        if query:
+            pattern = f"%{query}%"
+            filter_clause = or_(
+                AppLog.message.ilike(pattern),
+                AppLog.event.ilike(pattern),
+                AppLog.path.ilike(pattern),
+            )
+            stmt = stmt.where(filter_clause)
+            count_stmt = count_stmt.where(filter_clause)
+
+        total = db.scalar(count_stmt) or 0
+        rows = list(
+            db.scalars(
+                stmt.order_by(AppLog.created_at.desc(), AppLog.id.desc())
+                .offset(max(offset, 0))
+                .limit(min(max(limit, 1), 200))
+            )
+        )
+
+        items = [
+            AdminLogItem(
+                id=r.id,
+                created_at=r.created_at,
+                level=r.level,
+                source=r.source,
+                event=r.event,
+                user_id=r.user_id,
+                store_id=r.store_id,
+                request_id=r.request_id,
+                path=r.path,
+                status_code=r.status_code,
+                message=r.message,
+                details=json.loads(r.details_json) if r.details_json else None,
+                ip_address=r.ip_address,
+            )
+            for r in rows
+        ]
+        return AdminLogsResponse(total=total, items=items)
+    except Exception as exc:
+        return AdminLogsResponse(total=0, items=[])
+
+
+@router.post("/logs/test-telegram")
+def test_telegram_alert(admin: CurrentAdmin, db: DbSession):
+    try:
+        send_shagerd_telegram_alert(
+            event_type="test",
+            title="تست ارسال اعلان تلگرام",
+            fields={
+                "ارسال‌کننده": admin.username,
+                "پیام": "این یک پیام آزمایشی برای بررسی اتصال سیستم اعلان‌های لحظه‌ای تلگرام است.",
+                "وضعیت سرویس": "عالی و آماده به‌کار",
+            },
+            db=db,
+            user_id=admin.id,
+            path="/api/admin/logs/test-telegram",
+            status_code=200,
+        )
+        return {"ok": True, "message": "پیام تستی با موفقیت به تلگرام ارسال گردید."}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"خطا در ارسال به تلگرام: {exc}")
+

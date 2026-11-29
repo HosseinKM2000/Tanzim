@@ -1,3 +1,5 @@
+import { apiFetch } from "@/shared/api/client";
+import { toast } from "sonner";
 import { assertSyncAccountCurrent } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { buildInvoiceDocument, invoiceFileName } from "./invoice-document";
 import { createInvoicePdf } from "./invoice-pdf";
@@ -6,27 +8,44 @@ import type { Invoice } from "./types";
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 const number = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
 
-async function pdf(invoice: Invoice) {
+function customerDocument(invoice: Invoice, receipt: boolean) {
   const document = buildInvoiceDocument(invoice);
+  if (receipt && invoice.status !== "proforma") document.typeLabel = invoice.invoice_type === "sale" ? "رسید فروش کالا" : "رسید خرید کالا";
+  return document;
+}
+async function pdf(invoice: Invoice, receipt: boolean) {
+  const document = customerDocument(invoice, receipt);
   const file = await createInvoicePdf(document);
   assertSyncAccountCurrent(document.account);
   return { document, file };
 }
 
 export const invoiceOutput = {
-  async download(invoice: Invoice) {
-    const { document, file } = await pdf(invoice);
+  async link(invoice: Invoice, receipt = false) {
+    const doc = customerDocument(invoice, receipt);
+    const result = await apiFetch<{path: string}>(`/invoices/${invoice.id}/share`, { method: "POST" });
+    assertSyncAccountCurrent(doc.account);
+    const url = new URL(result.path + (receipt ? "?receipt=true" : ""), location.origin).href;
+    if (navigator.share) {
+      try { await navigator.share({ title: doc.title, url }); return; }
+      catch (e) { if (e instanceof DOMException && e.name === "AbortError") return; }
+    }
+    await navigator.clipboard.writeText(url);
+    toast.success("لینک هفت‌روزهٔ مشتری کپی شد.");
+  },
+  async download(invoice: Invoice, receipt = false) {
+    const { document, file } = await pdf(invoice, receipt);
     const url = URL.createObjectURL(file); const anchor = window.document.createElement("a");
     anchor.href = url; anchor.download = invoiceFileName(document); anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
   },
-  async share(invoice: Invoice) {
-    const { document, file } = await pdf(invoice);
+  async share(invoice: Invoice, receipt = false) {
+    const { document, file } = await pdf(invoice, receipt);
     if (!navigator.share || !navigator.canShare?.({ files: [file] })) throw new Error("اشتراک‌گذاری فایل در این دستگاه پشتیبانی نمی‌شود؛ PDF را دریافت کنید.");
     try { await navigator.share({ files: [file], title: document.title }); }
     catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; }
   },
-  print(invoice: Invoice) {
-    const document = buildInvoiceDocument(invoice);
+  print(invoice: Invoice, receipt = false) {
+    const document = customerDocument(invoice, receipt);
     const frame = window.document.createElement("iframe"); frame.hidden = true; window.document.body.append(frame);
     const watermark = document.cancelled ? '<div class="watermark">باطل‌شده</div>' : "";
     const rows = document.lines.map((line) => `<tr><td>${escape(line.product)}</td><td>${number(line.quantity)} ${escape(line.unit)}</td><td>${number(line.unitPrice)}</td><td>${number(line.total)}</td></tr>`).join("");
