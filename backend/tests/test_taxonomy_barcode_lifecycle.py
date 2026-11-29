@@ -94,6 +94,34 @@ def _signup(client: TestClient) -> tuple[dict[str, str], int]:
     }, response.json()["user"]["id"]
 
 
+def test_initial_industry_seeds_only_approved_categories_without_enabling_barcode_policy() -> None:
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        seed_default_plans(db)
+        ensure_system_admin(db)
+    _seed_reference_contract()
+    with TestClient(app) as client:
+        headers, _ = _signup(client)
+        industries = client.get("/api/industries").json()
+        first = next(item["id"] for item in industries if item["sector_code"] == "01")
+        second = next(item["id"] for item in industries if item["sector_code"] == "02")
+        for _ in range(2):
+            saved = client.patch("/api/auth/industry", headers=headers, json={"industry_id": first})
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["industry_id"] == first
+        state = client.get("/api/taxonomy/state", headers=headers).json()
+        assert state["taxonomy_version"] is None and state["sector_code"] == "01"
+        categories = client.get("/api/categories", headers=headers).json()
+        assert len(categories) == 25
+        assert all(item["sector_code"] == "01" and item["approval_status"] == "approved" for item in categories)
+        switch = client.patch("/api/auth/industry", headers=headers, json={"industry_id": second})
+        assert switch.status_code == 409
+        other_headers, _ = _signup(client)
+        saved = client.patch("/api/auth/industry", headers=other_headers, json={"industry_id": second})
+        assert saved.status_code == 200, saved.text
+        assert client.get("/api/categories", headers=other_headers).json() == []
+
+
 def test_adoption_gates_reference_data_and_preserves_barcode_reservations() -> None:
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:

@@ -116,7 +116,7 @@ def legacy_preflight(db: Session, user) -> dict:
     }
 
 
-def _store_has_usage(db: Session, store: Store) -> bool:
+def store_has_inventory_usage(db: Session, store: Store) -> bool:
     if store.has_historical_inventory_usage:
         return True
     checks = (
@@ -156,6 +156,32 @@ def list_reference_categories(db: Session, sector_code: str) -> list[ReferenceCa
     return list(db.scalars(statement))
 
 
+def seed_sector_categories(db: Session, store: Store, sector_code: str) -> None:
+    approved = list_reference_categories(db, sector_code)
+    for reference in approved:
+        existing = db.scalar(select(Category).where(
+            Category.store_id == store.id,
+            Category.reference_key == reference.reference_key,
+        ))
+        if existing is None:
+            if db.scalar(select(Category.id).where(Category.store_id == store.id, Category.name == reference.name_fa)):
+                raise HTTPException(status_code=409, detail="SECTOR_CATEGORY_NAME_CONFLICT")
+            db.add(Category(
+                store_id=store.id,
+                user_id=store.owner_user_id,
+                name=reference.name_fa,
+                description="، ".join(json.loads(reference.examples_json)),
+                code=reference.code,
+                sector_code=sector_code,
+                origin="system",
+                approval_status=reference.approval_status,
+                is_active=True,
+                reference_key=reference.reference_key,
+                reference_category_id=reference.id,
+                taxonomy_version=active_taxonomy_version(),
+            ))
+
+
 def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy_version: int) -> Store:
     require_store_owner(user)
     store = _store(db, user, lock=True)
@@ -173,7 +199,7 @@ def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy
 
     if store.taxonomy_version == active_taxonomy_version() and store.industry_id == industry.id:
         return store
-    if _store_has_usage(db, store):
+    if store_has_inventory_usage(db, store):
         raise HTTPException(status_code=409, detail="LEGACY_STORE_REVIEW_REQUIRED")
 
     store.industry_id = industry.id
@@ -183,27 +209,7 @@ def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy
     store.taxonomy_policy_version += 1
     user.industry_id = industry.id
 
-    approved = list_reference_categories(db, sector.code)
-    for reference in approved:
-        existing = db.scalar(select(Category).where(
-            Category.store_id == store.id,
-            Category.reference_key == reference.reference_key,
-        ))
-        if existing is None:
-            db.add(Category(
-                store_id=store.id,
-                user_id=user.data_owner_id,
-                name=reference.name_fa,
-                description="، ".join(json.loads(reference.examples_json)),
-                code=reference.code,
-                sector_code=sector.code,
-                origin="system",
-                approval_status=reference.approval_status,
-                is_active=True,
-                reference_key=reference.reference_key,
-                reference_category_id=reference.id,
-                taxonomy_version=active_taxonomy_version(),
-            ))
+    seed_sector_categories(db, store, sector.code)
     db.flush()
     return store
 
