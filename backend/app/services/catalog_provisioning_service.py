@@ -8,6 +8,7 @@ from ..config import settings
 from ..models import CatalogProduct, Industry, InventoryItem, Store, SyncChange, User
 from ..schemas import InventoryOut
 from .store_service import owner_store_context
+from .taxonomy_service import active_taxonomy_version, seed_sector_categories, store_has_inventory_usage
 from .subscription_service import entitlement_for_store
 
 
@@ -33,7 +34,7 @@ def provision_industry_inventory(
     industry_id: int,
 ) -> User:
     context = owner_store_context(db, user)
-    store = db.scalar(select(Store).where(Store.id == context.store.id).with_for_update())
+    store = db.scalar(select(Store).where(Store.id == context.store.id).with_for_update().execution_options(populate_existing=True))
     industry = db.get(Industry, industry_id)
     if industry is None or not industry.is_active:
         raise HTTPException(
@@ -41,7 +42,24 @@ def provision_industry_inventory(
             detail="INDUSTRY_NOT_FOUND",
         )
 
+    if store.taxonomy_version is not None:
+        raise HTTPException(status_code=409, detail="TAXONOMY_ADOPTION_ENDPOINT_REQUIRED")
+
     previous_industry_id = store.industry_id
+    previous = db.get(Industry, previous_industry_id) if previous_industry_id is not None else None
+    if previous and previous.reference_sector_id is not None:
+        if previous.id == industry.id:
+            return user
+        raise HTTPException(status_code=409, detail="TAXONOMY_ADOPTION_ENDPOINT_REQUIRED")
+
+    if industry.reference_sector_id is not None:
+        if (settings.TAXONOMY_ADOPTION_ENABLED or previous_industry_id is not None
+                or industry.taxonomy_version != active_taxonomy_version() or not industry.sector_code):
+            raise HTTPException(status_code=409, detail="TAXONOMY_ADOPTION_ENDPOINT_REQUIRED")
+        if store_has_inventory_usage(db, store):
+            raise HTTPException(status_code=409, detail="LEGACY_STORE_REVIEW_REQUIRED")
+        seed_sector_categories(db, store, industry.sector_code)
+
     catalog_products = (
         []
         if settings.CATALOG_ON_DEMAND_ADOPTION_ENABLED

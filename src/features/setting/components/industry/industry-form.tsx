@@ -118,7 +118,7 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
                 name="industry"
                 size="3"
                 options={
-                  legacy ? (industries.data ?? []).filter(item => item.is_active && !item.sector_code).map(item => ({ label: item.name, value: String(item.id) })) : sectors.map((sector) => ({
+                  legacy ? (industries.data ?? []).filter(item => item.is_active).map(item => ({ label: item.name, value: String(item.id) })) : sectors.map((sector) => ({
                     label: `${sector.code} — ${sector.name_fa}`,
                     value: sector.code,
                   })) ?? []
