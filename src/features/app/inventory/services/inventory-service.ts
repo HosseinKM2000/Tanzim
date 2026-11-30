@@ -309,14 +309,26 @@ class InventoryService {
     accessState.requireStorePermission?.("products.create");
     accessState.requireStorePermission?.("products.bulk");
     if (products.some((product) => product.purchase_price != null)) accessState.requireStorePermission?.("products.purchase_price.change");
-    const existing = (await inventoryRepository.getAll()).length;
-    accessState.requireInventoryCapacity(existing + products.length);
-    const records = products.map(sanitize);
+    const existingProducts = await inventoryRepository.getAll();
+    const adoptedCatalogIds = new Set(existingProducts
+      .filter((item) => item.is_catalog_backed && !item.deleted_at)
+      .map((item) => item.catalog_product_id));
+    const seenCatalogIds = new Set<number>();
+    const pending = products.map((product, index) => ({ product, index })).filter(({ product }) => {
+      if (!product.is_catalog_backed) return true;
+      const catalogId = Number(product.catalog_product_id);
+      if (!Number.isSafeInteger(catalogId) || catalogId <= 0 || adoptedCatalogIds.has(catalogId) || seenCatalogIds.has(catalogId)) return false;
+      seenCatalogIds.add(catalogId);
+      return true;
+    });
+    if (pending.length === 0) return [];
+    accessState.requireInventoryCapacity(existingProducts.length + pending.length);
+    const records = pending.map(({ product }) => sanitize(product));
     const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
     const prepared: Array<{ record: Product; barcodes: ProductBarcode[]; command: Record<string, unknown> }> = [];
     for (let index = 0; index < records.length; index += 1) {
       const record = records[index];
-      const result = await prepareCreationBarcodes(record, pendingBarcodes[index] ?? [], occupiedValues);
+      const result = await prepareCreationBarcodes(record, pendingBarcodes[pending[index].index] ?? [], occupiedValues);
       prepared.push({ record, barcodes: result.barcodes, command: { ...record, ...result.commandFields } });
     }
     if (isTeamMode()) {

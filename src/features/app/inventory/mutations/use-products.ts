@@ -67,6 +67,15 @@ export function useCreateProduct() {
   });
 }
 
+export function useCreateProducts() {
+  const invalidate = useInvalidateProducts();
+  return useMutation({
+    mutationFn: (products: Product[]) => inventoryService.createMany(products),
+    onSuccess: invalidate,
+    onError: notifySubscriptionRestriction,
+  });
+}
+
 export function useUpdateProduct() {
   const invalidate = useInvalidateProducts();
 

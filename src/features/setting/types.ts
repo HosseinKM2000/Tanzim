@@ -101,6 +101,7 @@ export type CatalogReferenceAssetSummary = {
 
 export type CatalogProductInput = {
   industry_id: number;
+  family_id?: number | null;
 
   name: string;
 
@@ -126,6 +127,18 @@ export type CatalogProductPage = {
   items: CatalogProduct[];
   next_cursor: string | null;
   has_more: boolean;
+};
+
+export type CatalogFamily = {
+  id: number;
+  industry_id: number;
+  slug: string;
+  name: string;
+  is_active: boolean;
+  sort_order: number;
+  product_count: number;
+  created_at: string;
+  updated_at: string;
 };
 
 export type CatalogAdoptionStatus = {

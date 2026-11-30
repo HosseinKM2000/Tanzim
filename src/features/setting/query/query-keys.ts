@@ -42,4 +42,7 @@ export const catalogProductKeys = {
   detail: (id: number) => [...catalogProductKeys.details(), id] as const,
 
   adoptionStatus: () => [...catalogProductKeys.all, "adoption-status"] as const,
+  families: (industryId?: number) => [...catalogProductKeys.all, "families", industryId] as const,
+  familyProducts: (familyId: number, search?: string) =>
+    [...catalogProductKeys.all, "family", familyId, search ?? ""] as const,
 };

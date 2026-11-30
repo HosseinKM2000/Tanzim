@@ -86,6 +86,23 @@ describe("local-first inventory service", () => {
     expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 
+  it("bulk catalog adoption ignores existing and repeated catalog products", async () => {
+    const existing = product({ id: 42, catalog_product_id: 9, is_catalog_backed: true });
+    const duplicateExisting = product({ id: 90, catalog_product_id: 9, is_catalog_backed: true });
+    const first = product({ id: 91, catalog_product_id: 10, is_catalog_backed: true });
+    const repeated = product({ id: 92, catalog_product_id: 10, is_catalog_backed: true });
+    mocks.getAll.mockResolvedValue([existing]);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await expect(inventoryService.createMany([duplicateExisting, first, repeated])).resolves.toEqual([
+      expect.objectContaining({ id: first.id, catalog_product_id: 10 }),
+    ]);
+    expect(mocks.requireInventoryCapacity).toHaveBeenCalledWith(2);
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(mocks.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("durably chooses the internal barcode before dispatch for an adopted Solo category", async () => {
     await categoryStorage.save({
       id: 7, name: "سیستم", description: "", code: "03", sector_code: "01", origin: "system",

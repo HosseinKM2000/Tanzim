@@ -18,6 +18,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { Box, Callout, Dialog, Flex, Text } from "@radix-ui/themes";
 import {
   useCreateCatalog,
+  useCatalogFamilies,
   useUpdateCatalog,
 } from "../../mutations/use-catalog";
 import { useIndustries } from "../../mutations/use-industry";
@@ -49,6 +50,7 @@ export default function CatalogFormDialog({
   trigger,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [familyId, setFamilyId] = useState(0);
 
   const createMutation = useCreateCatalog();
   const updateMutation = useUpdateCatalog();
@@ -67,7 +69,6 @@ export default function CatalogFormDialog({
       label: industry.name,
       value: String(industry.id),
     })) ?? [];
-
   const form = useAppForm({
     schema: catalogSchema,
     initialValues: emptyValues,
@@ -75,6 +76,7 @@ export default function CatalogFormDialog({
     onSubmit(values) {
       const payload = {
         industry_id: values.industry_id,
+        family_id: familyId || null,
         name: values.name.trim(),
         description: values.description.trim() || null,
         brand: values.brand.trim() || null,
@@ -87,6 +89,7 @@ export default function CatalogFormDialog({
         createMutation.mutate(payload, {
           onSuccess() {
             form.reset();
+            setFamilyId(0);
             setOpen(false);
           },
         });
@@ -109,6 +112,7 @@ export default function CatalogFormDialog({
       );
     },
   });
+  const families = useCatalogFamilies(form.values.industry_id, open && form.values.industry_id > 0);
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
@@ -125,6 +129,7 @@ export default function CatalogFormDialog({
         });
       } else {
         form.reset();
+        setFamilyId(0);
       }
     }
     setOpen(next);
@@ -260,6 +265,16 @@ export default function CatalogFormDialog({
                 form.setValue("industry_id", Number(value))
               }
             />
+          </FormField>
+          <FormField label="دسته کاتالوگ" id="catalog-family">
+            <SelectInput
+              disabled={!form.values.industry_id || families.isLoading}
+              placeholder="انتخاب دسته"
+              options={(families.data ?? []).map((family) => ({ label: family.name, value: String(family.id) }))}
+              value={familyId ? String(familyId) : ""}
+              onValueChange={(value) => setFamilyId(Number(value))}
+            />
+            <Text as="div" size="1" color="gray" mt="1">برای نمایش محصول در سمت کاربر، آن را به یک دسته مرتبط کنید.</Text>
           </FormField>
           <FormField label="محصول به‌صورت بسته‌ای عرضه می‌شود؟" id="catalog-is-packaged">
             <Box pt="1">

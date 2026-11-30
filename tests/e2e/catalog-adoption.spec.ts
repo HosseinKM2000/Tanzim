@@ -14,11 +14,13 @@ const catalog = {
   description: "محصول مشترک کاتالوگ", brand: "تنظیم", image_url: null,
   is_packaged: false, pack_size: null, created_at: now,
 };
+const family = { id: 171, industry_id: 71, slug: "connectors", name: "سوکت‌ها و کانکتورها", is_active: true, sort_order: 1, product_count: 1, created_at: now, updated_at: now };
 const imageBody = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   "base64",
 );
 const webpBody = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
+const localBackend = /http:\/\/(?:localhost:8000|127\.0\.0\.1:8021)\/.*|http:\/\/127\.0\.0\.1:4173\/api\/.*/;
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -67,7 +69,7 @@ async function seed(
       limits: { inventory_items: null }, tools: { catalog: true },
     }));
   }, { seededUser: user, captured: now });
-  await page.route("http://localhost:8000/**", async (route) => {
+  await page.route(localBackend, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/catalog-reference-assets/preview-7101") {
       if (route.request().headers().authorization !== "Bearer catalog-adoption-token") {
@@ -97,6 +99,8 @@ async function seed(
       reference_detail_url: null,
     };
     if (path === "/api/catalog-products/7101") return json(route, catalogResponse);
+    if (path === "/api/catalog-products/families") return json(route, [family]);
+    if (path === "/api/catalog-products/families/171/page") return json(route, { items: [catalogResponse], next_cursor: null, has_more: false });
     if (path === "/api/catalog-products") return json(route, [catalogResponse]);
     if (path === "/api/catalog-products/page") return json(route, { items: [catalogResponse], next_cursor: null, has_more: false });
     if (path === "/api/categories" || path === "/api/labels") return json(route, []);
@@ -109,7 +113,7 @@ async function seed(
 async function localCatalogRows(page: Page) {
   return page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -134,7 +138,7 @@ async function seedOfflineFamily(page: Page) {
       capabilities: { "inventory.read": true, "inventory.write": true, sync: true }, limits: { inventory_items: null }, tools: { catalog: true },
     }));
   }, { seededUser: user, captured: now });
-  await page.route("http://localhost:8000/**", async (route) => {
+  await page.route(localBackend, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/api/auth/me") return json(route, user);
@@ -147,6 +151,7 @@ async function seedOfflineFamily(page: Page) {
       enabled: true, cursor_read_v2_enabled: true, reference_media_v1_enabled: true, offline_families_v1_enabled: true,
     });
     if (path === "/api/catalog-reference/families") return json(route, [{ id: 171, industry_id: 71, slug: "offline-family", name: "خانواده آفلاین", is_active: true, sort_order: 1 }]);
+    if (path === "/api/catalog-products/families") return json(route, [{ ...family, slug: "offline-family", name: "خانواده آفلاین" }]);
     if (path === "/api/catalog-reference/releases/current") return json(route, {
       id: manifest.release_id, industry_id: 71, version: 1, status: "published", manifest_hash: "a".repeat(64), published_at: now,
     });
@@ -158,7 +163,7 @@ async function seedOfflineFamily(page: Page) {
       expect(url.searchParams.get("family_slug")).toBe("offline-family");
       return route.fulfill({ contentType: "image/webp", body: webpBody });
     }
-    if (path === "/api/catalog-products/page") return json(route, { items: [{
+    if (path === "/api/catalog-products/page" || path === "/api/catalog-products/families/171/page") return json(route, { items: [{
       ...catalog,
       reference_preview_url: "/api/catalog-reference-assets/offline-preview-7101",
       reference_detail_url: null,
@@ -178,6 +183,7 @@ async function seedOfflineFamily(page: Page) {
 test("flag on browses without writes and explicitly adopts through the local-first inventory workflow", async ({ page }) => {
   await seed(page, true);
   await page.goto("/tools/catalog");
+  await page.getByRole("button", { name: /سوکت‌ها و کانکتورها/ }).click();
   await expect(page.getByText("چای مرجع")).toBeVisible();
   expect(await localCatalogRows(page)).toEqual([]);
 
@@ -192,6 +198,17 @@ test("flag on browses without writes and explicitly adopts through the local-fir
   const rows = await localCatalogRows(page);
   expect(rows).toHaveLength(1);
   expect(rows[0].catalog_product_id).toBe(7101);
+});
+
+test("adds every missing product in a catalog family with one action", async ({ page }) => {
+  await seed(page, true);
+  await page.goto("/tools/catalog");
+  await page.getByRole("button", { name: /سوکت‌ها و کانکتورها/ }).click();
+  await page.getByRole("button", { name: "افزودن یکجای دسته" }).click();
+  await expect.poll(async () => (await localCatalogRows(page)).length).toBe(1);
+  const rows = await localCatalogRows(page);
+  expect(rows[0].catalog_product_id).toBe(7101);
+  await expect(page.getByText("در محصولات شما")).toBeVisible();
 });
 
 test("flag off preserves the legacy catalog preferences surface", async ({ page }) => {
@@ -212,6 +229,7 @@ test("cursor flag off rolls back to the Gate 1 catalog reader", async ({ page })
 test("reference preview is preferred when Gate 3 is enabled", async ({ page }) => {
   await seed(page, true, true, true);
   await page.goto("/tools/catalog");
+  await page.getByRole("button", { name: /سوکت‌ها و کانکتورها/ }).click();
   const image = page.getByRole("img", { name: catalog.name });
   await expect(image).toHaveAttribute("src", /^blob:/);
   await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
@@ -220,16 +238,18 @@ test("reference preview is preferred when Gate 3 is enabled", async ({ page }) =
 test("a failed reference preview falls back to the legacy image", async ({ page }) => {
   await seed(page, true, true, true, true);
   await page.goto("/tools/catalog");
+  await page.getByRole("button", { name: /سوکت‌ها و کانکتورها/ }).click();
   const image = page.getByRole("img", { name: catalog.name });
-  await expect(image).toHaveAttribute("src", "http://localhost:8000/legacy-catalog.png");
+  await expect(image).toHaveAttribute("src", /http:\/\/(?:localhost:8000|127\.0\.0\.1:8021)\/legacy-catalog\.png/);
   await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
 });
 
 test("Gate 3 flag off preserves the legacy image path", async ({ page }) => {
   await seed(page, true, true, false);
   await page.goto("/tools/catalog");
+  await page.getByRole("button", { name: /سوکت‌ها و کانکتورها/ }).click();
   await expect(page.getByRole("img", { name: catalog.name }))
-    .toHaveAttribute("src", "http://localhost:8000/legacy-catalog.png");
+    .toHaveAttribute("src", /http:\/\/(?:localhost:8000|127\.0\.0\.1:8021)\/legacy-catalog\.png/);
 });
 
 test("downloads a verified family and reopens its metadata and image offline", async ({ page, context }) => {
@@ -240,6 +260,7 @@ test("downloads a verified family and reopens its metadata and image offline", a
   await expect(page.getByText("کامل", { exact: true }).last()).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/tools/catalog");
+  await page.getByRole("button", { name: /خانواده آفلاین/ }).click();
   await expect(page.getByText(catalog.name)).toBeVisible();
   await page.evaluate(() => navigator.serviceWorker.ready);
   if (!await page.evaluate(() => Boolean(navigator.serviceWorker.controller))) {
@@ -262,10 +283,12 @@ test("downloads a verified family and reopens its metadata and image offline", a
 test("automatically caches a published visible reference without a repeat transfer", async ({ page }) => {
   const tracker = await seedOfflineFamily(page);
   await page.goto("/tools/catalog");
+  await page.getByRole("button", { name: /خانواده آفلاین/ }).click();
   const image = page.getByRole("img", { name: catalog.name });
   await expect(image).toHaveAttribute("src", /^blob:/);
   await expect.poll(tracker.assetRequests).toBe(1);
   await page.reload();
+  await page.getByRole("button", { name: /خانواده آفلاین/ }).click();
   await expect(page.getByRole("img", { name: catalog.name })).toHaveAttribute("src", /^blob:/);
   await expect.poll(tracker.assetRequests).toBe(1);
 });

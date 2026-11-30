@@ -50,9 +50,10 @@ def _catalog_load_options():
     return options
 
 
-def _query_fingerprint(search: str | None, industry_id: int | None) -> str:
+def _query_fingerprint(search: str | None, industry_id: int | None, family_id: int | None = None) -> str:
     normalized = {
         "industry_id": industry_id,
+        "family_id": family_id,
         "search": (search or "").strip().casefold(),
         "scope": "shared-active-created-desc-id-desc",
     }
@@ -94,8 +95,9 @@ def get_catalog_products_page(
     industry_id: int | None = None,
     cursor: str | None = None,
     limit: int = 24,
+    family_id: int | None = None,
 ):
-    fingerprint = _query_fingerprint(search, industry_id)
+    fingerprint = _query_fingerprint(search, industry_id, family_id)
     stmt = (
         select(CatalogProduct)
         .options(*_catalog_load_options())
@@ -103,6 +105,11 @@ def get_catalog_products_page(
     )
     if industry_id:
         stmt = stmt.where(CatalogProduct.industry_id == industry_id)
+    if family_id:
+        stmt = stmt.join(
+            CatalogProductFamily,
+            CatalogProductFamily.catalog_product_id == CatalogProduct.id,
+        ).where(CatalogProductFamily.catalog_family_id == family_id)
     if search and search.strip():
         stmt = stmt.where(_search_clause(search))
     if cursor:
@@ -205,7 +212,7 @@ def update_catalog_product(
     product: CatalogProduct,
     payload: CatalogProductUpdate,
 ):
-    data = payload.model_dump(exclude_unset=True)
+    data = payload.model_dump(exclude_unset=True, exclude={"family_id"})
 
     for key, value in data.items():
         setattr(product, key, value)
