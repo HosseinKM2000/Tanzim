@@ -1,10 +1,11 @@
+import { QuickActions } from "./quick-actions";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CubeIcon,
   ExitIcon,
   PersonIcon,
-  PlusIcon,
+
 } from "@radix-ui/react-icons";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
@@ -152,10 +153,7 @@ export default function DesktopSidebar() {
         </span>
       </div>
 
-      <Link to="/inventory/add" search={{ catalogId: undefined }} className="desktop-sidebar-add" aria-label="افزودن محصول" title={collapsed ? "افزودن محصول" : undefined}>
-        <PlusIcon width="20" height="20" aria-hidden="true" />
-        <span className="desktop-sidebar-label">افزودن محصول</span>
-      </Link>
+      <QuickActions desktop />
 
       <nav className="desktop-sidebar-navigation" aria-label="بخش‌های برنامه">
         <SidebarGroup label="اصلی" items={primaryItems} pathname={pathname} collapsed={collapsed} primary />

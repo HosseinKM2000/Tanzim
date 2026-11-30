@@ -348,6 +348,7 @@ def client(clean_rows):
 
 def signup(client: TestClient):
     return client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "first_name": "Postgres", "last_name": "Tester",
         "username": "postgres-user", "password": "StrongPass123!",
         "phone": "09120000001",
@@ -439,7 +440,9 @@ def test_migration_reaches_head_with_all_expected_tables(migrated_empty_database
     assert MIGRATION_EVIDENCE["mode_rollback"] == ("20261101_0009", True)
     assert EXPECTED_TABLES <= set(inspect(engine).get_table_names())
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261120_0023"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261129_0026"
+        assert {"consent_version", "consent_accepted_at"} <= {c["name"] for c in inspect(engine).get_columns("users")}
+        assert {"bale_challenge_hash", "bale_chat_id"} <= {c["name"] for c in inspect(engine).get_columns("login_otp_codes")}
         seed_identity = MIGRATION_EVIDENCE["taxonomy_seed_identity"]
         assert seed_identity[0] == "scb-2026-11-14-v1"
         assert len(seed_identity[1]) == 64
@@ -493,8 +496,8 @@ def test_migration_reaches_head_with_all_expected_tables(migrated_empty_database
             assert features["invoices.purchase"] is True
             assert features["invoices.sale"] is True
             assert features["sync"] is True
-            assert row[2] in {4_900_000, 9_900_000, 18_900_000}
-            assert row[3:] == (1, "month", False)
+            assert row[2] == {"personal": 9_950_000, "pro": 24_900_000, "vip": 49_500_000}[row[0]]
+            assert row[3:] == (30, "day", True)
 
 
 @pytest.mark.postgres
@@ -548,10 +551,10 @@ def test_paid_offer_constraints_reject_incomplete_or_non_toman_configuration(mig
 def test_concurrent_equivalent_mobile_signup_provisions_one_complete_workspace(client):
     usernames = ("postgres-mobile-concurrent-a", "postgres-mobile-concurrent-b")
     payloads = ({
-        "username": usernames[0], "phone": "۰۹۱۲۰۰۰۰۰۰۲",
+        "consent_version": "2026-11-29", "username": usernames[0], "phone": "۰۹۱۲۰۰۰۰۰۰۲",
         "password": "StrongPass123!", "device_fingerprint": "postgres-mobile-device-a",
     }, {
-        "username": usernames[1], "phone": "+989120000002",
+        "consent_version": "2026-11-29", "username": usernames[1], "phone": "+989120000002",
         "password": "StrongPass123!", "device_fingerprint": "postgres-mobile-device-b",
     })
 
@@ -713,6 +716,7 @@ def test_concurrent_catalog_reconciliation_creates_one_store_assignment(client):
 def test_cross_store_relationship_constraints_reject_existing_ids(client):
     first = signup(client)
     second = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "first_name": "Other", "last_name": "Store",
         "username": "postgres-other", "password": "StrongPass123!",
         "phone": "09120000004",

@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..config import settings
-from ..models import InventoryItem
+from ..models import Category, Industry, InventoryItem, Store
 
 logger = logging.getLogger(__name__)
 
@@ -281,6 +281,9 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
                 line_total = unit_price * qty
 
             if unit_price is None:
+                lines.append({"name_raw": name_raw, "quantity": qty, "unit": "pack" if "بسته" in unit_str else "unit",
+                              "unit_label": unit_str, "unit_price": None, "line_total": None, "verified": False,
+                              "confidence": 0.5})
                 continue
 
             # Currency conversion: if rial, convert to toman (divide by 10)
@@ -288,12 +291,6 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
                 unit_price = unit_price / 10.0
                 if line_total is not None:
                     line_total = line_total / 10.0
-
-            # Shorthand thousands: if unit price is tiny (e.g. 15 to 999) for spare parts
-            if 5 <= unit_price < 1000 and (line_total is None or line_total < 50000):
-                unit_price *= 1000
-                if line_total is not None:
-                    line_total *= 1000
 
             u_price_int = int(round(unit_price))
             l_total_int = int(round(line_total)) if line_total is not None else int(round(qty * u_price_int))
@@ -323,7 +320,7 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
         lines = _fallback_line_parser(raw_lines, currency)
 
     # Reconcile printed total with calculated sum
-    calculated_total = sum(item["line_total"] for item in lines)
+    calculated_total = sum(item["line_total"] or 0 for item in lines)
     if printed_total is not None and currency == "rial":
         printed_total = int(round(printed_total / 10.0))
 
@@ -404,6 +401,14 @@ def match_products_to_inventory(
         )
     ).unique().all()
 
+    store = db.get(Store, store_id)
+    industry = db.get(Industry, store.industry_id) if store and store.industry_id else None
+    approved = db.scalars(select(Category).where(
+        Category.store_id == store_id, Category.is_active.is_(True), Category.origin == "system",
+        Category.approval_status == "approved", Category.sector_code == industry.sector_code,
+    )).all() if industry and industry.sector_code else []
+    category_words = {c.id: set(normalize_persian_text(c.name).split()) - STOP_WORDS for c in approved}
+
     enriched_items: list[dict[str, Any]] = []
 
     for item in extracted_items:
@@ -469,9 +474,45 @@ def match_products_to_inventory(
             item_copy["suggested_price"] = item_copy.get("unit_price", 0)
             item_copy["match_score"] = 0.0
 
+        candidates = [(len(set(raw_tokens) & terms), category_id) for category_id, terms in category_words.items()]
+        candidates.sort(reverse=True)
+        if candidates and candidates[0][0] and (len(candidates) == 1 or candidates[0][0] > candidates[1][0]):
+            item_copy["suggested_category_id"] = candidates[0][1]
+
         enriched_items.append(item_copy)
 
+    if category_words:
+        suggest_categories(enriched_items, approved)
     return enriched_items
+
+
+def suggest_categories(lines, approved):
+    """Only accept a proposed choice from the current store's approved sector list."""
+    candidates = [line for line in lines if not line.get("matched_product_id") and not line.get("suggested_category_id")][:100]
+    if not candidates or not approved or not settings.DONGI_CHAT_URL:
+        return
+    choices = {str(i): category for i, category in enumerate(approved, 1)}
+    prompt = {
+        "categories": {key: value.name for key, value in choices.items()},
+        "products": [str(line["name_raw"])[:200] for line in candidates],
+    }
+    body = {"model": settings.AI_VISION_MODEL, "temperature": 0, "max_tokens": 600,
+            "messages": [{"role": "system", "content": "Classify the Persian product names using only the supplied category keys. Return a JSON array of keys in input order. Use null when uncertain."},
+                         {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)}]}
+    try:
+        request = urllib.request.Request(settings.DONGI_CHAT_URL, data=json.dumps(body).encode(), headers={
+            "Authorization": f"Bearer {settings.DONGI_OCR_TOKEN}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=6) as response:
+            data = json.load(response)
+        reply = str(data.get("reply") or data.get("content") or "").strip()
+        selected = json.loads(reply.removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+        if isinstance(selected, list) and len(selected) == len(candidates):
+            for line, key in zip(candidates, selected):
+                category = choices.get(str(key))
+                if category:
+                    line["suggested_category_id"] = category.id
+    except (OSError, ValueError, AttributeError):
+        logger.info("Receipt category suggestions unavailable")
 
 
 def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:

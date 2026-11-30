@@ -53,7 +53,7 @@ function LoginComponent() {
       title="ورود به تنظیم"
       description={
         otpEnabled
-          ? "با شماره موبایل (پیامک سریع) یا نام کاربری و رمز عبور وارد شوید."
+          ? "با شماره موبایل (بله یا پیامک) یا نام کاربری و رمز عبور وارد شوید."
           : "با نام کاربری (یا شماره موبایل) و رمز عبور خود وارد شوید."
       }
       badge="ورود امن و سریع به حساب کاربری"
@@ -73,7 +73,7 @@ function LoginComponent() {
               className={`auth-method-tab ${method === "otp" ? "auth-method-tab--active" : ""}`}
               onClick={() => selectMethod("otp")}
             >
-              <MobileIcon /> ورود سریع با پیامک (OTP)
+              <MobileIcon /> ورود با شماره موبایل
             </button>
             <button
               type="button"
@@ -88,7 +88,7 @@ function LoginComponent() {
         ) : null}
 
         {otpEnabled && method === "otp" ? (
-          <OtpLogin />
+          <OtpLogin baleEnabled={authConfig?.bale_enabled} />
         ) : (
           <>
             {serverError ? (

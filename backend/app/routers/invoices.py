@@ -1,15 +1,20 @@
 import base64
-import logging
+import hashlib
+import hmac
+import time
+from html import escape
 from typing import Literal
 
+from fastapi.responses import HTMLResponse
+from ..config import settings
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-from ..deps import CurrentProductReader, DbSession
-from ..models import Invoice
-from ..services.central_logger_service import ingest_log_events
+from ..deps import CurrentProductReader, DbSession, require_capability
+from ..models import Invoice, Store
+from ..services.jalali_date import format_jalali_datetime
 from ..services.invoice_service import invoice_record
 from ..services.ocr_service import (
     get_sample_invoice_result,
@@ -20,17 +25,8 @@ from ..services.ocr_service import (
 from ..services.store_authorization import StorePermission, effective_permissions
 from ..services.store_service import active_store_context
 
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])
-
-
-class InvoiceOcrRequest(BaseModel):
-    image: str | None = Field(default=None, description="Base64 encoded image or data URL")
-    currency: Literal["auto", "toman", "rial"] = "auto"
-    invoice_type: Literal["purchase", "sale"] = "purchase"
-    sample: bool = False
-
 
 
 def _read_context(db: DbSession, user: CurrentProductReader):
@@ -71,106 +67,97 @@ def get_invoice(invoice_id: int, current_user: CurrentProductReader, db: DbSessi
     )
 
 
+class InvoiceOcrRequest(BaseModel):
+    sample: bool = False
+    image_base64: str | None = Field(default=None, max_length=8_400_000)
+    markdown: str | None = Field(default=None, max_length=100_000)
+    currency_preference: str = "auto"
+    invoice_type: Literal["purchase", "sale"] = "purchase"
+
+
 @router.post("/ocr")
 def process_invoice_ocr(
     payload: InvoiceOcrRequest,
     current_user: CurrentProductReader,
     db: DbSession,
 ) -> dict:
-    permissions = effective_permissions(active_store_context(db, current_user))
-    if StorePermission.INVOICES_VIEW.value not in permissions:
-        raise HTTPException(403, detail=f"PERMISSION_REQUIRED:{StorePermission.INVOICES_VIEW.value}")
-    if StorePermission.INVOICES_POST.value not in permissions:
-        raise HTTPException(403, detail=f"PERMISSION_REQUIRED:{StorePermission.INVOICES_POST.value}")
+    permissions = _read_context(db, current_user)
+    require_capability(db, current_user, f"invoices.{payload.invoice_type}")
+    price = StorePermission.PURCHASE_PRICE_VIEW if payload.invoice_type == "purchase" else StorePermission.SALE_PRICE_VIEW
+    if StorePermission.INVOICES_POST.value not in permissions or price.value not in permissions:
+        raise HTTPException(403, detail="INVOICE_SCAN_PERMISSION_REQUIRED")
+    if payload.sample and StorePermission.PURCHASE_PRICE_VIEW.value not in permissions:
+        raise HTTPException(403, detail="INVOICE_SAMPLE_PERMISSION_REQUIRED")
+    if payload.sample:
+        return get_sample_invoice_result(db, current_user.store_id)
 
-    # Handle demo sample invoice request
-    if payload.sample or not payload.image:
-        sample_result = get_sample_invoice_result(db, current_user.store_id)
+    if payload.markdown:
+        raw_text = payload.markdown
+    elif payload.image_base64:
+        image_data = payload.image_base64
+        if "," in image_data:
+            image_data = image_data.split(",", 1)[1]
         try:
-            ingest_log_events(
-                db,
-                app_id="tanzim-app",
-                events=[{
-                    "level": "info",
-                    "category": "invoice",
-                    "action": "invoice.ocr_sample_viewed",
-                    "title": "مشاهده فاکتور نمونه OCR",
-                    "message": f"فروشگاه {current_user.store_id}: مشاهده فاکتور نمونه OCR توسط {current_user.username}",
-                    "store_id": current_user.store_id,
-                    "user_id": current_user.id,
-                }],
-            )
+            image_bytes = base64.b64decode(image_data, validate=True)
         except Exception:
-            pass
-        return sample_result
-
-    # Process uploaded invoice image
-    raw_img = payload.image.strip()
-    if "," in raw_img:
-        raw_img = raw_img.split(",", 1)[1]
-
-    try:
-        image_bytes = base64.b64decode(raw_img)
-    except Exception as exc:
-        raise HTTPException(400, detail="تصویر فاکتور نامعتبر است (فرمت Base64 صحیح نیست)") from exc
-
-    if len(image_bytes) < 100:
-        raise HTTPException(400, detail="فایل تصویر فاکتور خالی یا ناقص است")
-
-    try:
-        ocr_markdown = request_dongi_ocr(image_bytes)
-        parsed = parse_ocr_text(ocr_markdown, currency_preference=payload.currency)
-        enriched_lines = match_products_to_inventory(
-            db,
-            store_id=current_user.store_id,
-            extracted_items=parsed["lines"],
-            invoice_type=payload.invoice_type,
-        )
-        parsed["lines"] = enriched_lines
-
+            raise HTTPException(400, detail="INVALID_BASE64_IMAGE")
+        if not (image_bytes.startswith(b"\xff\xd8\xff") or image_bytes.startswith(b"\x89PNG\r\n\x1a\n") or
+                (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")):
+            raise HTTPException(422, detail="تصویر باید JPEG، PNG یا WebP باشد.")
         try:
-            ingest_log_events(
-                db,
-                app_id="tanzim-app",
-                events=[{
-                    "level": "info",
-                    "category": "invoice",
-                    "action": "invoice.ocr_processed",
-                    "title": "پردازش هوشمند فاکتور OCR",
-                    "message": f"فروشگاه {current_user.store_id}: پردازش موفق OCR ({len(enriched_lines)} قلم، مجموع: {parsed['calculated_total']:,} تومان)",
-                    "store_id": current_user.store_id,
-                    "user_id": current_user.id,
-                    "details": {
-                        "items_count": len(enriched_lines),
-                        "total": parsed["calculated_total"],
-                        "supplier": parsed.get("supplier_name"),
-                        "invoice_no": parsed.get("invoice_no"),
-                    },
-                }],
-            )
-        except Exception:
-            pass
-        return parsed
-    except Exception as exc:
-        logger.exception("Invoice OCR error: %s", exc)
-        try:
-            ingest_log_events(
-                db,
-                app_id="tanzim-app",
-                events=[{
-                    "level": "warn",
-                    "category": "invoice",
-                    "action": "invoice.ocr_failed",
-                    "title": "خطای پردازش فاکتور OCR",
-                    "message": f"فروشگاه {current_user.store_id}: خطا در پردازش فاکتور: {exc}",
-                    "store_id": current_user.store_id,
-                    "user_id": current_user.id,
-                }],
-            )
-        except Exception:
-            pass
-        raise HTTPException(
-            502,
-            detail=f"پردازش فاکتور با خطا مواجه شد: {exc}. لطفاً از وضوح عکس اطمینان حاصل کرده و مجدداً تلاش کنید.",
-        ) from exc
+            raw_text = request_dongi_ocr(image_bytes)
+        except RuntimeError:
+            raise HTTPException(502, detail="خواندن تصویر ممکن نشد؛ دوباره تلاش کنید.") from None
+    else:
+        raise HTTPException(400, detail="IMAGE_OR_SAMPLE_REQUIRED")
 
+    parsed = parse_ocr_text(raw_text, currency_preference=payload.currency_preference)
+    parsed["lines"] = match_products_to_inventory(
+        db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
+    )
+    return parsed
+
+
+def _share_signature(store_id: int, invoice_id: int, expires: int) -> str:
+    message = f"customer-invoice:v1:{store_id}:{invoice_id}:{expires}".encode()
+    return hmac.new(settings.SECRET_KEY.encode(), message, hashlib.sha256).hexdigest()
+
+
+@router.post("/{invoice_id}/share")
+def share_invoice(invoice_id: int, current_user: CurrentProductReader, db: DbSession):
+    permissions = _read_context(db, current_user)
+    row = db.scalar(select(Invoice).where(Invoice.id == invoice_id, Invoice.store_id == current_user.store_id))
+    if row is None:
+        raise HTTPException(404)
+    require_capability(db, current_user, f"invoices.{row.invoice_type}")
+    price = StorePermission.PURCHASE_PRICE_VIEW if row.invoice_type == "purchase" else StorePermission.SALE_PRICE_VIEW
+    if price.value not in permissions:
+        raise HTTPException(403)
+    expires = int(time.time()) + 7 * 86400
+    signature = _share_signature(row.store_id, row.id, expires)
+    return {"path": f"/api/invoices/shared/{row.store_id}/{row.id}/{expires}/{signature}"}
+
+
+@router.get("/shared/{store_id}/{invoice_id}/{expires}/{signature}", response_class=HTMLResponse)
+def customer_invoice(store_id: int, invoice_id: int, expires: int, signature: str, db: DbSession, receipt: bool = False):
+    if expires < time.time() or not hmac.compare_digest(signature.encode(), _share_signature(store_id, invoice_id, expires).encode()):
+        raise HTTPException(404)
+    row = db.scalar(select(Invoice).where(Invoice.store_id == store_id, Invoice.id == invoice_id))
+    if row is None:
+        raise HTTPException(404)
+    store = db.get(Store, store_id)
+    rows = "".join(f"<tr><td>{escape(line.product_name)}</td><td>{line.quantity:,} {escape(line.unit)}</td>"
+                   f"<td>{line.unit_price:,}</td><td>{line.line_total:,}</td></tr>" for line in row.lines)
+    label = "فاکتور فروش" if row.invoice_type == "sale" else "فاکتور خرید"
+    if receipt:
+        label = "رسید خرید کالا" if row.invoice_type == "purchase" else "رسید فروش کالا"
+    status = "باطل‌شده" if row.status == "cancelled" else "نهایی"
+    html = f"""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{label}</title><style>body{{font:16px/1.8 Tahoma,sans-serif;max-width:820px;margin:3em auto;padding:1em;color:#282338}}
+    table{{border-collapse:collapse;width:100%}}th,td{{text-align:right;border-bottom:1px solid #ccc;padding:.5em}}</style>
+    <h1>{label} · {status}</h1><h2>{escape(store.name)} — {escape(row.title)}</h2>
+    <p>طرف حساب: {escape(row.counterparty or "—")} · تاریخ: {format_jalali_datetime(row.posted_at)} · شناسه: {row.id}</p>
+    <table><thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد</th><th>مبلغ</th></tr></thead><tbody>{rows}</tbody></table>
+    <p>جمع کل: <strong>{row.total_amount:,} تومان</strong></p></html>"""
+    return HTMLResponse(html, headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
+                                       "X-Robots-Tag": "noindex, nofollow", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})

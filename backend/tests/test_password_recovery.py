@@ -20,6 +20,7 @@ def client():
 
 def _signup(client: TestClient, username: str) -> tuple[int, str]:
     response = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         "username": username,
         "phone": f"09{int(uuid.uuid4().hex[:10], 16) % 1_000_000_000:09d}",
         "password": "StrongPass123!",

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -44,15 +44,10 @@ function PlatformConfigPage() {
     queryFn: getPlatformConfig,
   });
 
-  const [telewhatTarget, setTelewhatTarget] = useState("");
-  const [telewhatRelayUrl, setTelewhatRelayUrl] = useState("");
-
-  useEffect(() => {
-    if (config) {
-      setTelewhatTarget(config.telewhat_target ?? "");
-      setTelewhatRelayUrl(config.telewhat_relay_url ?? "");
-    }
-  }, [config]);
+  const [targetEdit, setTelewhatTarget] = useState<string>();
+  const [relayEdit, setTelewhatRelayUrl] = useState<string>();
+  const telewhatTarget = targetEdit ?? config?.telewhat_target ?? "";
+  const telewhatRelayUrl = relayEdit ?? config?.telewhat_relay_url ?? "";
 
   const updateMutation = useMutation({
     mutationFn: (patch: PlatformConfigPatch) => updatePlatformConfig(patch),

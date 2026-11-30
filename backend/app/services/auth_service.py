@@ -1,4 +1,5 @@
 from fastapi import HTTPException, status
+from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -57,6 +58,8 @@ def signup(
         )
 
     user = User(
+        consent_version=payload.consent_version,
+        consent_accepted_at=datetime.now(timezone.utc),
         first_name=payload.first_name,
         last_name=payload.last_name,
         username=payload.username,

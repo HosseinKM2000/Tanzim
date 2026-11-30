@@ -123,7 +123,7 @@ export function useVerifyOtp() {
       toast.success("با موفقیت وارد شدید");
 
       navigate({
-        to: "/dashboard",
+        to: !data.user.industry_id && data.user.is_store_owner ? "/industry" : "/dashboard",
       });
     },
   });
@@ -140,20 +140,7 @@ export function useRegister() {
       setToken(data.access_token);
       transitionToAccount(queryClient, data.user);
 
-      await entitlementService.verify();
-
-      await syncMetadataStorage.set("product-sync-cursor", 0);
-
-      await syncMetadataStorage.set("product-sync-initialized", 0);
-
-      await syncService.sync();
-
       queryClient.setQueryData(authKeys.me, data.user);
-
-      await queryClient.invalidateQueries({
-        queryKey: authKeys.me,
-      });
-
       toast.success("ثبت نام با موفقیت انجام شد");
 
       logAppOperation(
@@ -165,9 +152,11 @@ export function useRegister() {
         data.user.phone
       );
 
-      navigate({
-        to: data.user.industry_id ? "/dashboard" : "/industry",
-      });
+      await navigate({ to: data.user.industry_id ? "/dashboard" : "/industry" });
+      await entitlementService.verify();
+      await syncMetadataStorage.set("product-sync-cursor", 0);
+      await syncMetadataStorage.set("product-sync-initialized", 0);
+      await syncService.sync();
     },
   });
 }

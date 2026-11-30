@@ -50,7 +50,7 @@ class Settings:
     ]
     SYSTEM_ADMIN_PASSWORD: str | None = os.getenv("SYSTEM_ADMIN_PASSWORD")
     APP_BUILD_ID: str = os.getenv("APP_BUILD_ID", "development").strip() or "development"
-    DATABASE_SCHEMA_VERSION: str = "20261125_0024"
+    DATABASE_SCHEMA_VERSION: str = "20261129_0026"
     PASSWORD_RECOVERY_WINDOW_MINUTES: int = int(
         os.getenv("PASSWORD_RECOVERY_WINDOW_MINUTES", "15")
     )
@@ -137,6 +137,8 @@ class Settings:
     AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "gemini-1.5-flash")
     KAVENEGAR_API_KEY: str = os.getenv("KAVENEGAR_API_KEY", "")
     KAVENEGAR_OTP_TEMPLATE: str = os.getenv("KAVENEGAR_OTP_TEMPLATE", "tanzim-verify")
+    BALE_BOT_TOKEN: str = os.getenv("BALE_BOT_TOKEN", "")
+    BALE_BOT_USERNAME: str = os.getenv("BALE_BOT_USERNAME", "Tanzimapp_bot")
     SMSIR_API_KEY: str = os.getenv("SMSIR_API_KEY", "")
     SMSIR_TEMPLATE_ID: str = os.getenv("SMSIR_TEMPLATE_ID", "310684")
     OTP_DEMO_CODE: str = os.getenv("OTP_DEMO_CODE", "12345")

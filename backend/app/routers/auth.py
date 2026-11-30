@@ -3,7 +3,7 @@ from sqlalchemy import select
 from fastapi import Header
 
 from ..deps import CurrentUser, DbSession, DeviceFingerprint
-from ..models import Industry, Store, User
+from ..models import User
 from ..schemas import (
     IndustrySelect,
     LoginRequest,
@@ -88,7 +88,9 @@ def signup(
 @router.get("/config")
 def auth_config(db: DbSession):
     from ..services.platform_config_service import get_platform_setting
+    from ..config import settings
     return {
+        "bale_enabled": bool(settings.BALE_BOT_TOKEN),
         "otp_enabled": bool(get_platform_setting(db, "otp_enabled", False)),
         "registration_enabled": bool(get_platform_setting(db, "registration_enabled", True)),
     }
@@ -120,6 +122,7 @@ def otp_request_endpoint(
         db=db,
         phone_raw=payload.phone,
         source_ip=client_ip,
+        channel=payload.channel,
     )
 
 
@@ -135,6 +138,7 @@ def otp_verify_endpoint(
         db=db,
         phone_raw=payload.phone,
         code_raw=payload.code,
+        consent_version=payload.consent_version,
         device_fingerprint=payload.device_fingerprint,
     )
 
@@ -269,14 +273,6 @@ def set_industry(
     current_user: CurrentUser,
     db: DbSession,
 ):
-    store = db.get(Store, current_user.store_id)
-    industry = db.get(Industry, payload.industry_id)
-    if store is None:
-        raise HTTPException(status_code=404, detail="STORE_NOT_FOUND")
-    # Reference-sector selection is exclusively handled by /taxonomy/adopt,
-    # which is owner-only, version-bound and serialized with first use.
-    if store.taxonomy_version is not None or (industry is not None and industry.reference_sector_id is not None):
-        raise HTTPException(status_code=409, detail="TAXONOMY_ADOPTION_ENDPOINT_REQUIRED")
     return provision_industry_inventory(
         db=db,
         user=current_user,

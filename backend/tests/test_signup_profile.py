@@ -28,6 +28,7 @@ def client():
 def minimal_payload(username: str) -> dict:
     digits = int(hashlib.sha256(username.encode()).hexdigest()[:12], 16) % 1_000_000_000
     return {
+        "consent_version": "2026-11-29",
         "username": username,
         "phone": f"09{digits:09d}",
         "password": "StrongPass123!",
@@ -76,6 +77,7 @@ def test_signup_retry_and_validation_failure_leave_no_partial_workspace(client: 
 
     invalid_username = f"invalid-{uuid.uuid4().hex[:10]}"
     invalid = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         **minimal_payload(invalid_username),
         "password": "short",
     })
@@ -106,6 +108,7 @@ def test_provisioning_failure_rolls_back_the_new_identity(client: TestClient, mo
 def test_signup_normalizes_equivalent_mobile_forms_and_profile_enforces_uniqueness(client: TestClient):
     username = f"compatible-{uuid.uuid4().hex[:10]}"
     created = client.post("/api/auth/signup", json={
+        "consent_version": "2026-11-29",
         **minimal_payload(username),
         "first_name": "Legacy",
         "last_name": "Client",
@@ -214,3 +217,10 @@ def test_signup_rejects_weak_password_contract(client: TestClient, password: str
     username = f"weak-{uuid.uuid4().hex[:8]}"
     response = client.post("/api/auth/signup", json={**minimal_payload(username), "password": password})
     assert response.status_code == 422
+
+
+def test_signup_requires_current_explicit_consent(client):
+    payload = minimal_payload("consent-check")
+    del payload["consent_version"]
+    assert client.post("/api/auth/signup", json=payload).status_code == 422
+    assert client.post("/api/auth/signup", json={**payload, "consent_version": "old"}).status_code == 422
