@@ -327,6 +327,27 @@ class PasswordRecoveryEvent(Base):
     requested_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
 
 
+# ---------- One-Time Password (OTP) Codes ----------
+class LoginOtpCode(Base):
+    """Stores cryptographically hashed one-time login codes with multi-layer rate limiting."""
+
+    __tablename__ = "login_otp_codes"
+    __table_args__ = (
+        Index("ix_login_otp_phone_created", "phone", "created_at"),
+        Index("ix_login_otp_source_created", "source_ip", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True)
+    phone: Mapped[str] = mapped_column(String(32), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    source_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+    expires_at: Mapped[datetime] = mapped_column(UTC_DATETIME)
+    consumed_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
+
+
 # ---------- Sector/category reference contract ----------
 class ReferenceSector(Base):
     __tablename__ = "reference_sectors"
@@ -1362,6 +1383,14 @@ class Industry(Base):
     users: Mapped[list["User"]] = relationship(
         back_populates="industry"
     )
+
+
+class PlatformSetting(Base):
+    __tablename__ = "platform_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now, onupdate=_now)
 
 
 class AppLog(Base):

@@ -3,6 +3,7 @@ import { useRouterState } from "@tanstack/react-router";
 
 import { NotificationPanel } from "@/features/notifications/components/notification-panel";
 import { BackupShortcut } from "@/features/backup/components/backup-shortcut";
+import { ApprenticeModeToggle } from "@/shared/access/apprentice-mode";
 import ConnectionStatus from "./connection-status";
 import { getHeaderSectionTitle } from "./header-section-title";
 
@@ -23,7 +24,8 @@ const Header = () => {
         {sectionTitle}
       </Text>
 
-      <Flex align="center" justify="end" gap={{ initial: "2", sm: "4" }} className="app-header-right min-w-0">
+      <Flex align="center" justify="end" gap={{ initial: "2", sm: "3" }} className="app-header-right min-w-0">
+        <ApprenticeModeToggle />
         <NotificationPanel />
         <BackupShortcut />
       </Flex>

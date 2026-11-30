@@ -179,11 +179,20 @@ class InventoryService {
 
       products = products.filter((product) => {
         const name = normalizeProductSearch(product.catalog_product?.name ?? "");
-
         const label = normalizeProductSearch(product.custom_label ?? "");
-
+        const brand = normalizeProductSearch(product.catalog_product?.brand ?? "");
+        const note = normalizeProductSearch(product.note ?? "");
+        const description = normalizeProductSearch(product.catalog_product?.description ?? "");
         const labelMatch = product.label_ids?.some((id) => labels.get(id)?.includes(search)) ?? false;
-        return name.includes(search) || label.includes(search) || labelMatch || barcodeProductIds.has(product.id);
+        return (
+          name.includes(search) ||
+          label.includes(search) ||
+          brand.includes(search) ||
+          note.includes(search) ||
+          description.includes(search) ||
+          labelMatch ||
+          barcodeProductIds.has(product.id)
+        );
       });
     }
 

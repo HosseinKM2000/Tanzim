@@ -1,0 +1,32 @@
+﻿check_id,scope,status,evidence_or_blocker
+TZ-CAT-CON-0001,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=1, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0002,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=2, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0003,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=3, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0004,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=4, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0005,product_public_readiness,BLOCKED,Metadata staged in QA (PK=5); BLOCKED_TITLE_RECHECK + BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED
+TZ-CAT-CON-0006,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=6, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0007,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=7, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0008,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=8, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0009,product_public_readiness,BLOCKED,Metadata staged in QA (PK=9); BLOCKED_TITLE_RECHECK + BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED
+TZ-CAT-CON-0010,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=10, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0011,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=11, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0012,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=12, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0013,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=13, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0014,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=14, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0015,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=15, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0016,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=16, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0017,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=17, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0018,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=18, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0019,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=19, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+TZ-CAT-CON-0020,product_public_readiness,BLOCKED,"Metadata staged in QA (PK=20, family=1:auto-connectors); media and public release BLOCKED_RIGHTS + TECHNICAL_NOT_VERIFIED"
+T0-ZIP-INTEGRITY,system,PASS,46/46 manifest hashes verified; 20/20 WebP 800x800; logo SHA-256 matched; zero traversal/symlinks
+T1-ADMIN-AUTH-GUARD,system,PASS,Non-admin Store owner rejected with HTTP 403 PLATFORM_ADMIN_REQUIRED
+T1-GATE1-NO-FANOUT,system,PASS,"Gate 1 guard rejected writes when OFF (409); with ON, operational_deltas={'inventory_items': 0, 'categories': 0, 'labels': 0, 'inventory_transactions': 0, 'invoices': 0, 'sync_changes': 0, 'sync_operations': 0, 'catalog_releases': 0, 'catalog_release_pointers': 0, 'reference_media_assets': 0}"
+T1-IDEMPOTENCY,system,PASS,"Run1 new=20 reuse=0; Run2 new=0 reuse=20 deltas={'catalog_products': 0, 'catalog_families': 0, 'catalog_product_families': 0, 'reference_media_assets': 0, 'catalog_releases': 0, 'catalog_release_pointers': 0, 'inventory_items': 0, 'categories': 0, 'labels': 0, 'inventory_transactions': 0, 'invoices': 0, 'sync_changes': 0, 'sync_operations': 0}"
+T2-CURSOR-PERSIAN-SEARCH,system,PASS,Cursor pagination (10+10=20 unique) and Persian/Arabic Yeh/Kaf search verified
+T2-CATEGORY-11-FAMILY-FK,system,BLOCKED,NOT_APPLICABLE_TO_SCHEMA: CatalogFamily is industry-scoped with no Category FK; logical mapping only
+T3-SOURCE-MEDIA-RIGHTS,system,BLOCKED,BLOCKED_RIGHTS: 20/20 images SELLER_IMAGE_PUBLIC_REUSE_PERMISSION_NOT_ESTABLISHED; ingest_reference_image(rights_confirmed=False) returned 422
+T3-SYNTHETIC-FIXTURE-PIPELINE,system,PASS,Independent owned synthetic QA fixture passed WebP preview/detail ingest + atomic CatalogRelease publish without touching automotive industry
+T3-OFFLINE-FAMILY-UNIT,system,PASS,Frontend catalog-offline.test.ts + catalog-reference-loader.test.ts: 7/7 passed
+T4-OPERATIONAL-ZERO-MUTATION,system,PASS,"Disposable QA Store InventoryItem=0, SyncChange=0, Category=0, Label=0, Invoice=0 before and after staging"
+T5-PUBLIC-RELEASE-GATE,system,BLOCKED,"PUBLIC_RELEASE_BLOCKED: unverified media rights (20/20), unverified technical identity (20/20), title recheck pending (0005, 0009)"

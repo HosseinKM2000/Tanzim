@@ -27,7 +27,6 @@ router = APIRouter(
     response_model=list[IndustryOut],
 )
 def list_industries(
-    _: CurrentUser,
     db: DbSession,
 ):
     return [industry_payload(industry) for industry in get_industries(db)]

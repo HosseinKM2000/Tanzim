@@ -34,6 +34,9 @@ backend/coverage/
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
 .idea
 .DS_Store
 *.suo
@@ -42,4 +45,12 @@ backend/coverage/
 *.sln
 *.sw?
 # Local Claude Code tooling (contains deployment host details)
+
+# Local development databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Local artifacts and QA captures
+marketing/.qa/
 .claude/

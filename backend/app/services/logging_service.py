@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -21,12 +21,19 @@ _RECENT_ALERTS: dict[str, float] = {}
 _DEDUPE_WINDOW_SECONDS = 60.0
 
 _LEVEL_EMOJI = {
-    "critical": "🔴 CRITICAL",
-    "error": "🟠 ERROR",
-    "warn": "🟡 WARN",
-    "warning": "🟡 WARN",
-    "info": "🔵 INFO",
+    "critical": "🔴 بحرانی (CRITICAL)",
+    "error": "🚨 خطای سرور (ERROR)",
+    "warn": "⚠️ هشدار (WARNING)",
+    "warning": "⚠️ هشدار (WARNING)",
+    "info": "ℹ️ اطلاع (INFO)",
 }
+
+TEHRAN_TZ = timezone(timedelta(hours=3, minutes=30))
+
+
+def _now_tehran_str() -> str:
+    now_tehran = datetime.now(TEHRAN_TZ)
+    return now_tehran.strftime("%Y-%m-%d %H:%M:%S (ایران)")
 
 
 def _should_send_alert(dedupe_key: str, cooldown_seconds: float = _DEDUPE_WINDOW_SECONDS) -> bool:
@@ -42,19 +49,22 @@ def _should_send_alert(dedupe_key: str, cooldown_seconds: float = _DEDUPE_WINDOW
         return True
 
 
-def _post_telewhat_sync(text: str) -> None:
-    if not settings.TELEWHAT_ENABLED or not settings.TELEWHAT_RELAY_URL or not settings.TELEWHAT_TG_TARGET:
+def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | None = None) -> None:
+    if settings.ENVIRONMENT == "test" or not settings.TELEWHAT_ENABLED:
         return
-    if settings.ENVIRONMENT == "test":
+    url = relay_url or getattr(settings, "TELEWHAT_RELAY_URL", "http://127.0.0.1:8100/api/send")
+    tg_target = target or getattr(settings, "TELEWHAT_TG_TARGET", "-1004353847525")
+    if not url or not tg_target:
         return
+
     payload = json.dumps({
-        "to": settings.TELEWHAT_TG_TARGET,
+        "to": tg_target,
         "platform": "tg",
         "direct": True,
         "text": text[:3500],
     }).encode("utf-8")
     req = urllib.request.Request(
-        settings.TELEWHAT_RELAY_URL,
+        url,
         data=payload,
         headers={"Content-Type": "application/json"},
         method="POST",
@@ -79,9 +89,11 @@ def send_telewhat_alert(
     status_code: int | None = None,
     details: dict[str, Any] | None = None,
     dedupe: bool = True,
+    target: str | None = None,
+    relay_url: str | None = None,
 ) -> None:
-    """Deliver a structured Tanzim log alert to Telegram via the telewhat bridge asynchronously."""
-    if not settings.TELEWHAT_ENABLED or settings.ENVIRONMENT == "test":
+    """Deliver a structured Tanzim log alert to Telegram via telewhat asynchronously."""
+    if settings.ENVIRONMENT == "test":
         return
     if dedupe:
         key_raw = f"{level}:{source}:{event}:{path or ''}:{status_code or ''}:{message[:120]}"
@@ -89,37 +101,121 @@ def send_telewhat_alert(
         if not _should_send_alert(key):
             return
 
-    badge = _LEVEL_EMOJI.get(level.lower(), "🔵 INFO")
+    badge = _LEVEL_EMOJI.get(level.lower(), "🔵 اطلاع")
     lines = [
-        f"{badge} | تنظیم ({source})",
-        f"رویداد: {event}",
-        f"پیام: {message}",
+        f"{badge} | سامانه تنظیم ({source})",
+        "━━━━━━━━━━━━━━━━━━━━━",
+        f"📌 رویداد: {event}",
+        f"💬 پیام: {message}",
     ]
     meta_parts: list[str] = []
     if path:
         meta_parts.append(f"مسیر: {path}")
     if status_code is not None:
-        meta_parts.append(f"کد: {status_code}")
+        meta_parts.append(f"کد وضعیت: {status_code}")
     if user_id is not None:
-        meta_parts.append(f"کاربر: {user_id}")
+        meta_parts.append(f"شناسه کاربر: {user_id}")
     if store_id is not None:
         meta_parts.append(f"فروشگاه: {store_id}")
     if meta_parts:
         lines.append(" | ".join(meta_parts))
     if request_id:
-        lines.append(f"Request-ID: {request_id}")
+        lines.append(f"شناسه درخواست: {request_id}")
     if details:
         try:
             compact = json.dumps(details, ensure_ascii=False)
-            if len(compact) > 600:
-                compact = compact[:600] + "..."
+            if len(compact) > 500:
+                compact = compact[:500] + "..."
             lines.append(f"جزئیات: {compact}")
         except Exception:
             pass
-    lines.append(datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
+    lines.append(f"🕒 زمان: {_now_tehran_str()}")
     body = "\n".join(lines)
 
-    thread = threading.Thread(target=_post_telewhat_sync, args=(body,), daemon=True)
+    thread = threading.Thread(target=_post_telewhat_sync, args=(body, target, relay_url), daemon=True)
+    thread.start()
+
+
+def send_shagerd_telegram_alert(
+    *,
+    event_type: str,  # "signup", "login", "admin", "inventory", "error", "test"
+    title: str,
+    fields: dict[str, Any],
+    level: str = "info",
+    dedupe: bool = False,
+    target: str | None = None,
+    relay_url: str | None = None,
+    db: Session | None = None,
+    user_id: int | None = None,
+    store_id: int | None = None,
+    path: str | None = None,
+    status_code: int | None = None,
+    request_id: str | None = None,
+) -> None:
+    """Send beautiful Shagerd-style formatted Telegram cards and persist an AppLog row."""
+    if db is not None:
+        summary_parts = [f"{k}: {v}" for k, v in fields.items() if v is not None and str(v).strip()]
+        record_app_log(
+            db,
+            level=level,
+            source="telegram" if event_type == "test" else "backend",
+            event=event_type,
+            message=f"{title} — {' | '.join(summary_parts[:4])}"[:4000],
+            user_id=user_id,
+            store_id=store_id,
+            request_id=request_id,
+            path=path,
+            status_code=status_code,
+            details=fields,
+            notify_telegram=False,
+        )
+
+    if settings.ENVIRONMENT == "test":
+        return
+
+    if db is not None:
+        try:
+            from .platform_config_service import get_platform_config
+            cfg = get_platform_config(db)
+            if event_type != "test" and not cfg.get("telewhat_alerts_enabled", True):
+                return
+            if not target and cfg.get("telewhat_target"):
+                target = str(cfg["telewhat_target"])
+            if not relay_url and cfg.get("telewhat_relay_url"):
+                relay_url = str(cfg["telewhat_relay_url"])
+        except Exception:
+            pass
+
+    if dedupe:
+        key_raw = f"shagerd:{event_type}:{title}:{path or ''}:{status_code or ''}"
+        key = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()[:24]
+        if not _should_send_alert(key):
+            return
+
+    icons = {
+        "signup": "🎉",
+        "login": "🔑",
+        "otp": "📲",
+        "admin": "🛡",
+        "inventory": "📦",
+        "error": "🚨",
+        "test": "🔔",
+        "payment": "💳",
+    }
+    icon = icons.get(event_type.lower(), "📢")
+
+    lines = [
+        f"{icon} {title} | سامانه تنظیم",
+        "━━━━━━━━━━━━━━━━━━━━━",
+    ]
+    for label, val in fields.items():
+        if val is not None and str(val).strip():
+            lines.append(f"▫️ {label}: {val}")
+
+    lines.append(f"🕒 زمان: {_now_tehran_str()}")
+    body = "\n".join(lines)
+
+    thread = threading.Thread(target=_post_telewhat_sync, args=(body, target, relay_url), daemon=True)
     thread.start()
 
 
@@ -181,7 +277,7 @@ def record_app_log(
             db.add(row)
             db.commit()
         except Exception as exc:
-            logger.warning("Failed to persist AppLog row: %s", exc)
+            logger.debug("Failed to persist AppLog row: %s", exc)
             try:
                 db.rollback()
             except Exception:

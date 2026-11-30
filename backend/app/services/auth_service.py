@@ -67,6 +67,7 @@ def signup(
         is_active=True,
         is_admin=False,
         role="USER",
+        industry_id=payload.industry_id,
     )
 
     db.add(user)
@@ -76,6 +77,13 @@ def signup(
         db.rollback()
         raise HTTPException(status_code=409, detail=_integrity_conflict_detail(error)) from error
     create_owner_store(db, user)
+
+    if payload.industry_id:
+        try:
+            from .catalog_provisioning_service import provision_industry_inventory
+            provision_industry_inventory(db, user, payload.industry_id)
+        except Exception:
+            pass
 
     token = create_access_token(user.id)
 
@@ -94,6 +102,35 @@ def signup(
     db.refresh(user)
 
     attach_store_context(db, user)
+
+    try:
+        from .logging_service import send_shagerd_telegram_alert
+        from ..models import Industry
+        industry_name = None
+        if payload.industry_id:
+            ind = db.get(Industry, payload.industry_id)
+            if ind:
+                industry_name = ind.name
+        send_shagerd_telegram_alert(
+            event_type="signup",
+            title="ثبت‌نام کاربر جدید",
+            fields={
+                "کاربر": f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username,
+                "نام کاربری": user.username,
+                "شماره تماس": user.phone or "-",
+                "صنف": industry_name or "تعیین نشده",
+                "طرح": user.plan,
+                "دستگاه": payload.device_fingerprint[:24] if payload.device_fingerprint else "-",
+            },
+            db=db,
+            user_id=user.id,
+            store_id=getattr(user, "store_id", None),
+            path="/api/auth/signup",
+            status_code=201,
+        )
+    except Exception:
+        pass
+
     return TokenResponse(
     access_token=token,
     token_type="bearer",
@@ -190,6 +227,27 @@ def login(
     db.commit()
     db.refresh(user)
     attach_store_context(db, user)
+
+    try:
+        from .logging_service import send_shagerd_telegram_alert
+        send_shagerd_telegram_alert(
+            event_type="login",
+            title="ورود کاربر به سیستم",
+            fields={
+                "کاربر": f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username,
+                "نام کاربری": user.username,
+                "شماره تماس": user.phone or "-",
+                "طرح": user.plan,
+                "دستگاه": payload.device_fingerprint[:24] if payload.device_fingerprint else "-",
+            },
+            db=db,
+            user_id=user.id,
+            store_id=getattr(user, "store_id", None),
+            path="/api/auth/login",
+            status_code=200,
+        )
+    except Exception:
+        pass
 
     return TokenResponse(
         access_token=token,

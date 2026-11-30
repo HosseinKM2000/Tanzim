@@ -329,6 +329,113 @@
   .auth-trust svg { width: 1.2rem; height: 1.2rem; }
 }
 
+/* OTP & Auth Method Switcher Tabs */
+.auth-method-tabs {
+  display: flex;
+  background: var(--auth-input);
+  border: 1px solid var(--auth-border-soft);
+  border-radius: 0.85rem;
+  padding: 0.25rem;
+  margin-bottom: 1.25rem;
+  gap: 0.35rem;
+}
+
+.auth-method-tab {
+  flex: 1;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.65rem;
+  border: none;
+  background: transparent;
+  color: var(--auth-muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  transition: all 0.2s ease;
+}
+
+.auth-method-tab:hover {
+  color: var(--auth-text);
+}
+
+.auth-method-tab--active {
+  background: var(--auth-surface-strong);
+  color: var(--auth-text);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+
+.auth-otp-phone-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.85rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--auth-input);
+  border-radius: 0.75rem;
+  font-size: 0.88rem;
+}
+
+.auth-otp-phone-display {
+  color: var(--auth-text);
+}
+
+.auth-otp-edit-btn {
+  background: transparent;
+  border: none;
+  color: var(--auth-accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.auth-otp-edit-btn:hover {
+  text-decoration: underline;
+}
+
+.auth-otp-input input {
+  font-family: monospace;
+  font-size: 1.4rem !important;
+  letter-spacing: 0.35rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.auth-otp-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.2rem;
+  margin-top: 0.25rem;
+}
+
+.auth-otp-timer {
+  font-size: 0.85rem;
+  color: var(--auth-muted);
+  font-weight: 500;
+}
+
+.auth-otp-resend-btn {
+  background: transparent;
+  border: none;
+  color: var(--auth-accent);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.auth-otp-resend-btn:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 390px) {
   .auth-shell { width: min(100% - .75rem, 24rem); }
   .auth-card { padding-inline: .75rem; }

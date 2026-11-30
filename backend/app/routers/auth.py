@@ -11,6 +11,9 @@ from ..schemas import (
     PasswordUpdate,
     PasswordRecoveryRequest,
     PasswordRecoveryResponse,
+    OtpRequest,
+    OtpRequestResponse,
+    OtpVerifyRequest,
     SignupRequest,
     TokenResponse,
     UserOut,
@@ -26,6 +29,7 @@ from ..services.auth_service import (
 )
 from ..services.catalog_provisioning_service import provision_industry_inventory
 from ..services.password_recovery_service import request_recovery
+from ..services.otp_service import request_otp, verify_otp_and_login
 
 router = APIRouter(
     prefix="/auth",
@@ -74,6 +78,64 @@ def signup(
     return signup_service(
         db=db,
         payload=payload,
+    )
+
+
+# =========================================================
+# AUTH CONFIG (PUBLIC)
+# =========================================================
+
+@router.get("/config")
+def auth_config(db: DbSession):
+    from ..services.platform_config_service import get_platform_setting
+    return {
+        "otp_enabled": bool(get_platform_setting(db, "otp_enabled", False)),
+        "registration_enabled": bool(get_platform_setting(db, "registration_enabled", True)),
+    }
+
+
+# =========================================================
+# OTP LOGIN & REGISTRATION
+# =========================================================
+
+@router.post(
+    "/otp/request",
+    response_model=OtpRequestResponse,
+)
+def otp_request_endpoint(
+    payload: OtpRequest,
+    request: Request,
+    db: DbSession,
+):
+    from ..services.platform_config_service import get_platform_setting
+    from ..config import settings
+    otp_active = True if settings.ENVIRONMENT == "test" else bool(get_platform_setting(db, "otp_enabled", False))
+    if not otp_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ورود و ثبت‌نام با پیامک موقتاً غیرفعال است. لطفاً با نام کاربری و رمز عبور وارد شوید.",
+        )
+    client_ip = request.client.host if request.client else "unknown"
+    return request_otp(
+        db=db,
+        phone_raw=payload.phone,
+        source_ip=client_ip,
+    )
+
+
+@router.post(
+    "/otp/verify",
+    response_model=TokenResponse,
+)
+def otp_verify_endpoint(
+    payload: OtpVerifyRequest,
+    db: DbSession,
+):
+    return verify_otp_and_login(
+        db=db,
+        phone_raw=payload.phone,
+        code_raw=payload.code,
+        device_fingerprint=payload.device_fingerprint,
     )
 
 

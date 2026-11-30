@@ -371,11 +371,12 @@ export function ProductForm({
           </FormField>
 
           <Box className="md:col-span-3">
-            <FormField id="note" label="یادداشت">
+            <FormField id="note" label="یادداشت و موقعیت در انبار (قفسه)">
               <TextAreaInput
                 size="3"
                 name="note"
                 value={form.values.note ?? ""}
+                placeholder="مثلاً: راهرو ۳، قفسه B-12، کد فنی معادل: 405-FB"
                 onChange={form.handleChange}
                 disabled={readOnly}
               />

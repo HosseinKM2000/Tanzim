@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from ..config import settings
 from ..deps import CurrentProductCreator, CurrentProductDeleter, CurrentProductReader, DbSession, require_capability
 from ..services.store_authorization import StorePermission, require_store_permission, project_inventory_item
-from ..models import BarcodeReservation, CatalogProduct, Category, InventoryItem, ProductBarcode, Store
+from ..models import BarcodeReservation, CatalogFamily, CatalogProduct, CatalogProductFamily, Category, InventoryItem, ProductBarcode, Store
 from sqlalchemy.orm import joinedload
 from ..schemas import InventoryOut, PaginatedInventory, InventoryStats, PaginationMeta
 from ..services.subscription_service import entitlement_for_user, locked_inventory_capacity
@@ -105,9 +105,21 @@ def list_products(
     stmt = select(InventoryItem).options(joinedload(InventoryItem.catalog_product)).where(InventoryItem.store_id == current_user.store_id)
 
     if search:
+        search_pattern = f"%{search}%"
+        barcode_subquery = (
+            select(ProductBarcode.product_id)
+            .where(
+                ProductBarcode.store_id == current_user.store_id,
+                ProductBarcode.value.ilike(search_pattern),
+            )
+        )
         stmt = stmt.join(CatalogProduct).where(
-            (CatalogProduct.name.ilike(f"%{search}%")) |
-            (InventoryItem.custom_label.ilike(f"%{search}%"))
+            (CatalogProduct.name.ilike(search_pattern)) |
+            (CatalogProduct.brand.ilike(search_pattern)) |
+            (CatalogProduct.description.ilike(search_pattern)) |
+            (InventoryItem.custom_label.ilike(search_pattern)) |
+            (InventoryItem.note.ilike(search_pattern)) |
+            (InventoryItem.id.in_(barcode_subquery))
         )
     if category_id is not None:
         stmt = stmt.where(InventoryItem.category_id == category_id)
@@ -424,6 +436,59 @@ def alerts_count(
     )
 
     return {"count": count}
+
+
+@router.get("/{product_id}/alternatives", response_model=list[InventoryOut])
+def get_product_alternatives(
+    product_id: int,
+    current_user: CurrentProductReader,
+    db: DbSession,
+    limit: int = 10,
+) -> list[dict]:
+    """Find alternative or equivalent parts in store inventory based on category, catalog family, or brand."""
+    target = _get_owned_product(db, product_id, current_user.store_id)
+    from sqlalchemy import or_
+
+    conditions = []
+    if target.category_id is not None:
+        conditions.append(InventoryItem.category_id == target.category_id)
+
+    target_family_ids = [
+        link.catalog_family_id for link in target.catalog_product.family_links
+    ] if target.catalog_product and target.catalog_product.family_links else []
+
+    if target_family_ids:
+        family_catalog_ids = (
+            select(CatalogProductFamily.catalog_product_id)
+            .where(CatalogProductFamily.catalog_family_id.in_(target_family_ids))
+        )
+        conditions.append(InventoryItem.catalog_product_id.in_(family_catalog_ids))
+
+    if target.catalog_product and target.catalog_product.brand:
+        conditions.append(
+            InventoryItem.catalog_product.has(
+                CatalogProduct.brand == target.catalog_product.brand
+            )
+        )
+
+    if not conditions:
+        return []
+
+    stmt = (
+        select(InventoryItem)
+        .options(joinedload(InventoryItem.catalog_product))
+        .where(
+            InventoryItem.store_id == current_user.store_id,
+            InventoryItem.id != target.id,
+            InventoryItem.deleted_at.is_(None),
+            InventoryItem.is_hidden.is_(False),
+            or_(*conditions),
+        )
+        .order_by(InventoryItem.quantity.desc(), InventoryItem.id.desc())
+        .limit(limit)
+    )
+    alternatives = list(db.scalars(stmt))
+    return [project_inventory_item(db, current_user, item) for item in alternatives]
 
 
 @router.get("/{product_id}", response_model=InventoryOut)

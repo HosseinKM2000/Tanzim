@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge, Card, Flex, IconButton, Text } from "@radix-ui/themes";
-import { Barcode, Check, Copy, Database, House, Package, Pencil, ShoppingBag, ShoppingCart, Store, Trash2 } from "lucide-react";
+import { Barcode, Check, Copy, Database, House, MapPin, Package, Pencil, ShoppingBag, ShoppingCart, Store, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +9,7 @@ import productPlaceholder from "@/assets/product-placeholder.svg";
 import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
 import { accessState } from "@/shared/access/access-state";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
+import { useApprenticeMode } from "@/shared/access/apprentice-mode";
 import { getPackagingBreakdown, packagingOf } from "../domain/packaging";
 import { useLongPress } from "../hooks/use-long-press";
 import type { Product, ProductStatus } from "../types";
@@ -54,6 +55,7 @@ export function ProductCard({
   onEnterSelection,
 }: Props) {
   useEntitlementAccess();
+  const { isApprenticeMode } = useApprenticeMode();
   const navigate = useNavigate();
   const canWrite = accessState.canWrite();
   const hasPermission = (permission: string) => accessState.hasStorePermission?.(permission) ?? true;
@@ -82,6 +84,8 @@ export function ProductCard({
   const hasViewableImage = Boolean(imagePath && resolvedImage.src && !resolvedImage.error && unavailableImagePath !== imagePath);
   const name = product.custom_label?.trim() || product.catalog_product?.name?.trim() || "محصول بدون نام";
   const salePrice = product.sale_price ?? (product.price_missing ? null : product.price);
+  const shelfMatch = (product.note ?? "").match(/(?:قفسه|راهرو|ردیف|باکس|انبار|shelf|bin)[\s:：-]+[^\n,،.]+/i);
+  const shelfLocation = shelfMatch ? shelfMatch[0] : null;
   const longPress = useLongPress(() => onEnterSelection?.(product), 550);
 
   const edit = () => {
@@ -161,6 +165,7 @@ export function ProductCard({
               <Text size="2" color="gray" className="inventory-compact-quantity">{product.quantity.toLocaleString("fa-IR")}<span className="inventory-compact-unit"> عدد</span></Text>
               <Badge size="1" color={status.color} className="inventory-compact-status">{status.label}</Badge>
               {canViewSalePrice && <Text size="2" weight="bold" color="green" className="inventory-compact-price">{salePrice == null ? "بدون قیمت" : `${salePrice.toLocaleString("fa-IR")} تومان`}</Text>}
+              {shelfLocation && <Badge size="1" color="orange" variant="soft" className="inventory-compact-shelf"><MapPin size={11} aria-hidden="true" />{shelfLocation}</Badge>}
             </Flex>
           </Flex>
           {showQuickStock && canAdjustQuantity && !selectionMode && <div className="inventory-compact-quick" data-product-action onClick={(event) => event.stopPropagation()}><QuickStockAdjustment product={product} /></div>}
@@ -226,7 +231,7 @@ export function ProductCard({
           <Flex justify="between" gap="3" className="inventory-card-footer min-w-0">
             <Flex gap="2" wrap="wrap" className="min-w-0">
               {canViewSalePrice && <Badge size="3" color="green" data-long-price={salePrice != null && String(salePrice).length >= 10} className="inventory-card-price max-w-full overflow-hidden"><ShoppingCart size={15} aria-hidden="true" />{salePrice == null ? "قیمت ثبت نشده" : <><strong>{salePrice.toLocaleString("fa-IR")}</strong><span>تومان</span></>}</Badge>}
-              {canViewPurchasePrice && <Badge size="2" color="blue" className="inventory-card-purchase-price">{viewMode === "comfortable" ? <ShoppingBag size={15} aria-hidden="true" className="inventory-card-list-icon" /> : null}خرید: {product.purchase_price == null ? "نامشخص" : `${product.purchase_price.toLocaleString("fa-IR")} تومان`}</Badge>}
+              {canViewPurchasePrice && <Badge size="2" color={isApprenticeMode ? "amber" : "blue"} title={isApprenticeMode ? "حالت شاگرد: قیمت خرید پنهان است" : undefined} className="inventory-card-purchase-price">{viewMode === "comfortable" ? <ShoppingBag size={15} aria-hidden="true" className="inventory-card-list-icon" /> : null}خرید: {isApprenticeMode ? "•••" : (product.purchase_price == null ? "نامشخص" : `${product.purchase_price.toLocaleString("fa-IR")} تومان`)}</Badge>}
             </Flex>
             {showActions && !selectionMode && <Flex gap="2" justify="end" data-product-action className="inventory-card-actions inventory-card-mobile-actions">
               <IconButton type="button" size="2" variant="soft" aria-label={`کپی نام و قیمت ${name}`} onClick={(event) => { event.stopPropagation(); void copy(); }}><Copy size={17} /></IconButton>
@@ -242,10 +247,16 @@ export function ProductCard({
             </Flex>}
           </Flex>
           <Flex direction="column" gap="1" className="inventory-card-classification min-w-0">
-            {categoryName && <Badge size="1" color="violet" variant="soft" className="inventory-card-category">
-              {viewMode === "comfortable" ? <House size={15} aria-hidden="true" className="inventory-card-list-icon" /> : null}
-              {categoryName}
-            </Badge>}
+            <Flex gap="2" wrap="wrap" align="center">
+              {categoryName && <Badge size="1" color="violet" variant="soft" className="inventory-card-category">
+                {viewMode === "comfortable" ? <House size={15} aria-hidden="true" className="inventory-card-list-icon" /> : null}
+                {categoryName}
+              </Badge>}
+              {shelfLocation && <Badge size="1" color="orange" variant="soft" className="inventory-card-shelf">
+                <MapPin size={13} aria-hidden="true" />
+                <span>{shelfLocation}</span>
+              </Badge>}
+            </Flex>
             <Text size="1" color="gray" dir={barcode ? "ltr" : "rtl"} data-empty={!barcode} className="inventory-card-barcode"><Barcode size={13} aria-hidden="true" /><span>{barcode ?? "بدون بارکد"}</span></Text>
           </Flex>
         </Flex>

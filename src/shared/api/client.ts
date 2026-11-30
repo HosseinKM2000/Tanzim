@@ -5,8 +5,27 @@ import { accessState } from "@/shared/access/access-state";
 import { recordDiagnostic } from "@/shared/lib/diagnostics/diagnostic-buffer";
 import { networkService } from "@/shared/lib/infrastructure/network/network-service";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL ?? "http://localhost:8000/api";
+function getApiBaseUrl(): string {
+  const envUrl = import.meta.env.VITE_API_URL;
+  if (typeof window !== "undefined") {
+    const hostname = window.location.hostname;
+    const isLocalhost =
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "[::1]";
+    if (!isLocalhost) {
+      if (!envUrl || envUrl.includes("localhost") || envUrl.includes("127.0.0.1")) {
+        return "/api";
+      }
+    }
+  }
+  if (import.meta.env.PROD) {
+    return envUrl && !envUrl.includes("localhost") ? envUrl : "/api";
+  }
+  return envUrl ?? "http://localhost:8000/api";
+}
+
+const API_BASE_URL = getApiBaseUrl();
 
 /** Origin of the API, used to resolve relative asset URLs like `/uploads/x.png`. */
 export const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
