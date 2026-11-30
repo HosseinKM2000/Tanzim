@@ -1,13 +1,16 @@
 import type { Product } from "../types";
 import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-entity-id";
 
-export function catalogAdoptionDraft(catalog: NonNullable<Product["catalog_product"]>): Product {
+export function catalogAdoptionDraft(
+  catalog: NonNullable<Product["catalog_product"]>,
+  categoryId: number | null = null,
+): Product {
   const now = new Date().toISOString();
   return {
     id: createLocalEntityId(),
     catalog_product_id: catalog.id,
     is_catalog_backed: true,
-    category_id: null,
+    category_id: categoryId,
     label_ids: [],
     quantity: 0,
     price: 0,

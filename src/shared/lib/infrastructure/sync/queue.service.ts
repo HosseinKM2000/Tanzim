@@ -74,6 +74,36 @@ export function backoffDelay(retryCount: number) {
 }
 
 export const queueService = {
+  async repairRejectedCatalogCreateCategory(entityId: number, categoryId: number) {
+    const items = await queueStorage.getForEntity("product", entityId);
+    const rejected = items.find((item) =>
+      item.action === "CREATE"
+      && (item.status === "fatal_error" || item.status === "dead_letter")
+      && item.payload !== null
+      && typeof item.payload === "object"
+      && (item.payload as { category_id?: unknown }).category_id == null
+      && item.lastError?.includes("CATEGORY_REQUIRED_AFTER_ADOPTION"),
+    );
+    if (!rejected) return false;
+
+    const now = Date.now();
+    await queueStorage.upsert({
+      ...rejected,
+      payload: { ...(rejected.payload as Record<string, unknown>), category_id: categoryId },
+      operationId: crypto.randomUUID(),
+      attemptState: "never",
+      attemptedAt: undefined,
+      status: "pending",
+      retryCount: 0,
+      nextAttemptAt: now,
+      lastError: undefined,
+      recoverySourceId: rejected.operationId,
+      updatedAt: Math.max(now, rejected.updatedAt + 1),
+    });
+    void requestBackgroundSync();
+    return true;
+  },
+
   async enqueue(
     entity: string,
     entityId: number,

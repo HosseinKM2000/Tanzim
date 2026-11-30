@@ -15,6 +15,12 @@ const catalog = {
   is_packaged: false, pack_size: null, created_at: now,
 };
 const family = { id: 171, industry_id: 71, slug: "connectors", name: "سوکت‌ها و کانکتورها", is_active: true, sort_order: 1, product_count: 1, created_at: now, updated_at: now };
+const category = {
+  id: 771, name: "سوکت‌ها و اتصالات برقی", description: "", code: "11", sector_code: "25",
+  origin: "system", approval_status: "approved", is_active: true,
+  reference_key: "sector-25-category-11", taxonomy_version: "qa-v1", version: 1,
+  created_at: now, updated_at: now,
+};
 const imageBody = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   "base64",
@@ -103,9 +109,11 @@ async function seed(
     if (path === "/api/catalog-products/families/171/page") return json(route, { items: [catalogResponse], next_cursor: null, has_more: false });
     if (path === "/api/catalog-products") return json(route, [catalogResponse]);
     if (path === "/api/catalog-products/page") return json(route, { items: [catalogResponse], next_cursor: null, has_more: false });
-    if (path === "/api/categories" || path === "/api/labels") return json(route, []);
+    if (path === "/api/categories") return json(route, [category]);
+    if (path === "/api/labels") return json(route, []);
     if (path === "/api/sync/changes") return json(route, { cursor: 0, changes: [] });
-    if (path === "/api/sync/categories" || path === "/api/sync/barcodes") return json(route, { items: [] });
+    if (path === "/api/sync/categories") return json(route, { items: [category] });
+    if (path === "/api/sync/barcodes") return json(route, { items: [] });
     return route.abort();
   });
 }
@@ -123,6 +131,24 @@ async function localCatalogRows(page: Page) {
       request.onerror = () => reject(request.error);
     });
   });
+}
+
+async function seedLocalCategory(page: Page) {
+  await page.evaluate(async ({ category, user }) => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tanzim-db-v2");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const localKey = `${user.id}:${user.store_id}:${category.id}`;
+    await new Promise<void>((resolve, reject) => {
+      const request = database.transaction("categories", "readwrite").objectStore("categories").put({
+        ...category, local_key: localKey, local_user_id: user.id, local_store_id: user.store_id,
+      });
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  }, { category, user });
 }
 
 async function seedOfflineFamily(page: Page) {
@@ -203,11 +229,16 @@ test("flag on browses without writes and explicitly adopts through the local-fir
 test("adds every missing product in a catalog family with one action", async ({ page }) => {
   await seed(page, true);
   await page.goto("/tools/catalog");
+  await seedLocalCategory(page);
+  await page.reload();
   await page.getByRole("button", { name: /سوکت‌ها و کانکتورها/ }).click();
+  await page.getByLabel("دسته‌بندی مقصد محصولات کاتالوگ").click();
+  await page.getByRole("option", { name: category.name }).click();
   await page.getByRole("button", { name: "افزودن یکجای دسته" }).click();
   await expect.poll(async () => (await localCatalogRows(page)).length).toBe(1);
   const rows = await localCatalogRows(page);
   expect(rows[0].catalog_product_id).toBe(7101);
+  expect((rows[0] as { category_id?: number }).category_id).toBe(category.id);
   await expect(page.getByText("در محصولات شما")).toBeVisible();
 });
 

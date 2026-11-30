@@ -76,6 +76,15 @@ export function useCreateProducts() {
   });
 }
 
+export function useAdoptCatalogFamily() {
+  const invalidate = useInvalidateProducts();
+  return useMutation({
+    mutationFn: (products: Product[]) => inventoryService.adoptCatalogFamily(products),
+    onSuccess: invalidate,
+    onError: notifySubscriptionRestriction,
+  });
+}
+
 export function useUpdateProduct() {
   const invalidate = useInvalidateProducts();
 

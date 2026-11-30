@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, Box, Button, Callout, Card, Flex, Grid, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Badge, Box, Button, Callout, Card, Flex, Grid, Select, Spinner, Text, TextField } from "@radix-ui/themes";
 import { ArrowRightIcon, ClipboardIcon, ImageIcon, MagnifyingGlassIcon, PlusIcon, StackIcon } from "@radix-ui/react-icons";
 import { toast } from "sonner";
 
 import { PageGuide } from "@/features/app/layout/page-guide";
-import { useCreateProducts, useProducts } from "@/features/app/inventory/mutations/use-products";
+import { useAdoptCatalogFamily, useProducts } from "@/features/app/inventory/mutations/use-products";
 import { catalogAdoptionDraft } from "@/features/app/inventory/services/catalog-adoption-draft";
 import { getCurrentCatalogRelease } from "@/features/catalog-offline/catalog-offline.api";
 import { accessState } from "@/shared/access/access-state";
@@ -14,6 +14,7 @@ import { useAuth } from "@/shared/auth/use-auth";
 import { getAllCatalogFamilyProducts } from "../api/catalogs.api";
 import { useCatalogImage } from "../hooks/use-catalog-image";
 import { useCatalogFamilies, useCatalogFamilyProducts } from "../mutations/use-catalog";
+import { useCategories } from "../mutations/use-categories";
 import type { CatalogProduct } from "../types";
 
 function CatalogImage({ product, persistent, releaseId, releaseFailed }: { product: CatalogProduct; persistent: boolean; releaseId?: string; releaseFailed: boolean }) {
@@ -32,10 +33,12 @@ export function CatalogAdoptionV2({ offlineCacheEnabled = false }: { offlineCach
   const industryId = user?.industry_id ?? undefined;
   const [selectedFamilyId, setSelectedFamilyId] = useState<number>();
   const [search, setSearch] = useState("");
+  const [categoryId, setCategoryId] = useState<number>();
   const families = useCatalogFamilies(industryId, Boolean(industryId));
   const familyProducts = useCatalogFamilyProducts(selectedFamilyId, industryId, search.trim() || undefined);
   const inventory = useProducts({ include_hidden: true });
-  const createMany = useCreateProducts();
+  const categories = useCategories();
+  const adoptMany = useAdoptCatalogFamily();
   const release = useQuery({ queryKey: ["catalog", "current-release", industryId], queryFn: getCurrentCatalogRelease,
     enabled: offlineCacheEnabled && Boolean(industryId), staleTime: 60_000 });
 
@@ -49,10 +52,11 @@ export function CatalogAdoptionV2({ offlineCacheEnabled = false }: { offlineCach
   const adoptFamily = async () => {
     if (!selectedFamilyId || !industryId) return;
     try {
+      if (!categoryId) return void toast.error("برای افزودن محصولات، ابتدا دسته‌بندی مقصد را انتخاب کنید.");
       const all = await getAllCatalogFamilyProducts(selectedFamilyId, industryId);
-      const drafts = all.filter((product) => !adopted.has(product.id)).map(catalogAdoptionDraft);
+      const drafts = all.map((product) => catalogAdoptionDraft(product, categoryId));
       if (!drafts.length) return void toast.info("همه محصولات این دسته قبلاً اضافه شده‌اند.");
-      const created = await createMany.mutateAsync(drafts);
+      const created = await adoptMany.mutateAsync(drafts);
       toast.success(`${created.length.toLocaleString("fa-IR")} محصول اضافه شد؛ قیمت و تعداد را بعداً تکمیل کنید.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "افزودن دسته کاتالوگ انجام نشد.");
@@ -83,9 +87,16 @@ export function CatalogAdoptionV2({ offlineCacheEnabled = false }: { offlineCach
       <Flex justify="between" align="center" gap="3" wrap="wrap">
         <Flex align="center" gap="2"><Button variant="soft" onClick={() => { setSelectedFamilyId(undefined); setSearch(""); }}><ArrowRightIcon />بازگشت</Button>
           <Box><Text as="div" size="5" weight="bold">{selectedFamily.name}</Text><Text size="2" color="gray">{selectedFamily.product_count.toLocaleString("fa-IR")} محصول</Text></Box></Flex>
-        <Button disabled={!canBulkAdopt || createMany.isPending} onClick={() => void adoptFamily()}>
-          {createMany.isPending ? <Spinner /> : <PlusIcon />} افزودن یکجای دسته
-        </Button>
+        <Flex gap="2" align="center" wrap="wrap">
+          <Select.Root value={categoryId ? String(categoryId) : undefined} onValueChange={(value) => setCategoryId(Number(value))}>
+            <Select.Trigger aria-label="دسته‌بندی مقصد محصولات کاتالوگ" placeholder="انتخاب دسته‌بندی مقصد" />
+            <Select.Content>{(categories.data ?? []).filter((category) => category.is_active).map((category) =>
+              <Select.Item key={category.id} value={String(category.id)}>{category.name}</Select.Item>)}</Select.Content>
+          </Select.Root>
+          <Button disabled={!canBulkAdopt || !categoryId || adoptMany.isPending} onClick={() => void adoptFamily()}>
+            {adoptMany.isPending ? <Spinner /> : <PlusIcon />} افزودن یکجای دسته
+          </Button>
+        </Flex>
       </Flex>
       {!canBulkAdopt ? <Callout.Root color="amber"><Callout.Text>افزودن یکجا به دسترسی عملیات گروهی نیاز دارد؛ افزودن تکی در دسترس است.</Callout.Text></Callout.Root> : null}
       <TextField.Root value={search} onChange={(event) => setSearch(event.target.value)} placeholder="جست‌وجو در محصولات این دسته" aria-label="جست‌وجوی محصولات دسته"><TextField.Slot><MagnifyingGlassIcon /></TextField.Slot></TextField.Root>

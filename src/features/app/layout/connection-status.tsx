@@ -52,6 +52,9 @@ export function getSyncHeaderAction(status: SyncStatus, online: boolean): SyncHe
 }
 
 export function syncErrorMessage(error: string | null) {
+  if (error?.includes("CATEGORY_REQUIRED_AFTER_ADOPTION")) {
+    return "برای ثبت این محصول باید دسته‌بندی مقصد مشخص شود. به کاتالوگ حوزه کاری برگردید، دسته‌بندی مقصد را انتخاب کنید و افزودن یکجای دسته را دوباره بزنید.";
+  }
   if (error?.startsWith("SYNC_OUTCOME_UNRESOLVED_ACCESS_DENIED:")) {
     return "دسترسی فعلی اجازهٔ بررسی نتیجهٔ تلاش قبلی را نمی‌دهد. این وضعیت ثابت نمی‌کند که آن تلاش بی‌اثر بوده است؛ پس از بازگشت دسترسی، نتیجه را با همان شناسه بررسی کنید.";
   }

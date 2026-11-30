@@ -351,6 +351,43 @@ class InventoryService {
     });
   }
 
+  async adoptCatalogFamily(products: Product[]): Promise<Product[]> {
+    accessState.requireWrite();
+    accessState.requireStorePermission?.("products.create");
+    accessState.requireStorePermission?.("products.bulk");
+    if (products.some((product) => product.category_id == null)) {
+      throw new Error("CATEGORY_REQUIRED_AFTER_ADOPTION");
+    }
+
+    const catalogIds = new Set(products.map((product) => product.catalog_product_id));
+    const existing = (await inventoryRepository.getAll()).filter((product) =>
+      product.is_catalog_backed
+      && catalogIds.has(product.catalog_product_id)
+      && product.category_id == null
+      && product.version == null,
+    );
+    const categoryByCatalogId = new Map(
+      products.map((product) => [product.catalog_product_id, product.category_id as number]),
+    );
+    const repaired = await localMutationStorage.inventory(async () => {
+      const result: Product[] = [];
+      for (const product of existing) {
+        const categoryId = categoryByCatalogId.get(product.catalog_product_id);
+        if (categoryId == null || !(await queueService.repairRejectedCatalogCreateCategory(product.id, categoryId))) continue;
+        const updated = sanitize({
+          ...product,
+          category_id: categoryId,
+          updated_at: new Date().toISOString(),
+        });
+        await inventoryRepository.save(updated);
+        result.push(updated);
+      }
+      return result;
+    });
+    const created = await this.createMany(products);
+    return [...repaired, ...created];
+  }
+
   async bulkUpdate(ids: readonly number[], intent: BulkProductIntent): Promise<Product[]> {
     accessState.requireWrite();
     accessState.requireStorePermission?.("products.bulk");
