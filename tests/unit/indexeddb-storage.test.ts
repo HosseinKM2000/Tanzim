@@ -67,6 +67,28 @@ describe("IndexedDB repositories", () => {
     expect(await queueService.getDue()).toEqual([]);
   });
 
+  it("repairs only a rejected uncategorized catalog create and preserves recovery evidence", async () => {
+    accessState.saveUser({ ...user(1), store_id: 91, is_store_owner: true });
+    await queueService.enqueue("product", 901, "CREATE", {
+      id: 901, catalog_product_id: 7101, category_id: null,
+    });
+    const pending = (await queueService.getAll())[0];
+    const claimed = await queueService.markInFlight(pending);
+    await queueService.markFailed(claimed!, new Error("CATEGORY_REQUIRED_AFTER_ADOPTION"), true);
+
+    await expect(queueService.repairRejectedCatalogCreateCategory(901, 771)).resolves.toBe(true);
+    const repaired = (await queueService.getAll())[0];
+    expect(repaired).toMatchObject({
+      payload: expect.objectContaining({ category_id: 771 }),
+      status: "pending",
+      attemptState: "never",
+      retryCount: 0,
+      recoverySourceId: pending.operationId,
+    });
+    expect(repaired.operationId).not.toBe(pending.operationId);
+    expect(repaired.lastError).toBeUndefined();
+  });
+
   it("persists inventory across close/reopen and isolates it by user", async () => {
     accessState.saveUser(user(1));
     await inventoryStorage.save(product({ id: 101 }));

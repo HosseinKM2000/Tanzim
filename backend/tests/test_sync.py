@@ -28,6 +28,8 @@ from app.config import settings
 from app.main import app
 from app.models import (
     CatalogProduct,
+    CatalogFamily,
+    CatalogProductFamily,
     CatalogReleasePointer,
     Counterparty,
     Industry,
@@ -1369,6 +1371,58 @@ class SyncApiTest(unittest.TestCase):
             )
             self.assertEqual(normalized.status_code, 200, normalized.text)
             self.assertIn(persian.json()["id"], [item["id"] for item in normalized.json()["items"]])
+
+    def test_catalog_families_are_industry_scoped_and_list_their_products(self) -> None:
+        with SessionLocal() as db:
+            family = CatalogFamily(industry_id=self.industry_id, slug=f"family-{uuid.uuid4().hex[:8]}", name="Test family")
+            product = CatalogProduct(industry_id=self.industry_id, name=f"Family item {uuid.uuid4().hex[:8]}", is_shared=True, is_active=True)
+            other_industry = Industry(name=f"Other {uuid.uuid4().hex[:8]}")
+            db.add_all([family, product, other_industry])
+            db.flush()
+            db.add(CatalogProductFamily(catalog_product_id=product.id, catalog_family_id=family.id))
+            other_product = CatalogProduct(industry_id=other_industry.id, name=f"Private scope {uuid.uuid4().hex[:8]}", is_shared=True, is_active=True)
+            db.add(other_product)
+            db.commit()
+            family_id, product_id = family.id, product.id
+            other_industry_id, other_product_id = other_industry.id, other_product.id
+
+        families = self.client.get("/api/catalog-products/families", headers=self.headers)
+        self.assertEqual(families.status_code, 200, families.text)
+        selected = next(item for item in families.json() if item["id"] == family_id)
+        self.assertEqual(selected["product_count"], 1)
+
+        created = self.client.post(
+            "/api/catalog-products",
+            headers=self.admin_headers,
+            json={"industry_id": self.industry_id, "family_id": family_id, "name": f"Atomic family item {uuid.uuid4().hex[:8]}", "description": None, "brand": None, "image_url": None},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        with SessionLocal() as db:
+            self.assertIsNotNone(db.get(CatalogProductFamily, (created.json()["id"], family_id)))
+
+        page = self.client.get(f"/api/catalog-products/families/{family_id}/page", headers=self.headers)
+        self.assertEqual(page.status_code, 200, page.text)
+        self.assertEqual(
+            {item["id"] for item in page.json()["items"]},
+            {product_id, created.json()["id"]},
+        )
+
+        cross_industry = self.client.get(
+            f"/api/catalog-products/page?industry_id={other_industry_id}", headers=self.headers,
+        )
+        self.assertEqual(cross_industry.status_code, 404, cross_industry.text)
+        hidden_detail = self.client.get(f"/api/catalog-products/{other_product_id}", headers=self.headers)
+        self.assertEqual(hidden_detail.status_code, 404, hidden_detail.text)
+
+        mismatch_name = f"Mismatch {uuid.uuid4().hex[:8]}"
+        mismatch = self.client.post(
+            "/api/catalog-products",
+            headers=self.admin_headers,
+            json={"industry_id": other_industry_id, "family_id": family_id, "name": mismatch_name, "description": None, "brand": None, "image_url": None},
+        )
+        self.assertEqual(mismatch.status_code, 409, mismatch.text)
+        with SessionLocal() as db:
+            self.assertIsNone(db.scalar(select(CatalogProduct).where(CatalogProduct.name == mismatch_name)))
 
     def test_category_ids_are_client_stable_and_admin_is_guarded(self) -> None:
         category_id = 1_800_000_000_001

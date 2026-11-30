@@ -309,14 +309,26 @@ class InventoryService {
     accessState.requireStorePermission?.("products.create");
     accessState.requireStorePermission?.("products.bulk");
     if (products.some((product) => product.purchase_price != null)) accessState.requireStorePermission?.("products.purchase_price.change");
-    const existing = (await inventoryRepository.getAll()).length;
-    accessState.requireInventoryCapacity(existing + products.length);
-    const records = products.map(sanitize);
+    const existingProducts = await inventoryRepository.getAll();
+    const adoptedCatalogIds = new Set(existingProducts
+      .filter((item) => item.is_catalog_backed && !item.deleted_at)
+      .map((item) => item.catalog_product_id));
+    const seenCatalogIds = new Set<number>();
+    const pending = products.map((product, index) => ({ product, index })).filter(({ product }) => {
+      if (!product.is_catalog_backed) return true;
+      const catalogId = Number(product.catalog_product_id);
+      if (!Number.isSafeInteger(catalogId) || catalogId <= 0 || adoptedCatalogIds.has(catalogId) || seenCatalogIds.has(catalogId)) return false;
+      seenCatalogIds.add(catalogId);
+      return true;
+    });
+    if (pending.length === 0) return [];
+    accessState.requireInventoryCapacity(existingProducts.length + pending.length);
+    const records = pending.map(({ product }) => sanitize(product));
     const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
     const prepared: Array<{ record: Product; barcodes: ProductBarcode[]; command: Record<string, unknown> }> = [];
     for (let index = 0; index < records.length; index += 1) {
       const record = records[index];
-      const result = await prepareCreationBarcodes(record, pendingBarcodes[index] ?? [], occupiedValues);
+      const result = await prepareCreationBarcodes(record, pendingBarcodes[pending[index].index] ?? [], occupiedValues);
       prepared.push({ record, barcodes: result.barcodes, command: { ...record, ...result.commandFields } });
     }
     if (isTeamMode()) {
@@ -337,6 +349,43 @@ class InventoryService {
       }
       return records;
     });
+  }
+
+  async adoptCatalogFamily(products: Product[]): Promise<Product[]> {
+    accessState.requireWrite();
+    accessState.requireStorePermission?.("products.create");
+    accessState.requireStorePermission?.("products.bulk");
+    if (products.some((product) => product.category_id == null)) {
+      throw new Error("CATEGORY_REQUIRED_AFTER_ADOPTION");
+    }
+
+    const catalogIds = new Set(products.map((product) => product.catalog_product_id));
+    const existing = (await inventoryRepository.getAll()).filter((product) =>
+      product.is_catalog_backed
+      && catalogIds.has(product.catalog_product_id)
+      && product.category_id == null
+      && product.version == null,
+    );
+    const categoryByCatalogId = new Map(
+      products.map((product) => [product.catalog_product_id, product.category_id as number]),
+    );
+    const repaired = await localMutationStorage.inventory(async () => {
+      const result: Product[] = [];
+      for (const product of existing) {
+        const categoryId = categoryByCatalogId.get(product.catalog_product_id);
+        if (categoryId == null || !(await queueService.repairRejectedCatalogCreateCategory(product.id, categoryId))) continue;
+        const updated = sanitize({
+          ...product,
+          category_id: categoryId,
+          updated_at: new Date().toISOString(),
+        });
+        await inventoryRepository.save(updated);
+        result.push(updated);
+      }
+      return result;
+    });
+    const created = await this.createMany(products);
+    return [...repaired, ...created];
   }
 
   async bulkUpdate(ids: readonly number[], intent: BulkProductIntent): Promise<Product[]> {

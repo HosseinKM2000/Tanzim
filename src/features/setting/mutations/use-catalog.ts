@@ -19,6 +19,10 @@ import {
   getCatalogAdoptionStatus,
   getCatalogProducts,
   getCatalogProductsPage,
+  getCatalogFamilies,
+  getCatalogFamilyProductsPage,
+  createCatalogFamily,
+  linkCatalogProductFamily,
   restoreCatalogProduct,
   updateCatalogProduct,
 } from "../api/catalogs.api";
@@ -68,6 +72,57 @@ export function useCatalogAdoptionStatus() {
     queryKey: catalogProductKeys.adoptionStatus(),
     queryFn: getCatalogAdoptionStatus,
     staleTime: 60_000,
+  });
+}
+
+export function useCatalogFamilies(industryId?: number, enabled = true) {
+  return useQuery({
+    queryKey: catalogProductKeys.families(industryId),
+    queryFn: () => getCatalogFamilies(industryId),
+    enabled: enabled && Boolean(industryId),
+    staleTime: 60_000,
+  });
+}
+
+export function useCatalogFamilyProducts(
+  familyId: number | undefined,
+  industryId: number | undefined,
+  search?: string,
+) {
+  return useInfiniteQuery({
+    queryKey: catalogProductKeys.familyProducts(familyId ?? 0, search),
+    queryFn: ({ pageParam, signal }) => getCatalogFamilyProductsPage(
+      familyId!, industryId!, search, pageParam, signal,
+    ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.has_more ? lastPage.next_cursor ?? undefined : undefined,
+    enabled: Boolean(familyId && industryId),
+    staleTime: 60_000,
+  });
+}
+
+export function useCreateCatalogFamily() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createCatalogFamily,
+    onSuccess: async (family) => {
+      toast.success("دسته کاتالوگ ایجاد شد.");
+      await queryClient.invalidateQueries({ queryKey: catalogProductKeys.families(family.industry_id) });
+    },
+  });
+}
+
+export function useLinkCatalogProductFamily() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ familyId, productId }: { familyId: number; productId: number }) =>
+      linkCatalogProductFamily(familyId, productId),
+    onSuccess: async (family) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: catalogProductKeys.families(family.industry_id) }),
+        queryClient.invalidateQueries({ queryKey: catalogProductKeys.lists() }),
+      ]);
+    },
   });
 }
 

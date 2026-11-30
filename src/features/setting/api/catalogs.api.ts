@@ -10,6 +10,7 @@ import type {
   CatalogProductUpdate,
   CatalogProductPage,
   CatalogAdoptionStatus,
+  CatalogFamily,
 } from "../types";
 
 function requireOnline() {
@@ -78,6 +79,47 @@ export function getCatalogProductsPage(
   if (params?.industry_id) query.set("industry_id", String(params.industry_id));
   if (cursor) query.set("cursor", cursor);
   return apiFetch<CatalogProductPage>(`/catalog-products/page?${query}`, { signal });
+}
+
+export function getCatalogFamilies(industryId?: number) {
+  requireOnline();
+  const query = industryId ? `?industry_id=${industryId}` : "";
+  return apiFetch<CatalogFamily[]>(`/catalog-products/families${query}`);
+}
+
+export function createCatalogFamily(data: { industry_id: number; slug: string; name: string; sort_order: number }) {
+  requireOnline();
+  return apiFetch<CatalogFamily>("/catalog-products/families", { method: "POST", json: data });
+}
+
+export function linkCatalogProductFamily(familyId: number, productId: number) {
+  requireOnline();
+  return apiFetch<CatalogFamily>(`/catalog-products/families/${familyId}/products/${productId}`, { method: "POST" });
+}
+
+export function getCatalogFamilyProductsPage(
+  familyId: number,
+  industryId: number,
+  search: string | undefined,
+  cursor: string | undefined,
+  signal?: AbortSignal,
+) {
+  requireOnline();
+  const query = new URLSearchParams({ industry_id: String(industryId), limit: "100" });
+  if (search?.trim()) query.set("search", search.trim());
+  if (cursor) query.set("cursor", cursor);
+  return apiFetch<CatalogProductPage>(`/catalog-products/families/${familyId}/page?${query}`, { signal });
+}
+
+export async function getAllCatalogFamilyProducts(familyId: number, industryId: number) {
+  const products: CatalogProduct[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await getCatalogFamilyProductsPage(familyId, industryId, undefined, cursor);
+    products.push(...page.items);
+    cursor = page.has_more ? page.next_cursor ?? undefined : undefined;
+  } while (cursor);
+  return products;
 }
 
 export function getArchivedCatalogProducts(params?: CatalogProductListParams) {

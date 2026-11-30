@@ -3,24 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { useCreateProduct } from "../mutations/use-products";
-import type { Product } from "../types";
 import { ProductForm } from "./inventory-form";
+import type { Product } from "../types";
 import { userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { useCatalogAdoptionStatus, useCatalogProduct } from "@/features/setting/mutations/use-catalog";
-import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-entity-id";
+import { catalogAdoptionDraft } from "../services/catalog-adoption-draft";
 import { Callout, Flex, Spinner } from "@radix-ui/themes";
-
-export function catalogAdoptionDraft(catalog: NonNullable<Product["catalog_product"]>): Product {
-  const now = new Date().toISOString();
-  return {
-    id: createLocalEntityId(), catalog_product_id: catalog.id, is_catalog_backed: true,
-    category_id: null, label_ids: [], quantity: 0, price: 0, sale_price: null,
-    purchase_price: null, price_missing: true, custom_label: "", note: null,
-    low_stock_threshold: 0, low_stock_alert: false, is_hidden: false,
-    image_url: null, deleted_at: null, status: "out_of_stock", created_at: now,
-    updated_at: now, catalog_product: catalog,
-  };
-}
 
 const AddProductForm = ({ catalogId }: { catalogId?: number }) => {
   const navigate = useNavigate();

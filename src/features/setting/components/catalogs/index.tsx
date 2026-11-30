@@ -23,6 +23,7 @@ import { useCatalogImage } from "../../hooks/use-catalog-image";
 import ArchiveCatalogDialog from "./archive-catalog-dialog";
 import CatalogDetailsDialog from "./catalog-details-dialog";
 import CatalogFormDialog from "./catalog-form-dialog";
+import { CatalogFamilyDialog } from "./catalog-family-dialog";
 import DeleteCatalogDialog from "./delete-catalog-dialog";
 import RestoreCatalogDialog from "./restore-catalog-dialog";
 import { formatJalaliDate } from "@/shared/lib/date/jalali";
@@ -92,10 +93,13 @@ const Catalogs = ({ hideHeading = false }: { hideHeading?: boolean }) => {
           <Text as="div" size="2" color="gray" mt="1">مدیریت محصولات مشترک حوزه‌های کاری</Text>
         </Box> : <span />}
 
-        <CatalogFormDialog
-          mode="create"
-          trigger={<Button><PlusIcon />افزودن محصول</Button>}
-        />
+        <Flex gap="2" wrap="wrap">
+          <CatalogFamilyDialog trigger={<Button variant="soft"><PlusIcon />افزودن دسته</Button>} />
+          <CatalogFormDialog
+            mode="create"
+            trigger={<Button><PlusIcon />افزودن محصول</Button>}
+          />
+        </Flex>
       </Flex>
 
       {(catalogError || industriesError) && (
