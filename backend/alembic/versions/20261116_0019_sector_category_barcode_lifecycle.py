@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision = "20261116_0019"
-down_revision = "20261123_0020"
+down_revision = "20261110_0018"
 branch_labels = None
 depends_on = None
 

@@ -81,17 +81,17 @@ def upgrade() -> None:
     op.execute(
         plans_table.update()
         .where(plans_table.c.id == "personal")
-        .values(name="????", price_minor=9_950_000, duration=30, duration_unit="day", is_offer_available=True, is_active=True)
+        .values(name="پلاس", price_minor=9_950_000, duration=30, duration_unit="day", is_offer_available=True, is_active=True)
     )
     op.execute(
         plans_table.update()
         .where(plans_table.c.id == "pro")
-        .values(name="???", price_minor=24_900_000, duration=30, duration_unit="day", is_offer_available=True, is_active=True)
+        .values(name="پرو", price_minor=24_900_000, duration=30, duration_unit="day", is_offer_available=True, is_active=True)
     )
     op.execute(
         plans_table.update()
         .where(plans_table.c.id == "vip")
-        .values(name="??????", price_minor=49_500_000, duration=30, duration_unit="day", is_offer_available=True, is_active=True)
+        .values(name="بیزینس", price_minor=49_500_000, duration=30, duration_unit="day", is_offer_available=True, is_active=True)
     )
 
 

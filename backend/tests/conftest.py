@@ -25,3 +25,4 @@ def pytest_sessionfinish(session, exitstatus):
         FAST_DATABASE_PATH.unlink(missing_ok=True)
     except Exception:
         pass
+

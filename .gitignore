@@ -14,6 +14,7 @@ dist-ssr
 coverage/
 playwright-report/
 test-results/
+backend/downloaded_files/
 artifacts/codex-*/
 .v1-audit-runtime/
 .qa-automotive-runtime/
@@ -43,6 +44,7 @@ backend/coverage/
 *.njsproj
 *.sln
 *.sw?
+# Local Claude Code tooling (contains deployment host details)
 
 # Local development databases
 *.db

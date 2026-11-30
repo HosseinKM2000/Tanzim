@@ -22,6 +22,7 @@ import { authKeys } from "../query/query-keys";
 import { accessState } from "@/shared/access/access-state";
 import { entitlementService } from "@/shared/access/entitlement-service";
 import { transitionToAccount } from "@/shared/auth/account-transition";
+import { logAppOperation } from "@/shared/lib/diagnostics/remote-logger";
 
 
 
@@ -67,6 +68,15 @@ export function useLogin() {
       });
 
       toast.success("با موفقیت وارد شدید");
+
+      logAppOperation(
+        "login",
+        `ورود موفق کاربر به حساب: ${data.user.phone || data.user.id}`,
+        { role: data.user.role },
+        "auth",
+        data.user.store_id ?? data.user.id,
+        data.user.phone
+      );
 
       navigate({
         to: "/dashboard",
@@ -132,7 +142,17 @@ export function useRegister() {
 
       queryClient.setQueryData(authKeys.me, data.user);
       toast.success("ثبت نام با موفقیت انجام شد");
-      await navigate({ to: "/industry" });
+
+      logAppOperation(
+        "register",
+        `ثبت‌نام فروشگاه/کاربر جدید: ${data.user.phone || data.user.id}`,
+        { role: data.user.role },
+        "auth",
+        data.user.store_id ?? data.user.id,
+        data.user.phone
+      );
+
+      await navigate({ to: data.user.industry_id ? "/dashboard" : "/industry" });
       await entitlementService.verify();
       await syncMetadataStorage.set("product-sync-cursor", 0);
       await syncMetadataStorage.set("product-sync-initialized", 0);

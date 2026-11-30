@@ -1,7 +1,7 @@
 """add login_otp_codes table
 
 Revision ID: 20261126_0024
-Revises: 20261120_0023
+Revises: 20261125_0024
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261126_0024"
-down_revision = "20261120_0023"
+down_revision = "20261125_0024"
 branch_labels = None
 depends_on = None
 

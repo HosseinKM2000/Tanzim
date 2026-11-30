@@ -50,7 +50,7 @@ def _should_send_alert(dedupe_key: str, cooldown_seconds: float = _DEDUPE_WINDOW
 
 
 def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | None = None) -> None:
-    if settings.ENVIRONMENT == "test":
+    if settings.ENVIRONMENT == "test" or not settings.TELEWHAT_ENABLED:
         return
     url = relay_url or getattr(settings, "TELEWHAT_RELAY_URL", "http://127.0.0.1:8100/api/send")
     tg_target = target or getattr(settings, "TELEWHAT_TG_TARGET", "-1004353847525")

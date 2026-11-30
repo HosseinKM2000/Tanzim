@@ -1441,10 +1441,13 @@ class LogApp(Base):
     __tablename__ = "log_apps"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    name: Mapped[str] = mapped_column(String(128))
-    api_key: Mapped[str] = mapped_column(String(128))
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    api_key: Mapped[str] = mapped_column(String(128), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+
+    logs: Mapped[list["CentralLog"]] = relationship(back_populates="app", cascade="all, delete-orphan")
+    rules: Mapped[list["LogRule"]] = relationship(back_populates="app", cascade="all, delete-orphan")
 
 
 class CentralLog(Base):
@@ -1474,6 +1477,8 @@ class CentralLog(Base):
     location: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
 
+    app: Mapped["LogApp"] = relationship(back_populates="logs")
+
 
 class LogRule(Base):
     __tablename__ = "log_rules"
@@ -1489,5 +1494,7 @@ class LogRule(Base):
     send_telegram: Mapped[bool] = mapped_column(Boolean, default=True)
     telegram_thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     mute_until: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now, onupdate=_now)
+
+    app: Mapped["LogApp"] = relationship(back_populates="rules")
 
