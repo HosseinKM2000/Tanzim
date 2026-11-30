@@ -45,7 +45,7 @@ function LoginComponent() {
     onSubmit(values) { loginMutation.mutate(values); },
   });
   const serverError = loginMutation.isError
-    ? authErrorMessage(loginMutation.error, "ورود ناموفق بود. اتصال اینترنت را بررسی و دوباره تلاش کنید.")
+    ? authErrorMessage(loginMutation.error, "خطای پیش‌بینی‌نشده‌ای هنگام ورود رخ داد. دوباره تلاش کنید.")
     : null;
 
   return (
