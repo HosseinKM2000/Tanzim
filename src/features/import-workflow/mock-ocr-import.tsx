@@ -7,6 +7,8 @@ import { createProductInitialValues } from "@/features/app/inventory/form/produc
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import { buildReviewRows, extractMockRows, summarizeReview, type MockOcrScenario, type ReviewRow, type StockDirection } from "./mock-ocr-domain";
 import { isMockOcrCommitEnabled } from "./mock-ocr-flags";
+import { isMockOcrVisible } from "./mock-ocr-flags";
+import { extractProductRowsFromImage } from "./product-ocr.service";
 
 const scenarioLabels: Record<MockOcrScenario, string> = {
   valid: "رسید معتبر", missing: "فیلد ناقص", "persian-digits": "ارقام فارسی", ambiguous: "تطبیق مبهم",
@@ -18,6 +20,7 @@ export function MockOcrImport() {
   const committing = useRef(false);
   const objectUrl = useRef<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [scenario, setScenario] = useState<MockOcrScenario>("multiple");
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [direction, setDirection] = useState<StockDirection>("increase");
@@ -36,10 +39,18 @@ export function MockOcrImport() {
       setMessage("فقط تصویر تا حجم ۸ مگابایت قابل انتخاب است"); return;
     }
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-    objectUrl.current = URL.createObjectURL(file); setPreview(objectUrl.current); setRows([]); setMessage(null);
+    objectUrl.current = URL.createObjectURL(file); setPreview(objectUrl.current); setSelectedFile(file); setRows([]); setMessage(null);
   };
 
-  const extract = async () => {
+  const extractReal = async () => {
+    if (!selectedFile) { setMessage("ابتدا تصویر را انتخاب کنید"); return; }
+    setBusy(true); setMessage(null);
+    try { setRows(buildReviewRows(await extractProductRowsFromImage(selectedFile), await inventoryService.getAll({ include_hidden: false }))); }
+    catch (error) { setRows([]); setMessage(error instanceof Error ? error.message : "ارتباط با سرویس OCR ناموفق بود"); }
+    finally { setBusy(false); }
+  };
+
+  const extractMock = async () => {
     setBusy(true); setMessage(null);
     try { setRows(buildReviewRows(await extractMockRows(scenario), await inventoryService.getAll({ include_hidden: false }))); }
     catch (error) { setRows([]); setMessage(error instanceof Error ? error.message : "استخراج آزمایشی ناموفق بود"); }
@@ -76,7 +87,7 @@ export function MockOcrImport() {
   };
 
   return <Box className="mock-ocr-flow" dir="rtl">
-    <Callout.Root color="amber"><CameraIcon /><Callout.Text><strong>حالت آزمایشی — اطلاعات نمونه</strong><br />هیچ تصویر یا متنی به سرویس بیرونی ارسال نمی‌شود و نتیجه، تشخیص واقعی تصویر نیست.</Callout.Text></Callout.Root>
+    <Callout.Root color="violet"><CameraIcon /><Callout.Text><strong>پردازش امن OCR</strong><br />تصویر از طریق Backend تنظیم به DongiGPT ارسال می‌شود؛ کلید سرویس هرگز در مرورگر قرار نمی‌گیرد.</Callout.Text></Callout.Root>
     <div className="mock-ocr-grid">
       <Card size="3">
         <Flex direction="column" gap="3">
@@ -90,10 +101,10 @@ export function MockOcrImport() {
       </Card>
       <Card size="3">
         <Flex direction="column" gap="3">
-          <Text weight="bold">۲. سناریوی Mock OCR</Text>
-          <Select.Root value={scenario} onValueChange={(value) => setScenario(value as MockOcrScenario)}><Select.Trigger aria-label="سناریوی آزمایشی" /><Select.Content>{Object.entries(scenarioLabels).map(([value, label]) => <Select.Item key={value} value={value}>{label}</Select.Item>)}</Select.Content></Select.Root>
-          <Button loading={busy} onClick={() => void extract()}><CameraIcon />تولید خروجی آزمایشی</Button>
-          <Text size="1" color="gray">انتخاب سناریو مستقل از محتوای تصویر است.</Text>
+          <Text weight="bold">۲. استخراج اطلاعات</Text>
+          <Button loading={busy} disabled={!selectedFile} onClick={() => void extractReal()}><CameraIcon />خواندن تصویر با DongiGPT</Button>
+          <Text size="1" color="gray">نوع ارز از پاسخ بررسی می‌شود و تبدیل مبهم به‌صورت خودکار انجام نمی‌شود.</Text>
+          {isMockOcrVisible() && <Box className="mock-ocr-test-panel"><Text as="p" size="1" weight="bold">حالت آزمایشی — اطلاعات نمونه</Text><Select.Root value={scenario} onValueChange={(value) => setScenario(value as MockOcrScenario)}><Select.Trigger aria-label="سناریوی آزمایشی" /><Select.Content>{Object.entries(scenarioLabels).map(([value, label]) => <Select.Item key={value} value={value}>{label}</Select.Item>)}</Select.Content></Select.Root><Button variant="soft" loading={busy} onClick={() => void extractMock()}>تولید داده Mock</Button></Box>}
         </Flex>
       </Card>
     </div>

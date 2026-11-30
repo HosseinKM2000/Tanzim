@@ -152,3 +152,28 @@ def test_category_suggestions_only_accept_current_choices(monkeypatch):
     ocr_service.suggest_categories(lines, [SimpleNamespace(id=37, name="نوشت‌افزار")])
     assert lines[0]["suggested_category_id"] == 37
     assert "suggested_category_id" not in lines[1]
+
+
+def test_dongi_ocr_accepts_documented_markdown_response(monkeypatch):
+    import io
+    from app.services import ocr_service
+
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            self.close()
+
+    monkeypatch.setattr(ocr_service.settings, "DONGI_OCR_TOKEN", "test-token")
+    monkeypatch.setattr(ocr_service.settings, "DONGI_OCR_URL", "https://test.invalid/ocr")
+    monkeypatch.setattr(ocr_service.settings, "DONGI_OCR_PUBLIC_URL", "")
+    monkeypatch.setattr(ocr_service.urllib.request, "urlopen", lambda *_args, **_kwargs: Response(b'{"markdown":"| item | qty | price |"}'))
+    assert ocr_service.request_dongi_ocr(b"\xff\xd8\xffimage") == "| item | qty | price |"
+
+
+def test_dongi_ocr_requires_server_token(monkeypatch):
+    from app.services import ocr_service
+    monkeypatch.setattr(ocr_service.settings, "DONGI_OCR_TOKEN", "")
+    with pytest.raises(RuntimeError, match="DONGI_OCR_NOT_CONFIGURED"):
+        ocr_service.request_dongi_ocr(b"\xff\xd8\xffimage")
