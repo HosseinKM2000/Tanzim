@@ -6388,13 +6388,13 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-create-layout {
   direction: ltr;
   display: grid;
-  grid-template-columns: minmax(20rem, 26.5rem) minmax(0, 1fr);
-  grid-template-areas: "summary editor" "error error";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "editor" "summary" "error";
   align-items: start;
   gap: 1.05rem;
 }
 .invoice-editor { direction: rtl; grid-area: editor; display: grid; min-width: 0; gap: 1rem; }
-.invoice-summary { direction: rtl; grid-area: summary; position: sticky; top: 5rem; min-width: 0; }
+.invoice-summary { direction: rtl; grid-area: summary; min-width: 0; }
 .invoice-panel,
 .invoice-summary-card {
   border: 1px solid color-mix(in srgb, var(--accent-8) 17%, var(--gray-a6)) !important;
@@ -6494,19 +6494,21 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .invoice-lines-header,
   .invoice-line { grid-template-columns: 3.2rem minmax(10rem, 2fr) minmax(7rem, 1fr) minmax(5rem, .7fr) minmax(7rem, 1fr) minmax(7rem, 1fr) 2.8rem; gap: .4rem; }
 }
-.invoice-summary-card { display: grid; min-height: calc(100dvh - 7rem); align-content: start; gap: 1rem; padding: 1.35rem 1.2rem !important; }
+.invoice-summary-card { display: grid; grid-template-columns: minmax(11rem, .55fr) minmax(0, 1.65fr) minmax(18rem, .9fr); min-height: 0; align-items: stretch; align-content: start; gap: 1rem; padding: 1.35rem 1.2rem !important; }
 .invoice-summary-card h2 { display: flex; align-items: center; justify-content: center; gap: .7rem; font-size: 1.25rem; }
 .invoice-summary-card h2 svg { width: 1.6rem; height: 1.6rem; padding: .3rem; color: var(--amber-11); border-radius: 8px; background: var(--amber-a3); box-sizing: content-box; }
-.invoice-summary-card dl { display: grid; gap: .3rem; margin: 0; }
+.invoice-summary-card h2 { grid-column: 1; grid-row: 1 / span 2; }
+.invoice-summary-card dl { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 0; }
 .invoice-summary-card dl > div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.7rem; padding: .45rem .6rem; border-radius: 10px; background: var(--gray-a2); }
 .invoice-summary-card dt { display: flex; align-items: center; gap: .45rem; color: var(--gray-11); }
 .invoice-summary-card dt svg { color: var(--accent-11); }
 .invoice-summary-card dd { margin: 0; color: var(--gray-12); font-weight: 800; }
-.invoice-summary-card .invoice-summary-total { margin-top: .35rem; padding-block: .85rem; border: 1px solid var(--amber-a7); background: var(--amber-a3); }
+.invoice-summary-card .invoice-summary-total { padding-block: .85rem; border: 1px solid var(--amber-a7); background: var(--amber-a3); }
 .invoice-summary-total dd { color: var(--amber-11); font-size: 1.08rem; }
-.invoice-validation-note { display: grid; gap: .55rem; padding: .8rem .9rem; color: var(--red-11); border: 1px solid var(--red-a7); border-radius: 11px; background: var(--red-a2); font-size: .76rem; }
-.invoice-submit { width: 100%; min-height: 3.15rem; color: var(--amber-contrast) !important; background: linear-gradient(135deg, var(--amber-9), var(--amber-10)) !important; font-weight: 850 !important; }
-.invoice-summary-actions { display: grid; gap: .65rem; }
+.invoice-validation-note { grid-column: 1 / -1; display: grid; gap: .55rem; padding: .8rem .9rem; color: var(--red-11); border: 1px solid var(--red-a7); border-radius: 11px; background: var(--red-a2); font-size: .76rem; }
+.invoice-summary-card > .rt-Button:not(.invoice-submit) { grid-column: 3; grid-row: 1; width: 100%; min-height: 3rem; }
+.invoice-submit { grid-column: 3; grid-row: 2; width: 100%; min-height: 3.15rem; color: var(--amber-contrast) !important; background: linear-gradient(135deg, var(--amber-9), var(--amber-10)) !important; font-weight: 850 !important; }
+.invoice-summary-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .65rem; }
 .invoice-summary-actions .rt-Button { width: 100%; min-height: 3rem; border: 1px solid var(--gray-a6); }
 .invoice-form-error { grid-area: error; padding: .8rem 1rem; border: 1px solid var(--red-a6); border-radius: 12px; background: var(--red-a2); }
 .invoice-confirm-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-top: 1rem; }
@@ -6717,16 +6719,20 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .counterparty-toolbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "search search" "filters add"; }
 }
 
-@media (max-width: 1450px) {
-  .invoice-create-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "editor" "summary" "error"; }
-  .invoice-summary { position: static; }
+@media (max-width: 1100px) and (min-width: 761px) {
   .invoice-summary-card { grid-template-columns: minmax(0, 1fr) minmax(18rem, .75fr); min-height: 0; }
   .invoice-summary-card h2,
   .invoice-summary-card dl { grid-column: 1; }
+  .invoice-summary-card h2 { grid-row: auto; }
+  .invoice-summary-card dl { grid-row: auto; grid-template-columns: minmax(0, 1fr); }
   .invoice-validation-note,
+  .invoice-summary-card > .rt-Button:not(.invoice-submit),
   .invoice-submit,
   .invoice-summary-actions { grid-column: 2; }
   .invoice-validation-note { grid-row: 1; }
+  .invoice-summary-card > .rt-Button:not(.invoice-submit),
+  .invoice-submit { grid-row: auto; }
+  .invoice-summary-actions { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 1000px) and (min-width: 761px) {
@@ -6813,6 +6819,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .invoice-summary-card dd { font-size: 1.15rem; }
   .invoice-summary-total dd { color: var(--green-11); font-size: 1.3rem; }
   .invoice-validation-note { grid-column: 1; grid-row: auto; }
+  .invoice-summary-card > .rt-Button:not(.invoice-submit) { grid-column: 1; grid-row: auto; }
   .invoice-submit { grid-column: 1; min-height: 3.15rem; font-size: .95rem; }
   .invoice-summary-actions { display: none; }
   .invoice-history { gap: .8rem; margin-top: 1rem; padding: .35rem 0 calc(5.5rem + env(safe-area-inset-bottom)); overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
