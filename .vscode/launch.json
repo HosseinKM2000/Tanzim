@@ -2,21 +2,22 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Backend: FastAPI (debugpy)",
+      "name": "Backend QA: FastAPI 8021 (debugpy)",
       "type": "debugpy",
       "request": "launch",
       "module": "uvicorn",
       "args": [
         "app.main:app",
-        "--reload",
         "--host",
         "127.0.0.1",
         "--port",
-        "8000"
+        "8021"
       ],
       "jinja": true,
       "justMyCode": true,
+      "subProcess": true,
       "cwd": "${workspaceFolder}/backend",
+      "envFile": "${workspaceFolder}/.env.qa-taxonomy-backend.local",
       "env": {
         "PYTHONPATH": "${workspaceFolder}/backend",
         "PYTHONUNBUFFERED": "1"
@@ -45,6 +46,9 @@
       "url": "http://localhost:5173",
       "webRoot": "${workspaceFolder}/src",
       "sourceMaps": true,
+      "preLaunchTask": "npm: dev",
+      "runtimeArgs": ["--auto-open-devtools-for-tabs"],
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "sourceMapPathOverrides": {
         "/src/*": "${workspaceFolder}/src/*"
       }
@@ -56,6 +60,9 @@
       "url": "http://localhost:5173",
       "webRoot": "${workspaceFolder}/src",
       "sourceMaps": true,
+      "preLaunchTask": "npm: dev",
+      "runtimeArgs": ["--auto-open-devtools-for-tabs"],
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "sourceMapPathOverrides": {
         "/src/*": "${workspaceFolder}/src/*"
       }
@@ -63,17 +70,17 @@
   ],
   "compounds": [
     {
-      "name": "Full Stack: Chrome + FastAPI",
+      "name": "Full Stack QA 8021: Chrome + FastAPI",
       "configurations": [
-        "Backend: FastAPI (debugpy)",
+        "Backend QA: FastAPI 8021 (debugpy)",
         "Frontend: Chrome (Vite)"
       ],
       "stopAll": true
     },
     {
-      "name": "Full Stack: Edge + FastAPI",
+      "name": "Full Stack QA 8021: Edge + FastAPI",
       "configurations": [
-        "Backend: FastAPI (debugpy)",
+        "Backend QA: FastAPI 8021 (debugpy)",
         "Frontend: Edge (Vite)"
       ],
       "stopAll": true

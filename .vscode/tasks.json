@@ -23,7 +23,14 @@
     {
       "label": "Start FastAPI Backend",
       "type": "shell",
-      "command": "${workspaceFolder}/backend/.venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir backend",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8021 --app-dir backend",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}/backend",
+          "PYTHONUNBUFFERED": "1"
+        }
+      },
       "isBackground": true,
       "problemMatcher": [],
       "presentation": {
