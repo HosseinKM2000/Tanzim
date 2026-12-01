@@ -38,7 +38,7 @@ export const toolsNavigationItems = [
   { id: "scanner", toolId: "scanner", storePermission: "barcodes.lookup", label: "اسکنر", description: "جست‌وجو و عملیات امن موجودی با دوربین یا بارکدخوان", to: "/tools/scanner", icon: MagnifyingGlassIcon, group: "tools" },
   { id: "activity", label: "فعالیت مجموعه", description: "تغییرات تأییدشده و ردشده با نام انجام‌دهنده", to: "/tools/activity", icon: ActivityLogIcon, group: "tools", ownerOnly: true, requiresOnline: true },
   { id: "help", label: "راهنمای برنامه", description: "راهنمای کوتاه و مرحله‌به‌مرحله همه بخش‌های برنامه", to: "/tools/help", icon: QuestionMarkCircledIcon, group: "tools" },
-  { id: "import", toolId: "import", storePermission: "tools.import", label: "ورود از اکسل", description: "بررسی و ورود گروهی محصولات از فایل xlsx، با ذخیره محلی و پشتیبانی آفلاین", to: "/tools/import", icon: UploadIcon, group: "tools" },
+  { id: "import", toolId: "import", storePermission: "tools.import", label: "ورودی", description: "ورود گروهی اطلاعات از فایل Excel یا جریان آزمایشی اسکن دوربین", to: "/tools/import", icon: UploadIcon, group: "tools" },
   { id: "labels", toolId: "labels", storePermission: "labels.manage", label: "برچسب‌ها", description: "ساخت برچسب‌های شخصی و اختصاص چند برچسب به هر محصول", to: "/tools/labels", icon: BookmarkIcon, group: "tools" },
   { id: "categories", toolId: "categories", storePermission: "categories.manage", label: "دسته‌ها", description: "مدیریت دسته‌بندی‌های موجودی، با پشتیبانی آفلاین", to: "/tools/categories", icon: LayersIcon, group: "tools" },
   { id: "export", toolId: "export", storePermission: "tools.export", label: "خروجی", description: "تهیه فایل از داده‌های محلی یا خروجی سرور", to: "/tools/export", icon: DownloadIcon, group: "tools" },

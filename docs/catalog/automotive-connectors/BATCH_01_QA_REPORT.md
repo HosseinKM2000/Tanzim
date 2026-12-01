@@ -1,5 +1,29 @@
 # Automotive Connector Catalog — Batch 01 Isolated QA Report
 
+> **Current result — 2026-11-30:** `QA_INTEGRATION_GO` for private metadata/family
+> staging only; `PUBLIC_RELEASE_BLOCKED`. The historical sections below relate to an
+> earlier archive/environment and must not be interpreted as authorization for this run.
+
+## Current Batch 01 run (source-faithful v4)
+
+| Check | Evidence | Status |
+|---|---|---|
+| Source ZIP | SHA-256 `ad728eae471344a5a76806c0217c6d3f7e1788bcae7f958cdf4bfe13c95e46e1`; 50/50 manifest entries; 20 records | PASS |
+| Required input verification | `INPUT_VERIFICATION.json` absent from ZIP and handoff directory | BLOCKED |
+| Isolated target | Local PostgreSQL `tanzim_qa_taxonomy_v2` on `127.0.0.1:55432`; API `127.0.0.1:8021`; industry `25` | PASS |
+| Backup before write | `.qa-taxonomy-runtime/tanzim_batch01_pre_stage_20261130.dump`; SHA-256 `d84b9252a9e90887e7ba02625fefd901b71104749cf339aa85caa23a20e277d8` | PASS |
+| Initial dry-run | new 20, reuse 0, conflict 0; every DB delta 0 | PASS |
+| Private QA stage | products +20, family +1, links +20; inventory/category/sync/release/pointer/media deltas 0 | PASS |
+| Idempotent rerun | new 0, reuse 20, conflict 0; every DB delta 0 | PASS |
+| Live API | 20 paged catalog records; family `auto-connectors`; product `TZ-CAT-CON-0019` available; current release empty | PASS |
+| Titles | 0005 and 0009 require recheck | BLOCKED |
+| Image/publication rights | 20/20 `NOT_VERIFIED`; no image ingestion or publication | BLOCKED |
+| Technical identity/fitment | 20/20 unverified | BLOCKED |
+
+The staged catalog product IDs are `241..260`. `TZ-CAT-CON-0019` maps to product ID
+`259` and its Persian title is «سوکت ۲ فیش مقاومت فن تارا». This run did not create
+inventory items, customer-store assignments, media assets, releases, or release pointers.
+
 **Date:** 2026-11-29  
 **Branch:** `qa/automotive-connectors-batch-01` (from `6fc61be3ce34e62ae32ac2ee8b5ed45468ec38a4`)  
 **End-State Classification:**

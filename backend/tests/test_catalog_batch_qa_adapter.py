@@ -5,6 +5,7 @@ using the existing Tanzim catalog services in an isolated disposable QA database
 from __future__ import annotations
 
 import io
+import os
 import uuid
 from pathlib import Path
 
@@ -37,9 +38,7 @@ from app.services.catalog_batch_qa_adapter import (
 from app.services.store_service import create_owner_store
 
 
-BATCH_01_ZIP = Path(
-    r"C:\Users\EXO\.gemini\antigravity\brain\64a42daa-25b0-49bc-ac1d-3d1584626b23\.user_uploaded\media_1795954074961_38d476d0.zip"
-)
+BATCH_01_ZIP = Path(os.getenv("TANZIM_BATCH01_ZIP", "__batch_01_not_configured__.zip"))
 
 
 @pytest.fixture
@@ -87,14 +86,14 @@ def _make_synthetic_png_bytes(color: tuple[int, int, int] = (32, 128, 200)) -> b
 @pytest.mark.skipif(not BATCH_01_ZIP.is_file(), reason="Batch 01 handoff ZIP not present on host")
 def test_t0_batch_01_zip_integrity():
     bundle = verify_batch_zip(BATCH_01_ZIP)
-    assert bundle.manifest_files_verified == 46
+    assert bundle.manifest_files_verified == 50
     assert len(bundle.records) == 20
     assert bundle.public_release_allowed is False
     assert bundle.logo_sha256 == "722809acacf594e7ce7a0a3ba1d8efc44aa354c1dd0c1ef0abd34d82ebd0f3f0"
 
     recheck_ids = [r["catalog_reference_id"] for r in bundle.records if r["source_title_status"] == "TITLE_NEEDS_RECHECK"]
     assert recheck_ids == ["TZ-CAT-CON-0005", "TZ-CAT-CON-0009"]
-    assert all(r["rights_status"] == "SELLER_IMAGE_PUBLIC_REUSE_PERMISSION_NOT_ESTABLISHED" for r in bundle.records)
+    assert all(r["rights_status"] == "NOT_VERIFIED" for r in bundle.records)
     assert all(r["technical_verification"] == "NOT_VERIFIED" for r in bundle.records)
 
 
