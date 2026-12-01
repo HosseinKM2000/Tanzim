@@ -152,3 +152,64 @@ def test_category_suggestions_only_accept_current_choices(monkeypatch):
     ocr_service.suggest_categories(lines, [SimpleNamespace(id=37, name="نوشت‌افزار")])
     assert lines[0]["suggested_category_id"] == 37
     assert "suggested_category_id" not in lines[1]
+
+
+def test_parse_ocr_html_table_conversion():
+    html = """
+    فروشنده: پخش لوازم یدکی پارس
+    <table>
+      <tr><th>ردیف</th><th>شرح کالا</th><th>تعداد</th><th>فی</th><th>مبلغ کل</th></tr>
+      <tr><td>1</td><td>لنت ترمز جلو پژو ۲۰۶</td><td>2</td><td>450,000</td><td>900,000</td></tr>
+    </table>
+    """
+    result = parse_ocr_text(html)
+    assert result["quality"]["ok"] is True
+    assert len(result["lines"]) == 1
+    assert result["lines"][0]["name_raw"] == "لنت ترمز جلو پژو ۲۰۶"
+    assert result["lines"][0]["unit_price"] == 450000
+    assert result["lines"][0]["line_total"] == 900000
+
+
+def test_preprocess_invoice_image_resizes_large_photos():
+    import io
+    from PIL import Image
+    from app.services.ocr_service import _preprocess_invoice_image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (2400, 1600), color=(240, 240, 240)).save(buf, format="JPEG")
+    processed = _preprocess_invoice_image(buf.getvalue())
+    with Image.open(io.BytesIO(processed)) as out:
+        assert max(out.width, out.height) <= 1800
+        assert out.format == "JPEG"
+
+
+def test_match_products_to_inventory_handles_catalog_backed_items(db_session=None):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.database import Base
+    from app.models import CatalogProduct, Industry, InventoryItem, User
+    from app.security import hash_password
+    from app.services.ocr_service import match_products_to_inventory
+    from app.services.store_service import create_owner_store
+
+    eng = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(bind=eng)
+    with sessionmaker(bind=eng)() as db:
+        ind = Industry(name="لوازم یدکی", is_active=True)
+        db.add(ind)
+        db.flush()
+        u = User(username="ocr_match_u", phone="09120007788", hashed_password=hash_password("Pass1234!"), industry_id=ind.id)
+        db.add(u)
+        db.flush()
+        ctx = create_owner_store(db, u)
+        cp = CatalogProduct(name="فیلتر روغن پژو ۴۰۵", brand="سرکان", industry_id=ind.id)
+        db.add(cp)
+        db.flush()
+        item = InventoryItem(store_id=ctx.store.id, user_id=u.id, catalog_product_id=cp.id, is_catalog_backed=True, quantity=12, purchase_price=85000, sale_price=110000)
+        db.add(item)
+        db.commit()
+
+        matched = match_products_to_inventory(db, ctx.store.id, [{"name_raw": "فیلتر روغن پژو 405", "quantity": 5, "unit_price": 86000}])
+        assert len(matched) == 1
+        assert matched[0]["matched_product_id"] == item.id
+        assert matched[0]["current_stock"] == 12

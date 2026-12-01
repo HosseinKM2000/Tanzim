@@ -6,6 +6,7 @@ automatically maps items to the store's product inventory.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import re
@@ -13,6 +14,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+from PIL import Image, ImageEnhance, ImageOps
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -157,11 +160,59 @@ def _token_similarity(q_tokens: list[str], target_tokens: list[str]) -> float:
     return matches / max(len(q_tokens), 1)
 
 
+def _preprocess_invoice_image(image_bytes: bytes) -> bytes:
+    """
+    Normalizes mobile invoice photos before OCR/vision dispatch:
+    - Applies EXIF orientation so rotated phone photos become upright
+    - Bounds longest edge to 1800px to reduce upload latency while keeping small digits crisp
+    - Gently boosts contrast and sharpness for faded thermal/paper receipts
+    Falls back to original bytes if input is not a decodable raster image (e.g. unit-test fixtures).
+    """
+    if not image_bytes:
+        return image_bytes
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as raw:
+            img = ImageOps.exif_transpose(raw).convert("RGB")
+            max_edge = 1800
+            if max(img.width, img.height) > max_edge:
+                img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+            img = ImageOps.autocontrast(img, cutoff=0.5)
+            img = ImageEnhance.Sharpness(img).enhance(1.25)
+            out = io.BytesIO()
+            img.save(out, format="JPEG", quality=90, optimize=True)
+            return out.getvalue()
+    except Exception:
+        return image_bytes
+
+
+def _html_tables_to_markdown(text: str) -> str:
+    """Converts simple HTML <table> blocks returned by OCR engines into Markdown pipe tables."""
+    if "<table" not in text.lower() or "<tr" not in text.lower():
+        return text
+
+    def _convert_table(match: re.Match[str]) -> str:
+        table_html = match.group(0)
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", table_html, flags=re.IGNORECASE | re.DOTALL)
+        md_rows: list[str] = []
+        for idx, row in enumerate(rows):
+            cells = re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, flags=re.IGNORECASE | re.DOTALL)
+            cleaned = [re.sub(r"<[^>]+>", " ", c).replace("|", " ").strip() for c in cells]
+            if not any(cleaned):
+                continue
+            md_rows.append("| " + " | ".join(cleaned) + " |")
+            if idx == 0:
+                md_rows.append("| " + " | ".join(["---"] * len(cleaned)) + " |")
+        return "\n" + "\n".join(md_rows) + "\n"
+
+    return re.sub(r"<table[^>]*>.*?</table>", _convert_table, text, flags=re.IGNORECASE | re.DOTALL)
+
+
 def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str, Any]:
     """
     Parses OCR raw text / markdown into structured invoice lines and metadata.
-    Handles markdown tables, tab-delimited text, or free-form invoice rows.
+    Handles markdown tables, HTML tables, tab-delimited text, or free-form invoice rows.
     """
+    raw_text = _html_tables_to_markdown(raw_text)
     cleaned_text = normalize_persian_text(raw_text)
     plain_text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", cleaned_text)
     plain_text = re.sub(r"[*_~`]", "", plain_text)
@@ -424,8 +475,9 @@ def match_products_to_inventory(
 
         for prod in store_products:
             prod_name = prod.custom_label or (prod.catalog_product.name if prod.catalog_product else "") or ""
-            prod_part = (prod.catalog_product.part_number if prod.catalog_product else "") or ""
-            prod_sku = prod.sku or ""
+            prod_part = getattr(prod.catalog_product, "part_number", None) or getattr(prod.catalog_product, "brand", None) or ""
+            prod_sku = getattr(prod, "sku", None) or ""
+            prod_note = getattr(prod, "note", None) or ""
 
             # 1. Exact match on part number or SKU
             if prod_part and prod_part.lower() in cleaned_raw.lower():
@@ -438,7 +490,7 @@ def match_products_to_inventory(
                 break
 
             # 2. Token similarity match
-            target_str = normalize_persian_text(f"{prod_name} {prod_part}")
+            target_str = normalize_persian_text(f"{prod_name} {prod_part} {prod_note}")
             target_tokens = [
                 t for t in re.split(r"[\s،,-]+", target_str)
                 if t and t not in STOP_WORDS and len(t) >= 2
@@ -518,8 +570,10 @@ def suggest_categories(lines, approved):
 def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
     """
     Submits an invoice image to the Dongi OCR engine.
-    Tries local 127.0.0.1:8031 first, then public endpoint fallback.
+    Preprocesses mobile photos (EXIF rotation, resize, contrast) and tries local 127.0.0.1:8031 first,
+    then public endpoint fallback, then multimodal vision chat fallback.
     """
+    processed_bytes = _preprocess_invoice_image(image_bytes)
     token = settings.DONGI_OCR_TOKEN
     urls = [settings.DONGI_OCR_URL, settings.DONGI_OCR_PUBLIC_URL]
 
@@ -532,7 +586,7 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
     # file
     body_parts.append(
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
-        f"Content-Type: image/jpeg\r\n\r\n".encode() + image_bytes + b"\r\n"
+        f"Content-Type: image/jpeg\r\n\r\n".encode() + processed_bytes + b"\r\n"
     )
     body_parts.append(f"--{boundary}--\r\n".encode())
     multipart_body = b"".join(body_parts)
@@ -556,9 +610,9 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
             logger.warning("OCR call to %s failed: %s", url, exc)
             last_error = exc
 
-    # If OCR endpoint fails, try Gemini multimodal vision chat
+    # If OCR endpoint fails, try multimodal vision chat
     try:
-        return request_gemini_vision_invoice(image_bytes)
+        return request_gemini_vision_invoice(processed_bytes)
     except Exception as gemini_err:
         logger.error("Gemini vision fallback failed: %s", gemini_err)
 
@@ -568,17 +622,19 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
 
 
 def request_gemini_vision_invoice(image_bytes: bytes) -> str:
-    """Uses Gemini vision model via Dongi Chat to parse Persian invoice images directly."""
+    """Uses DongiGPT multimodal vision model to parse Persian invoice images directly."""
     token = settings.DONGI_OCR_TOKEN
     urls = [settings.DONGI_CHAT_URL, settings.DONGI_CHAT_PUBLIC_URL]
     b64_img = base64.b64encode(image_bytes).decode("utf-8")
     data_url = f"data:image/jpeg;base64,{b64_img}"
 
     system_prompt = (
-        "You read Iranian (Persian) purchase and sales invoices and receipts. "
-        "Extract the table into a clear Markdown table format with columns: "
+        "You are an expert Iranian (Persian) accounting invoice & receipt reader. "
+        "Extract every line item accurately into a strict Markdown table:\n"
         "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل |\n"
-        "Include seller/store name, invoice number, date, and total amount."
+        "| --- | --- | --- | --- | --- | --- |\n"
+        "Preserve Persian product names, expand shorthand numbers if clear, keep exact Rial/Toman currency label, "
+        "and include فروشنده، شماره فاکتور، تاریخ، و جمع کل above or below the table."
     )
 
     payload = json.dumps({
