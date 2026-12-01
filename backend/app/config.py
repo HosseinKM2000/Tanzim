@@ -108,7 +108,7 @@ class Settings:
     DONGI_OCR_TOKEN: str = os.getenv("DONGI_OCR_TOKEN", "").strip()
     AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "netarz-openrouter-google-gemini-3.1-flash-lite-image").strip()
     DONGIPAY_BASE_URL: str = os.getenv(
-        "DONGIPAY_BASE_URL", "https://api.chat.dongigpt.ir/api/v1/dongipay"
+        "DONGIPAY_BASE_URL", "http://127.0.0.1:8031/api/v1/dongipay"
     ).strip().rstrip("/")
     DONGIPAY_TOKEN: str = os.getenv("DONGIPAY_TOKEN", "").strip()
     TELEWHAT_RELAY_URL: str = os.getenv(
