@@ -929,11 +929,11 @@ html { font-size: 16px; }
   right: auto !important;
   left: max(1rem, env(safe-area-inset-left)) !important;
   bottom: calc(var(--app-content-bottom-inset) + .35rem);
-  width: 3.65rem !important;
+  width: auto !important;
   height: 3.65rem !important;
-  min-width: 3.65rem !important;
+  min-width: 4.5rem !important;
   min-height: 3.65rem !important;
-  padding: 0 !important;
+  padding-inline: 1.15rem !important;
   border-radius: 999px !important;
   animation: product-form-action-dock 180ms var(--app-motion-ease-out) both;
 }

@@ -10,7 +10,7 @@ import { Form } from "@/shared/ui/form/form";
 import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { TextAreaInput } from "@/shared/ui/form/input/text-area";
 import { TextInput } from "@/shared/ui/form/input/text-input";
-import { CheckIcon, ChevronDownIcon, Cross2Icon, CubeIcon, EyeOpenIcon, GearIcon, Pencil2Icon, PlusIcon, TokensIcon } from "@radix-ui/react-icons";
+import { ChevronDownIcon, Cross2Icon, CubeIcon, EyeOpenIcon, GearIcon, Pencil2Icon, PlusIcon, TokensIcon } from "@radix-ui/react-icons";
 import { Badge, Box, Callout, Card, Checkbox, Flex, Grid, Popover, Switch, Text } from "@radix-ui/themes";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -521,7 +521,7 @@ export function ProductForm({
               data-floating={actionDocked}
               className="product-form-primary-action"
             >
-              {actionDocked ? <CheckIcon width="22" height="22" aria-hidden="true" /> : mode === "create" ? "ثبت محصول" : "ثبت تغییرات"}
+              {actionDocked ? mode === "create" ? "ثبت" : "ذخیره" : mode === "create" ? "ثبت محصول" : "ثبت تغییرات"}
             </Button>
 
             {mode === "edit" && onDelete && (
