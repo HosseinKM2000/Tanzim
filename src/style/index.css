@@ -2471,10 +2471,23 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 
 /* Shared notification language: soft state tint, contained icon, calm depth. */
 .rt-CalloutRoot {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
   text-align: start;
   border: 1px solid var(--accent-a5);
   border-radius: 16px;
   box-shadow: 0 8px 22px color-mix(in srgb, var(--app-overlay) 8%, transparent);
+}
+
+.rt-CalloutRoot :is(.rt-CalloutText, [role="alert"]),
+.rt-CalloutRoot .rt-Text {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .app-toaster {
@@ -2520,12 +2533,15 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 }
 
 .app-toaster .app-toast {
+  box-sizing: border-box;
+  max-inline-size: 100%;
   min-height: 72px;
   padding: 12px 48px 12px 14px;
   gap: 12px;
   border-width: 1px;
   border-radius: 18px;
   box-shadow: 0 14px 38px color-mix(in srgb, var(--app-overlay) 22%, transparent);
+  overflow: hidden;
   pointer-events: none;
   animation: app-toast-enter var(--app-motion-slow) var(--app-motion-ease-out) both;
   transition: opacity var(--app-motion-base) ease, translate var(--app-motion-base) var(--app-motion-ease-out);
@@ -2540,21 +2556,35 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 
 .app-toaster .app-toast-content {
   min-width: 0;
+  max-width: 100%;
   flex: 1;
   gap: 3px;
+  overflow: hidden;
 }
 
 .app-toaster .app-toast-title {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
   color: currentColor;
   font-size: .875rem;
   font-weight: 700;
   line-height: 1.55;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .app-toaster .app-toast-description {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
   color: color-mix(in srgb, currentColor 76%, transparent);
   font-size: .75rem;
   line-height: 1.65;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .app-toaster .app-toast .app-toast-icon {
