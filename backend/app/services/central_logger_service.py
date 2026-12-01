@@ -104,6 +104,7 @@ def _dispatch_telegram_alert(
         icon = "👁️"
         lines = [
             f"👁️ <b>بازدید از سایت و بلاگ</b>: {title}",
+            f"📌 سورس: <code>{app_id}</code>",
             f"🌐 مسیر: <code>{path or '/'}</code>",
         ]
         if message:
@@ -134,7 +135,8 @@ def _dispatch_telegram_alert(
 
         lines = [
             f"{icon} <b>عملیات نرم‌افزار تنظیم</b>: {title}",
-            f"⚡ اقدام: <code>{action}</code> | ماژول: <code>{category}</code>",
+            f"📌 سورس: <code>{app_id}</code> | ماژول: <code>{category}</code>",
+            f"⚡ اقدام: <code>{action}</code>",
         ]
         if store_id or phone:
             store_txt = f"فروشگاه #{store_id}" if store_id else ""
@@ -158,7 +160,7 @@ def _dispatch_telegram_alert(
         icon = "🚨" if level in {"error", "critical"} else "⚠️" if level == "warn" else "ℹ️"
         lines = [
             f"{icon} <b>هشدار سیستمی ({level.upper()})</b>: {title}",
-            f"📌 اپلیکیشن: <code>{app_id}</code> | دسته: <code>{category}</code>",
+            f"📌 سورس: <code>{app_id}</code> | دسته: <code>{category}</code>",
             f"⚡ اقدام: <code>{action}</code> | سطح: <b>{level.upper()}</b>",
         ]
         if path:
