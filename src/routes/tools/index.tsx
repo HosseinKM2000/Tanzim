@@ -9,7 +9,7 @@ function ToolsAccessPage() {
   return (
     <QuickAccessPage
       title="ابزارها"
-      description="ابزارهای عملیاتی موجودی، خروجی و بازیابی داده را بدون آمیختن با تنظیمات حساب در دسترس دارید."
+      description="ابزارهای ورود و خروج داده، سازمان‌دهی موجودی، کاتالوگ و بازیابی را یکجا در دسترس دارید."
       items={toolsNavigationItems}
       icon={CubeIcon}
       sectionTo="/tools"

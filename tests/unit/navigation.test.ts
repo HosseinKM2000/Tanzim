@@ -64,20 +64,18 @@ describe("navigation metadata", () => {
       "/setting/roles",
       "/setting/sync",
       "/setting/backup",
-      "/setting/catalog-images",
       "/setting/subscription",
       "/setting/update",
     ]);
     expect(toolsNavigationItems.map((item) => item.to)).toEqual([
       "/tools/invoices",
       "/tools/counterparties",
-      "/tools/scanner",
       "/tools/activity",
       "/tools/help",
       "/tools/import",
+      "/tools/export",
       "/tools/labels",
       "/tools/categories",
-      "/tools/export",
       "/tools/catalog",
       "/tools/recovery",
     ]);
@@ -91,6 +89,9 @@ describe("navigation metadata", () => {
     expect(visibleNavigationItems(settingsNavigationItems, administrator).map((item) => item.to)).toContain("/setting/personnel");
     expect(visibleNavigationItems(settingsNavigationItems, administrator).map((item) => item.to)).toContain("/setting/roles");
     expect(visibleNavigationItems(toolsNavigationItems, administrator).map((item) => item.to)).toContain("/tools/activity");
+    const toolRoutes = toolsNavigationItems.map((item) => item.to);
+    expect(toolRoutes).not.toContain("/tools/scanner");
+    expect(toolRoutes.indexOf("/tools/export")).toBe(toolRoutes.indexOf("/tools/import") + 1);
   });
 });
 

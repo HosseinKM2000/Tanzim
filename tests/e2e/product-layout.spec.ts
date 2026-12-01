@@ -483,7 +483,7 @@ test("product form order, mode accent, and fixed-navigation clearance remain vis
   await expect(submit).toBeInViewport();
 
   await main.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-  await expect(submit).toHaveAttribute("data-floating", "false");
+  await expect(submit).toHaveAttribute("data-floating", "true");
   const submitBox = await submit.boundingBox();
   const navigationBox = await page.getByRole("navigation", { name: "ناوبری اصلی" }).boundingBox();
   expect(submitBox!.y + submitBox!.height).toBeLessThanOrEqual(navigationBox!.y);

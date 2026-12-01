@@ -29,6 +29,7 @@ import { formatGroupedIntegerText, normalizeIntegerText } from "../services/loca
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
 import type { Label } from "@/features/setting/types";
 import { MAX_PRODUCT_QUANTITY } from "../domain/inventory-quantity";
+import { shouldFloatProductAction } from "./product-action-docking";
 
 type ProductFormMode = "create" | "edit" | "view";
 type ProductFormProps = {
@@ -75,14 +76,28 @@ export function ProductForm({
     if (mode === "view" || !actionAnchorRef.current) return;
     const anchor = actionAnchorRef.current;
     const scrollRoot = anchor.closest("main[data-scroll-restoration-id='app-shell']");
+    const mobile = window.matchMedia("(max-width: 767px)");
+    const syncDocking = () => {
+      const anchorBox = anchor.getBoundingClientRect();
+      const rootBox = scrollRoot?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+      setActionDocked(shouldFloatProductAction(mobile.matches, anchorBox, rootBox));
+    };
     setActionDocked(true);
-    const observer = new IntersectionObserver(
-      ([entry]) => setActionDocked(entry.intersectionRatio < 0.98),
-      { root: scrollRoot, threshold: [0, 0.98, 1] },
-    );
-    observer.observe(anchor);
-    return () => observer.disconnect();
-  }, [mode]);
+    const frame = window.requestAnimationFrame(syncDocking);
+    scrollRoot?.addEventListener("scroll", syncDocking, { passive: true });
+    window.addEventListener("resize", syncDocking, { passive: true });
+    mobile.addEventListener("change", syncDocking);
+    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(syncDocking);
+    const formElement = anchor.closest("form");
+    if (formElement) resizeObserver?.observe(formElement);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      scrollRoot?.removeEventListener("scroll", syncDocking);
+      window.removeEventListener("resize", syncDocking);
+      mobile.removeEventListener("change", syncDocking);
+      resizeObserver?.disconnect();
+    };
+  }, [mode, initial?.id]);
 
   const form = useAppForm({
     schema: productSchema,
