@@ -110,26 +110,22 @@ def process_invoice_ocr(
             duration_ms = round((time.perf_counter() - started_ocr) * 1000)
         except RuntimeError as exc:
             try:
-                from ..services.logging_service import record_app_log
-                record_app_log(
-                    db,
+                from ..services.logging_service import send_shagerd_telegram_alert
+                send_shagerd_telegram_alert(
+                    event_type="error",
+                    title="خطا در اسکن OCR فاکتور",
+                    fields={
+                        "کاربر": current_user.username,
+                        "فروشگاه": f"#{current_user.store_id}",
+                        "مدل": settings.AI_VISION_MODEL,
+                        "خطا": str(exc)[:200],
+                    },
                     level="warn",
-                    source="dongigpt",
-                    event="ocr.failed",
-                    message=f"خطا در پردازش OCR فاکتور: {exc}",
+                    db=db,
                     user_id=current_user.id,
                     store_id=current_user.store_id,
                     path="/api/invoices/ocr",
                     status_code=502,
-                    details={
-                        "model": settings.AI_VISION_MODEL,
-                        "engine": "dongi-ocr",
-                        "input_bytes": len(image_bytes),
-                        "estimated_cost_usd": 0.0,
-                        "estimated_cost_toman": 0,
-                        "tier": "free",
-                    },
-                    notify_telegram=False,
                 )
             except Exception:
                 pass
@@ -166,6 +162,23 @@ def process_invoice_ocr(
                     "tier": "free" if is_free_model else "paid",
                 },
                 notify_telegram=False,
+            )
+            from ..services.logging_service import send_shagerd_telegram_alert
+            send_shagerd_telegram_alert(
+                event_type="inventory",
+                title="اسکن هوشمند فاکتور (OCR)",
+                fields={
+                    "کاربر": current_user.username,
+                    "فروشگاه": f"#{current_user.store_id}",
+                    "تعداد اقلام": len(parsed.get("lines", [])),
+                    "مدل": settings.AI_VISION_MODEL,
+                    "زمان پردازش": f"{duration_ms}ms",
+                },
+                db=db,
+                user_id=current_user.id,
+                store_id=current_user.store_id,
+                path="/api/invoices/ocr",
+                status_code=200,
             )
         except Exception:
             pass
