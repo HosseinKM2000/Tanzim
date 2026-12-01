@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Badge, Callout, Dialog, Flex, Grid, Select, Text, TextField } from "@radix-ui/themes";
-import { Bell, Check, Coins, Info, Layers3, TriangleAlert, X } from "lucide-react";
+import { Bell, Check, Coins, Layers3, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button/button";
 import { useCategories } from "@/features/setting/mutations/use-categories";
@@ -97,7 +97,7 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
   };
 
   return <><Dialog.Root open={open} onOpenChange={changeOpen}>
-    <Dialog.Content dir="rtl" maxWidth="720px" className="bulk-edit-dialog">
+    <Dialog.Content dir="rtl" maxWidth="700px" className="bulk-edit-dialog">
       <header className="bulk-edit-dialog__header">
         <div className="bulk-edit-dialog__heading">
           <Dialog.Title className="bulk-edit-dialog__title">ویرایش گروهی محصولات</Dialog.Title>
@@ -145,7 +145,6 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
             <LowStockThresholdField id="bulk-low-stock-threshold" value={threshold} optional onValueChange={setThreshold} />
           </div>
         </Grid>
-        <Text as="p" size="1" color="gray" className="bulk-edit-dialog__hint"><Info aria-hidden="true" />فقط فیلدهایی که مقدار می‌گیرند تغییر می‌کنند.</Text>
         {error && <Callout.Root color="red" role="alert"><Callout.Text>{error}</Callout.Text></Callout.Root>}
       </div>
       <footer className="bulk-edit-dialog__actions">
