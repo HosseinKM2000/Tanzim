@@ -504,7 +504,7 @@ def suggest_categories(lines, approved):
             "Authorization": f"Bearer {settings.DONGI_OCR_TOKEN}", "Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=6) as response:
             data = json.load(response)
-        reply = str(data.get("reply") or data.get("content") or "").strip()
+        reply = str(data.get("reply") or data.get("content") or (data.get("message") or {}).get("content") or "").strip()
         selected = json.loads(reply.removeprefix("```json").removeprefix("```").removesuffix("```").strip())
         if isinstance(selected, list) and len(selected) == len(candidates):
             for line, key in zip(candidates, selected):
@@ -609,7 +609,7 @@ def request_gemini_vision_invoice(image_bytes: bytes) -> str:
             req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
             with urllib.request.urlopen(req, timeout=45) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-                reply = data.get("reply") or data.get("content") or ""
+                reply = data.get("reply") or data.get("content") or (data.get("message") or {}).get("content") or ""
                 if reply:
                     return str(reply)
         except Exception as exc:
