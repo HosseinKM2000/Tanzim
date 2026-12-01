@@ -71,6 +71,13 @@ def ensure_owner_store(db: Session, user: User) -> StoreContext | None:
         .order_by(StoreMembership.is_owner.desc(), StoreMembership.id)
     ))
     active_memberships = [item for item in memberships if item.status == "active"]
+    selected_store_id = getattr(user, "active_store_id", None)
+    if selected_store_id is not None:
+        matched = next((item for item in active_memberships if item.store_id == selected_store_id), None)
+        if matched is not None:
+            store = db.get(Store, matched.store_id)
+            if store is not None:
+                return StoreContext(store, matched, _role_permissions(matched.role))
     if len(active_memberships) > 1:
         raise HTTPException(status_code=409, detail="STORE_CONTEXT_AMBIGUOUS")
     membership = active_memberships[0] if active_memberships else (memberships[0] if memberships else None)
@@ -163,9 +170,21 @@ def attach_store_context(db: Session, user: User) -> StoreContext | None:
     # During the older-client compatibility window, owner subscription columns
     # remain the write-compatible mirror. Personnel always inherit the store.
     if context.is_owner:
-        context.store.plan = user.plan
-        context.store.subscription_started_at = user.subscription_started_at
-        context.store.subscription_expires_at = user.subscription_expires_at
+        owned_count = int(db.scalar(
+            select(func.count(StoreMembership.id)).where(
+                StoreMembership.user_id == user.id,
+                StoreMembership.is_owner.is_(True),
+                StoreMembership.status == "active",
+            )
+        ) or 0)
+        if owned_count <= 1:
+            context.store.plan = user.plan
+            context.store.subscription_started_at = user.subscription_started_at
+            context.store.subscription_expires_at = user.subscription_expires_at
+        else:
+            user.plan = context.store.plan
+            user.subscription_started_at = context.store.subscription_started_at
+            user.subscription_expires_at = context.store.subscription_expires_at
     else:
         user.plan = context.store.plan
         user.subscription_started_at = context.store.subscription_started_at

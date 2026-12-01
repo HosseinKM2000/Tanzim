@@ -25,6 +25,7 @@ const SUBSECTION_TITLES: Record<string, string> = {
   "/inventory/add": "افزودن محصول",
   "/inventory/edit": "ویرایش محصول",
   "/setting/profile": "پروفایل",
+  "/setting/profiles": "پروفایل‌ها",
   "/setting/appearance": "ظاهر",
   "/setting/security": "امنیت",
   "/setting/industry": "حوزه کاری",

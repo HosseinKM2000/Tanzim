@@ -36,6 +36,7 @@ import { Route as SettingSubscriptionManagementRouteImport } from './routes/sett
 import { Route as SettingSubscriptionRouteImport } from './routes/setting/subscription'
 import { Route as SettingSecurityRouteImport } from './routes/setting/security'
 import { Route as SettingRolesRouteImport } from './routes/setting/roles'
+import { Route as SettingProfilesRouteImport } from './routes/setting/profiles'
 import { Route as SettingProfileRouteImport } from './routes/setting/profile'
 import { Route as SettingProductsRouteImport } from './routes/setting/products'
 import { Route as SettingPersonnelRouteImport } from './routes/setting/personnel'
@@ -215,6 +216,11 @@ const SettingSecurityRoute = SettingSecurityRouteImport.update({
 const SettingRolesRoute = SettingRolesRouteImport.update({
   id: '/roles',
   path: '/roles',
+  getParentRoute: () => SettingRouteRoute,
+} as any)
+const SettingProfilesRoute = SettingProfilesRouteImport.update({
+  id: '/profiles',
+  path: '/profiles',
   getParentRoute: () => SettingRouteRoute,
 } as any)
 const SettingProfileRoute = SettingProfileRouteImport.update({
@@ -487,6 +493,7 @@ export interface FileRoutesByFullPath {
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
+  '/setting/profiles': typeof SettingProfilesRoute
   '/setting/roles': typeof SettingRolesRoute
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
@@ -555,6 +562,7 @@ export interface FileRoutesByTo {
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
+  '/setting/profiles': typeof SettingProfilesRoute
   '/setting/roles': typeof SettingRolesRoute
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
@@ -630,6 +638,7 @@ export interface FileRoutesById {
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
+  '/setting/profiles': typeof SettingProfilesRoute
   '/setting/roles': typeof SettingRolesRoute
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
@@ -705,6 +714,7 @@ export interface FileRouteTypes {
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
+    | '/setting/profiles'
     | '/setting/roles'
     | '/setting/security'
     | '/setting/subscription'
@@ -773,6 +783,7 @@ export interface FileRouteTypes {
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
+    | '/setting/profiles'
     | '/setting/roles'
     | '/setting/security'
     | '/setting/subscription'
@@ -847,6 +858,7 @@ export interface FileRouteTypes {
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
+    | '/setting/profiles'
     | '/setting/roles'
     | '/setting/security'
     | '/setting/subscription'
@@ -1090,6 +1102,13 @@ declare module '@tanstack/react-router' {
       path: '/roles'
       fullPath: '/setting/roles'
       preLoaderRoute: typeof SettingRolesRouteImport
+      parentRoute: typeof SettingRouteRoute
+    }
+    '/setting/profiles': {
+      id: '/setting/profiles'
+      path: '/profiles'
+      fullPath: '/setting/profiles'
+      preLoaderRoute: typeof SettingProfilesRouteImport
       parentRoute: typeof SettingRouteRoute
     }
     '/setting/profile': {
@@ -1558,6 +1577,7 @@ interface SettingRouteRouteChildren {
   SettingPersonnelRoute: typeof SettingPersonnelRoute
   SettingProductsRoute: typeof SettingProductsRoute
   SettingProfileRoute: typeof SettingProfileRoute
+  SettingProfilesRoute: typeof SettingProfilesRoute
   SettingRolesRoute: typeof SettingRolesRoute
   SettingSecurityRoute: typeof SettingSecurityRoute
   SettingSubscriptionRoute: typeof SettingSubscriptionRoute
@@ -1579,6 +1599,7 @@ const SettingRouteRouteChildren: SettingRouteRouteChildren = {
   SettingPersonnelRoute: SettingPersonnelRoute,
   SettingProductsRoute: SettingProductsRoute,
   SettingProfileRoute: SettingProfileRoute,
+  SettingProfilesRoute: SettingProfilesRoute,
   SettingRolesRoute: SettingRolesRoute,
   SettingSecurityRoute: SettingSecurityRoute,
   SettingSubscriptionRoute: SettingSubscriptionRoute,

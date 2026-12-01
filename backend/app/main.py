@@ -12,7 +12,7 @@ from sqlalchemy import text
 from .database import engine
 from .exceptions import global_exception_handler
 from .services.logging_service import send_telewhat_alert
-from .routers import admin, auth, categories, dashboard, plans, backup, industries, products, inventory, export, transactions, custom_products, catalog_products, catalog_reference, sync, labels, personnel, files, media, invoices, counterparties, taxonomy, logs, logs
+from .routers import admin, auth, categories, dashboard, plans, backup, industries, products, inventory, export, transactions, custom_products, catalog_products, catalog_reference, sync, labels, personnel, files, media, invoices, counterparties, taxonomy, logs, profiles, logs
 
 
 logger = logging.getLogger("tanzim.api")
@@ -115,6 +115,7 @@ app.include_router(invoices.router, prefix=api)
 app.include_router(counterparties.router, prefix=api)
 app.include_router(taxonomy.router, prefix=api)
 app.include_router(logs.router, prefix=api)
+app.include_router(profiles.router, prefix=api)
 app.include_router(logs.router, prefix=api)
 
 

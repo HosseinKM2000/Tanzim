@@ -57,6 +57,7 @@ describe("navigation metadata", () => {
   it("separates personal subscription, tools, and administrative destinations", () => {
     expect(settingsNavigationItems.map((item) => item.to)).toEqual([
       "/setting/profile",
+      "/setting/profiles",
       "/setting/appearance",
       "/setting/security",
       "/setting/industry",

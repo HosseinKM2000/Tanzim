@@ -81,6 +81,8 @@ class User(Base):
     )
     device_limit_mode: Mapped[str] = mapped_column(String(20), default="inherit")
     device_limit_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    active_store_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    extra_profiles_unlocked: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     industry_id: Mapped[int | None] = mapped_column(
         ForeignKey("industries.id"),
@@ -138,7 +140,7 @@ class Store(Base):
     id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True)
     name: Mapped[str] = mapped_column(String(160))
     owner_user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT"), unique=True, index=True
+        ForeignKey("users.id", ondelete="RESTRICT"), index=True
     )
     plan: Mapped[str] = mapped_column(String(30), default="free")
     subscription_started_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
