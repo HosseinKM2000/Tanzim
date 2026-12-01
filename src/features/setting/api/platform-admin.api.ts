@@ -100,3 +100,53 @@ export const sendTestTelegramAlert = () =>
   apiFetch<{ ok: boolean; message: string }>("/admin/logs/test-telegram", {
     method: "POST",
   });
+
+export type AiUsageModelBreakdown = {
+  model: string;
+  count: number;
+  success_count: number;
+  failed_count: number;
+  estimated_cost_usd: number;
+  estimated_cost_toman: number;
+};
+
+export type AiUsageStoreBreakdown = {
+  store_id: number | null;
+  store_name: string;
+  count: number;
+  success_count: number;
+  failed_count: number;
+  last_used_at: string | null;
+};
+
+export type AdminAiUsage = {
+  active_ocr_url: string;
+  active_chat_url: string;
+  active_vision_model: string;
+  dongigpt_live: {
+    key?: { name?: string; prefix?: string; scopes?: string[] };
+    usage_24h?: { requests?: number; pages?: number };
+    limits?: { pages_per_day?: number; requests_per_minute?: number; max_file_mb?: number };
+  } | null;
+  available_vision_models: Array<{
+    id: string;
+    label?: string;
+    engine?: string;
+    provider_id?: string;
+    vision?: boolean;
+  }>;
+  today_requests: number;
+  week_requests: number;
+  month_requests: number;
+  total_requests: number;
+  success_count: number;
+  failed_count: number;
+  total_estimated_cost_usd: number;
+  total_estimated_cost_toman: number;
+  by_model: AiUsageModelBreakdown[];
+  by_store: AiUsageStoreBreakdown[];
+  recent_logs: AdminLogItem[];
+};
+
+export const getAdminAiUsage = () =>
+  apiFetch<AdminAiUsage>("/admin/ai-usage");

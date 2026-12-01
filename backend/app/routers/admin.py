@@ -1,6 +1,7 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import urllib.request
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, or_, select, update
@@ -31,6 +32,9 @@ from ..schemas import (
     AdminStoreOut,
     AdminLogsResponse,
     AdminLogItem,
+    AdminAiUsageOut,
+    AiUsageModelBreakdown,
+    AiUsageStoreBreakdown,
     PlatformConfigOut,
     PlatformConfigUpdate,
     PlanCreate,
@@ -737,4 +741,162 @@ def test_telegram_alert(admin: CurrentAdmin, db: DbSession):
         return {"ok": True, "message": "پیام تستی با موفقیت به تلگرام ارسال گردید."}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"خطا در ارسال به تلگرام: {exc}")
+
+
+# =========================================================
+# AI / OCR USAGE & COST REPORT
+# =========================================================
+
+def _fetch_dongigpt_json(url: str) -> dict | None:
+    if settings.ENVIRONMENT == "test" or not settings.DONGI_OCR_TOKEN:
+        return None
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {settings.DONGI_OCR_TOKEN}"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+@router.get("/ai-usage", response_model=AdminAiUsageOut)
+def get_ai_usage_report(_: CurrentAdmin, db: DbSession):
+    base_url = settings.DONGI_CHAT_URL.split("/api/v1/")[0] if "/api/v1/" in settings.DONGI_CHAT_URL else "http://127.0.0.1:8031"
+    dongigpt_live = _fetch_dongigpt_json(f"{base_url}/api/v1/public/me")
+    models_resp = _fetch_dongigpt_json(f"{base_url}/api/v1/public/models") or {}
+    available_vision_models = [
+        m for m in models_resp.get("models", [])
+        if m.get("vision") or "free" in str(m.get("id", "")).lower()
+    ][:20]
+
+    now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = today_start - timedelta(days=7)
+    month_start = today_start - timedelta(days=30)
+
+    try:
+        rows = list(
+            db.scalars(
+                select(AppLog)
+                .where(AppLog.source == "dongigpt")
+                .order_by(AppLog.created_at.desc(), AppLog.id.desc())
+                .limit(500)
+            )
+        )
+    except Exception:
+        rows = []
+
+    today_requests = 0
+    week_requests = 0
+    month_requests = 0
+    success_count = 0
+    failed_count = 0
+    total_cost_usd = 0.0
+    total_cost_toman = 0
+
+    model_map: dict[str, dict] = {}
+    store_map: dict[int | None, dict] = {}
+    store_names = {
+        s.id: s.name
+        for s in db.scalars(select(Store))
+    }
+
+    for r in rows:
+        created = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=timezone.utc)
+        if created >= today_start:
+            today_requests += 1
+        if created >= week_start:
+            week_requests += 1
+        if created >= month_start:
+            month_requests += 1
+
+        is_fail = r.level in {"warn", "warning", "error", "critical"} or (r.status_code is not None and r.status_code >= 400)
+        if is_fail:
+            failed_count += 1
+        else:
+            success_count += 1
+
+        details = {}
+        if r.details_json:
+            try:
+                details = json.loads(r.details_json)
+            except Exception:
+                details = {}
+
+        model_name = str(details.get("model") or settings.AI_VISION_MODEL)
+        cost_usd = float(details.get("estimated_cost_usd") or 0.0)
+        cost_toman = int(details.get("estimated_cost_toman") or 0)
+        total_cost_usd += cost_usd
+        total_cost_toman += cost_toman
+
+        m_entry = model_map.setdefault(model_name, {
+            "model": model_name,
+            "count": 0,
+            "success_count": 0,
+            "failed_count": 0,
+            "estimated_cost_usd": 0.0,
+            "estimated_cost_toman": 0,
+        })
+        m_entry["count"] += 1
+        if is_fail:
+            m_entry["failed_count"] += 1
+        else:
+            m_entry["success_count"] += 1
+        m_entry["estimated_cost_usd"] += cost_usd
+        m_entry["estimated_cost_toman"] += cost_toman
+
+        s_entry = store_map.setdefault(r.store_id, {
+            "store_id": r.store_id,
+            "store_name": store_names.get(r.store_id, f"فروشگاه #{r.store_id}") if r.store_id else "سیستمی",
+            "count": 0,
+            "success_count": 0,
+            "failed_count": 0,
+            "last_used_at": created,
+        })
+        s_entry["count"] += 1
+        if is_fail:
+            s_entry["failed_count"] += 1
+        else:
+            s_entry["success_count"] += 1
+
+    recent_logs = [
+        AdminLogItem(
+            id=r.id,
+            created_at=r.created_at,
+            level=r.level,
+            source=r.source,
+            event=r.event,
+            user_id=r.user_id,
+            store_id=r.store_id,
+            request_id=r.request_id,
+            path=r.path,
+            status_code=r.status_code,
+            message=r.message,
+            details=json.loads(r.details_json) if r.details_json else None,
+            ip_address=r.ip_address,
+        )
+        for r in rows[:50]
+    ]
+
+    return AdminAiUsageOut(
+        active_ocr_url=settings.DONGI_OCR_URL,
+        active_chat_url=settings.DONGI_CHAT_URL,
+        active_vision_model=settings.AI_VISION_MODEL,
+        dongigpt_live=dongigpt_live,
+        available_vision_models=available_vision_models,
+        today_requests=today_requests,
+        week_requests=week_requests,
+        month_requests=month_requests,
+        total_requests=len(rows),
+        success_count=success_count,
+        failed_count=failed_count,
+        total_estimated_cost_usd=round(total_cost_usd, 4),
+        total_estimated_cost_toman=total_cost_toman,
+        by_model=[AiUsageModelBreakdown(**v) for v in model_map.values()],
+        by_store=[AiUsageStoreBreakdown(**v) for v in store_map.values()],
+        recent_logs=recent_logs,
+    )
 

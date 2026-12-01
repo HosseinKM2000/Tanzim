@@ -105,8 +105,34 @@ def process_invoice_ocr(
                 (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")):
             raise HTTPException(422, detail="تصویر باید JPEG، PNG یا WebP باشد.")
         try:
+            started_ocr = time.perf_counter()
             raw_text = request_dongi_ocr(image_bytes)
-        except RuntimeError:
+            duration_ms = round((time.perf_counter() - started_ocr) * 1000)
+        except RuntimeError as exc:
+            try:
+                from ..services.logging_service import record_app_log
+                record_app_log(
+                    db,
+                    level="warn",
+                    source="dongigpt",
+                    event="ocr.failed",
+                    message=f"خطا در پردازش OCR فاکتور: {exc}",
+                    user_id=current_user.id,
+                    store_id=current_user.store_id,
+                    path="/api/invoices/ocr",
+                    status_code=502,
+                    details={
+                        "model": settings.AI_VISION_MODEL,
+                        "engine": "dongi-ocr",
+                        "input_bytes": len(image_bytes),
+                        "estimated_cost_usd": 0.0,
+                        "estimated_cost_toman": 0,
+                        "tier": "free",
+                    },
+                    notify_telegram=False,
+                )
+            except Exception:
+                pass
             raise HTTPException(502, detail="خواندن تصویر ممکن نشد؛ دوباره تلاش کنید.") from None
     else:
         raise HTTPException(400, detail="IMAGE_OR_SAMPLE_REQUIRED")
@@ -115,6 +141,34 @@ def process_invoice_ocr(
     parsed["lines"] = match_products_to_inventory(
         db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
     )
+    if payload.image_base64:
+        try:
+            from ..services.logging_service import record_app_log
+            is_free_model = "free" in settings.AI_VISION_MODEL.lower() or "dongi" in settings.DONGI_OCR_URL.lower()
+            record_app_log(
+                db,
+                level="info",
+                source="dongigpt",
+                event="ocr.processed",
+                message=f"پردازش موفق فاکتور ({len(parsed.get('lines', []))} قلم)",
+                user_id=current_user.id,
+                store_id=current_user.store_id,
+                path="/api/invoices/ocr",
+                status_code=200,
+                details={
+                    "model": settings.AI_VISION_MODEL,
+                    "engine": "dongi-ocr",
+                    "input_bytes": len(image_bytes),
+                    "lines_count": len(parsed.get("lines", [])),
+                    "duration_ms": duration_ms,
+                    "estimated_cost_usd": 0.0 if is_free_model else 0.001,
+                    "estimated_cost_toman": 0 if is_free_model else 70,
+                    "tier": "free" if is_free_model else "paid",
+                },
+                notify_telegram=False,
+            )
+        except Exception:
+            pass
     return parsed
 
 

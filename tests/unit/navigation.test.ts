@@ -85,8 +85,9 @@ describe("navigation metadata", () => {
     expect(managementNavigationItems.map((item) => item.to)).toContain("/management/config");
     expect(managementNavigationItems.map((item) => item.to)).toContain("/management/stores");
     expect(managementNavigationItems.map((item) => item.to)).toContain("/management/logs");
+    expect(managementNavigationItems.map((item) => item.to)).toContain("/management/ai-usage");
     expect(visibleNavigationItems(managementNavigationItems, standardUser)).toEqual([]);
-    expect(visibleNavigationItems(managementNavigationItems, { ...standardUser, is_admin: true })).toHaveLength(7);
+    expect(visibleNavigationItems(managementNavigationItems, { ...standardUser, is_admin: true })).toHaveLength(8);
     const administrator = { ...standardUser, is_admin: true, role: "ADMIN" as const, is_store_owner: false };
     expect(visibleNavigationItems(settingsNavigationItems, administrator).map((item) => item.to)).toContain("/setting/personnel");
     expect(visibleNavigationItems(settingsNavigationItems, administrator).map((item) => item.to)).toContain("/setting/roles");

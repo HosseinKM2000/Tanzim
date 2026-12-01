@@ -53,6 +53,7 @@ import { Route as ManagementLogsRouteImport } from './routes/management/logs'
 import { Route as ManagementIndustriesRouteImport } from './routes/management/industries'
 import { Route as ManagementConfigRouteImport } from './routes/management/config'
 import { Route as ManagementCatalogsRouteImport } from './routes/management/catalogs'
+import { Route as ManagementAiUsageRouteImport } from './routes/management/ai-usage'
 import { Route as LegalTermsRouteImport } from './routes/legal/terms'
 import { Route as LegalPrivacyRouteImport } from './routes/legal/privacy'
 import { Route as AuthRegisterRouteImport } from './routes/auth/register'
@@ -301,6 +302,11 @@ const ManagementCatalogsRoute = ManagementCatalogsRouteImport.update({
   path: '/catalogs',
   getParentRoute: () => ManagementRouteRoute,
 } as any)
+const ManagementAiUsageRoute = ManagementAiUsageRouteImport.update({
+  id: '/ai-usage',
+  path: '/ai-usage',
+  getParentRoute: () => ManagementRouteRoute,
+} as any)
 const LegalTermsRoute = LegalTermsRouteImport.update({
   id: '/legal/terms',
   path: '/legal/terms',
@@ -463,6 +469,7 @@ export interface FileRoutesByFullPath {
   '/auth/register': typeof AuthRegisterRoute
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
+  '/management/ai-usage': typeof ManagementAiUsageRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
   '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
@@ -530,6 +537,7 @@ export interface FileRoutesByTo {
   '/auth/register': typeof AuthRegisterRoute
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
+  '/management/ai-usage': typeof ManagementAiUsageRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
   '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
@@ -604,6 +612,7 @@ export interface FileRoutesById {
   '/auth/register': typeof AuthRegisterRoute
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
+  '/management/ai-usage': typeof ManagementAiUsageRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
   '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
@@ -678,6 +687,7 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/legal/privacy'
     | '/legal/terms'
+    | '/management/ai-usage'
     | '/management/catalogs'
     | '/management/config'
     | '/management/industries'
@@ -745,6 +755,7 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/legal/privacy'
     | '/legal/terms'
+    | '/management/ai-usage'
     | '/management/catalogs'
     | '/management/config'
     | '/management/industries'
@@ -818,6 +829,7 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/legal/privacy'
     | '/legal/terms'
+    | '/management/ai-usage'
     | '/management/catalogs'
     | '/management/config'
     | '/management/industries'
@@ -1199,6 +1211,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagementCatalogsRouteImport
       parentRoute: typeof ManagementRouteRoute
     }
+    '/management/ai-usage': {
+      id: '/management/ai-usage'
+      path: '/ai-usage'
+      fullPath: '/management/ai-usage'
+      preLoaderRoute: typeof ManagementAiUsageRouteImport
+      parentRoute: typeof ManagementRouteRoute
+    }
     '/legal/terms': {
       id: '/legal/terms'
       path: '/legal/terms'
@@ -1501,6 +1520,7 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
 )
 
 interface ManagementRouteRouteChildren {
+  ManagementAiUsageRoute: typeof ManagementAiUsageRoute
   ManagementCatalogsRoute: typeof ManagementCatalogsRoute
   ManagementConfigRoute: typeof ManagementConfigRoute
   ManagementIndustriesRoute: typeof ManagementIndustriesRoute
@@ -1512,6 +1532,7 @@ interface ManagementRouteRouteChildren {
 }
 
 const ManagementRouteRouteChildren: ManagementRouteRouteChildren = {
+  ManagementAiUsageRoute: ManagementAiUsageRoute,
   ManagementCatalogsRoute: ManagementCatalogsRoute,
   ManagementConfigRoute: ManagementConfigRoute,
   ManagementIndustriesRoute: ManagementIndustriesRoute,

@@ -1197,6 +1197,43 @@ class AdminLogsResponse(BaseModel):
     items: list[AdminLogItem]
 
 
+class AiUsageModelBreakdown(BaseModel):
+    model: str
+    count: int
+    success_count: int
+    failed_count: int
+    estimated_cost_usd: float
+    estimated_cost_toman: int
+
+
+class AiUsageStoreBreakdown(BaseModel):
+    store_id: int | None = None
+    store_name: str
+    count: int
+    success_count: int
+    failed_count: int
+    last_used_at: datetime | None = None
+
+
+class AdminAiUsageOut(BaseModel):
+    active_ocr_url: str
+    active_chat_url: str
+    active_vision_model: str
+    dongigpt_live: dict[str, Any] | None = None
+    available_vision_models: list[dict[str, Any]] = []
+    today_requests: int = 0
+    week_requests: int = 0
+    month_requests: int = 0
+    total_requests: int = 0
+    success_count: int = 0
+    failed_count: int = 0
+    total_estimated_cost_usd: float = 0.0
+    total_estimated_cost_toman: int = 0
+    by_model: list[AiUsageModelBreakdown] = []
+    by_store: list[AiUsageStoreBreakdown] = []
+    recent_logs: list[AdminLogItem] = []
+
+
 class AdminUserOut(UserOut):
     subscription_status: Literal["active", "expired"]
     last_activity_at: datetime | None = None
