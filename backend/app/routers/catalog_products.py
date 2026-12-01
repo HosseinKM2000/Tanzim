@@ -8,15 +8,31 @@ from ..schemas import (
     CatalogProductUpdate,
     CatalogProductOut,
     CatalogProductPage,
+    CatalogFamilyBrowseOut,
+    CatalogFamilyCreate,
+    CatalogFamilyOut,
 )
 from ..config import settings
 
 from ..services import catalog_product_service
+from ..services.authorization_service import is_admin
+from ..services.store_service import active_store_context
 
 router = APIRouter(
     prefix="/catalog-products",
     tags=["catalog-products"],
 )
+
+
+def _authorized_industry(db: DbSession, user, requested: int | None) -> int | None:
+    if is_admin(user):
+        return requested
+    store_industry_id = active_store_context(db, user).store.industry_id
+    if store_industry_id is None:
+        raise HTTPException(status_code=409, detail="INDUSTRY_NOT_SELECTED")
+    if requested is not None and requested != store_industry_id:
+        raise HTTPException(status_code=404, detail="CATALOG_NOT_FOUND")
+    return store_industry_id
 
 
 @router.get("/adoption-status", response_model=CatalogAdoptionStatus)
@@ -31,7 +47,7 @@ def catalog_adoption_status(_: CurrentCatalogUser):
 
 @router.get("/page", response_model=CatalogProductPage)
 def list_catalog_products_page(
-    _: CurrentCatalogUser,
+    current_user: CurrentCatalogUser,
     db: DbSession,
     search: str | None = Query(default=None, max_length=200),
     industry_id: int | None = Query(default=None, gt=0),
@@ -42,7 +58,7 @@ def list_catalog_products_page(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="CATALOG_CURSOR_READ_V2_DISABLED")
     try:
         items, next_cursor, has_more = catalog_product_service.list_catalog_products_page(
-            db, search=search, industry_id=industry_id, cursor=cursor, limit=limit
+            db, search=search, industry_id=_authorized_industry(db, current_user, industry_id), cursor=cursor, limit=limit
         )
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
@@ -65,8 +81,67 @@ def list_catalog_products(
     return catalog_product_service.list_catalog_products(
         db=db,
         search=search,
-        industry_id=industry_id,
+        industry_id=_authorized_industry(db, current_user, industry_id),
     )
+
+
+@router.get("/families", response_model=list[CatalogFamilyBrowseOut])
+def list_catalog_families(
+    current_user: CurrentCatalogUser,
+    db: DbSession,
+    industry_id: int | None = Query(default=None, gt=0),
+):
+    authorized = _authorized_industry(db, current_user, industry_id)
+    if authorized is None:
+        raise HTTPException(status_code=422, detail="INDUSTRY_REQUIRED")
+    return catalog_product_service.list_catalog_families_for_browse(db, authorized)
+
+
+@router.post("/families", response_model=CatalogFamilyOut, status_code=status.HTTP_201_CREATED)
+def create_catalog_family(
+    payload: CatalogFamilyCreate,
+    actor: CurrentCatalogManager,
+    db: DbSession,
+):
+    return catalog_product_service.create_catalog_family(db, payload, actor)
+
+
+@router.get("/families/{family_id}/page", response_model=CatalogProductPage)
+def list_catalog_family_products(
+    family_id: int,
+    current_user: CurrentCatalogUser,
+    db: DbSession,
+    search: str | None = Query(default=None, max_length=200),
+    industry_id: int | None = Query(default=None, gt=0),
+    cursor: str | None = Query(default=None, max_length=1000),
+    limit: int = Query(default=100, ge=1, le=100),
+):
+    authorized = _authorized_industry(db, current_user, industry_id)
+    if authorized is None:
+        raise HTTPException(status_code=422, detail="INDUSTRY_REQUIRED")
+    catalog_product_service.require_catalog_family(db, family_id, authorized)
+    try:
+        items, next_cursor, has_more = catalog_product_service.list_catalog_products_page(
+            db,
+            search=search,
+            industry_id=authorized,
+            family_id=family_id,
+            cursor=cursor,
+            limit=limit,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return CatalogProductPage(items=items, next_cursor=next_cursor, has_more=has_more)
+
+
+@router.post("/families/{family_id}/products/{product_id}", response_model=CatalogFamilyOut)
+def assign_catalog_product_family(
+    family_id: int,
+    product_id: int,
+    actor: CurrentCatalogManager,
+    db: DbSession,
+):
+    return catalog_product_service.assign_catalog_product_family(db, family_id, product_id, actor)
 
 
 # =========================================================
@@ -98,10 +173,14 @@ def list_archived_catalog_products(
 )
 def get_catalog(
     catalog_id: int,
-    _: CurrentCatalogUser,
+    current_user: CurrentCatalogUser,
     db: DbSession,
 ):
-    return catalog_product_service.get_catalog_product_or_404(db, catalog_id)
+    product = catalog_product_service.get_catalog_product_or_404(db, catalog_id)
+    authorized = _authorized_industry(db, current_user, None)
+    if authorized is not None and product.industry_id != authorized:
+        raise HTTPException(status_code=404, detail="CATALOG_PRODUCT_NOT_FOUND")
+    return product
 
 
 # =========================================================

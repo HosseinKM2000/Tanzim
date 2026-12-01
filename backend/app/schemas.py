@@ -488,10 +488,12 @@ class CatalogProductBase(BaseModel):
 
 class CatalogProductCreate(CatalogProductBase):
     industry_id: int = Field(gt=0)
+    family_id: int | None = Field(default=None, gt=0)
 
 
 class CatalogProductUpdate(BaseModel):
     industry_id: int | None = Field(default=None, gt=0)
+    family_id: int | None = Field(default=None, gt=0)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     brand: str | None = Field(default=None, max_length=120)
@@ -589,6 +591,10 @@ class CatalogFamilyOut(BaseModel):
     sort_order: int
     created_at: datetime
     updated_at: datetime
+
+
+class CatalogFamilyBrowseOut(CatalogFamilyOut):
+    product_count: int = 0
 
 
 class ReferenceMediaAssetOut(BaseModel):

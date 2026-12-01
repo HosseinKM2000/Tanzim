@@ -73,7 +73,7 @@ function RegisterComponent() {
   });
   const duplicatePhoneError = registerMutation.error instanceof ApiError && registerMutation.error.message === DUPLICATE_MOBILE_MESSAGE;
   const serverError = registerMutation.isError && !duplicatePhoneError
-    ? authErrorMessage(registerMutation.error, "ساخت حساب انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.")
+    ? authErrorMessage(registerMutation.error, "خطای پیش‌بینی‌نشده‌ای هنگام ثبت‌نام رخ داد. دوباره تلاش کنید.")
     : null;
 
   return (

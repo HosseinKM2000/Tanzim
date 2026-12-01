@@ -5,7 +5,7 @@ import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-st
 
 const mocks = vi.hoisted(() => ({
   getAll: vi.fn(), get: vi.fn(), save: vi.fn(), remove: vi.fn(), getAllStored: vi.fn(),
-  enqueue: vi.fn(), requireWrite: vi.fn(), requireInventoryCapacity: vi.fn(), removeImage: vi.fn(),
+  enqueue: vi.fn(), repairRejectedCatalogCreateCategory: vi.fn(), requireWrite: vi.fn(), requireInventoryCapacity: vi.fn(), removeImage: vi.fn(),
   getLabels: vi.fn(), user: vi.fn(),
   isTeamMode: vi.fn(), submitTeam: vi.fn(),
   stageMedia: vi.fn(), persistMedia: vi.fn(),
@@ -20,7 +20,10 @@ vi.mock("@/features/app/inventory/services/inventory.repository", () => ({
     remove: mocks.remove,
   },
 }));
-vi.mock("@/shared/lib/infrastructure/sync/queue.service", () => ({ queueService: { enqueue: mocks.enqueue } }));
+vi.mock("@/shared/lib/infrastructure/sync/queue.service", () => ({ queueService: {
+  enqueue: mocks.enqueue,
+  repairRejectedCatalogCreateCategory: mocks.repairRejectedCatalogCreateCategory,
+} }));
 vi.mock("@/shared/lib/infrastructure/sync/team-command.service", () => ({
   isTeamMode: mocks.isTeamMode,
   teamCommandService: { submit: mocks.submitTeam },
@@ -83,6 +86,51 @@ describe("local-first inventory service", () => {
     await expect(inventoryService.create(duplicate)).resolves.toMatchObject({ id: 42, quantity: 3 });
     expect(mocks.requireInventoryCapacity).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("bulk catalog adoption ignores existing and repeated catalog products", async () => {
+    const existing = product({ id: 42, catalog_product_id: 9, is_catalog_backed: true });
+    const duplicateExisting = product({ id: 90, catalog_product_id: 9, is_catalog_backed: true });
+    const first = product({ id: 91, catalog_product_id: 10, is_catalog_backed: true });
+    const repeated = product({ id: 92, catalog_product_id: 10, is_catalog_backed: true });
+    mocks.getAll.mockResolvedValue([existing]);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await expect(inventoryService.createMany([duplicateExisting, first, repeated])).resolves.toEqual([
+      expect.objectContaining({ id: first.id, catalog_product_id: 10 }),
+    ]);
+    expect(mocks.requireInventoryCapacity).toHaveBeenCalledWith(2);
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(mocks.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("repairs rejected catalog creates after the user selects a destination category", async () => {
+    const existing = product({
+      id: 42, catalog_product_id: 9, is_catalog_backed: true,
+      category_id: null, version: undefined,
+    });
+    const draft = product({
+      id: 99, catalog_product_id: 9, is_catalog_backed: true,
+      category_id: 7, version: undefined,
+    });
+    mocks.getAll.mockResolvedValue([existing]);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.repairRejectedCatalogCreateCategory.mockResolvedValue(true);
+
+    await expect(inventoryService.adoptCatalogFamily([draft])).resolves.toEqual([
+      expect.objectContaining({ id: 42, category_id: 7 }),
+    ]);
+    expect(mocks.repairRejectedCatalogCreateCategory).toHaveBeenCalledWith(42, 7);
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ id: 42, category_id: 7 }));
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("does not queue a catalog family without a destination category", async () => {
+    await expect(inventoryService.adoptCatalogFamily([
+      product({ id: 99, catalog_product_id: 9, is_catalog_backed: true, category_id: null }),
+    ])).rejects.toThrow("CATEGORY_REQUIRED_AFTER_ADOPTION");
     expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 

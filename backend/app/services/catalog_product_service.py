@@ -7,9 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..config import settings
-from ..models import CatalogProduct, Industry, InventoryItem, Store, SyncChange, User
+from ..models import CatalogFamily, CatalogProduct, CatalogProductFamily, Industry, InventoryItem, Store, SyncChange, User
 from ..repositories import catalog_products as repository
-from ..schemas import CatalogProductCreate, CatalogProductUpdate, InventoryOut
+from ..schemas import CatalogFamilyCreate, CatalogProductCreate, CatalogProductUpdate, InventoryOut
 from .audit_service import record_admin_action
 from .subscription_service import entitlement_for_store
 
@@ -128,6 +128,83 @@ def list_catalog_products_page(db: Session, **kwargs):
     return repository.get_catalog_products_page(db, **kwargs)
 
 
+def list_catalog_families_for_browse(db: Session, industry_id: int) -> list[dict]:
+    rows = db.execute(
+        select(CatalogFamily, func.count(CatalogProduct.id))
+        .outerjoin(
+            CatalogProductFamily,
+            CatalogProductFamily.catalog_family_id == CatalogFamily.id,
+        )
+        .outerjoin(
+            CatalogProduct,
+            (CatalogProduct.id == CatalogProductFamily.catalog_product_id)
+            & CatalogProduct.is_shared.is_(True)
+            & CatalogProduct.is_active.is_(True),
+        )
+        .where(
+            CatalogFamily.industry_id == industry_id,
+            CatalogFamily.is_active.is_(True),
+        )
+        .group_by(CatalogFamily.id)
+        .order_by(CatalogFamily.sort_order, CatalogFamily.id)
+    ).all()
+    return [
+        {
+            "id": family.id,
+            "industry_id": family.industry_id,
+            "slug": family.slug,
+            "name": family.name,
+            "is_active": family.is_active,
+            "sort_order": family.sort_order,
+            "created_at": family.created_at,
+            "updated_at": family.updated_at,
+            "product_count": int(product_count),
+        }
+        for family, product_count in rows
+    ]
+
+
+def require_catalog_family(db: Session, family_id: int, industry_id: int) -> CatalogFamily:
+    family = db.get(CatalogFamily, family_id)
+    if family is None or not family.is_active or family.industry_id != industry_id:
+        raise HTTPException(status_code=404, detail="CATALOG_FAMILY_NOT_FOUND")
+    return family
+
+
+def create_catalog_family(db: Session, payload: CatalogFamilyCreate, actor: User) -> CatalogFamily:
+    if db.get(Industry, payload.industry_id) is None:
+        raise HTTPException(status_code=404, detail="INDUSTRY_NOT_FOUND")
+    family = CatalogFamily(**payload.model_dump(), is_active=True)
+    db.add(family)
+    try:
+        db.flush()
+        record_admin_action(db, actor, "catalog.family_created", metadata={
+            "family_id": family.id, "industry_id": family.industry_id, "slug": family.slug,
+        })
+        db.commit()
+        db.refresh(family)
+        return family
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="CATALOG_FAMILY_EXISTS") from error
+
+
+def assign_catalog_product_family(db: Session, family_id: int, product_id: int, actor: User) -> CatalogFamily:
+    family = db.get(CatalogFamily, family_id)
+    product = db.get(CatalogProduct, product_id)
+    if family is None or product is None or not product.is_shared:
+        raise HTTPException(status_code=404, detail="CATALOG_REFERENCE_NOT_FOUND")
+    if family.industry_id != product.industry_id:
+        raise HTTPException(status_code=409, detail="CATALOG_FAMILY_INDUSTRY_MISMATCH")
+    if db.get(CatalogProductFamily, (product.id, family.id)) is None:
+        db.add(CatalogProductFamily(catalog_product_id=product.id, catalog_family_id=family.id))
+        record_admin_action(db, actor, "catalog.family_product_linked", metadata={
+            "family_id": family.id, "catalog_product_id": product.id,
+        })
+        db.commit()
+    return family
+
+
 def list_archived_catalog_products(
     db: Session,
     search: str | None = None,
@@ -187,12 +264,25 @@ def _ensure_catalog_name_available(
         )
 
 
+def _assign_family(db: Session, product: CatalogProduct, family_id: int | None) -> None:
+    if family_id is None:
+        return
+    family = db.get(CatalogFamily, family_id)
+    if family is None or not family.is_active:
+        raise HTTPException(status_code=404, detail="CATALOG_FAMILY_NOT_FOUND")
+    if family.industry_id != product.industry_id:
+        raise HTTPException(status_code=409, detail="CATALOG_FAMILY_INDUSTRY_MISMATCH")
+    if db.get(CatalogProductFamily, (product.id, family.id)) is None:
+        db.add(CatalogProductFamily(catalog_product_id=product.id, catalog_family_id=family.id))
+
+
 def create_catalog_product(db: Session, payload: CatalogProductCreate):
     _ensure_industry_exists(db, payload.industry_id)
     _ensure_catalog_name_available(db, payload.industry_id, payload.name)
     try:
         product = repository.create_catalog_product(db, payload)
         product = repository.get_catalog_product(db, product.id)
+        _assign_family(db, product, payload.family_id)
         _reconcile_catalog_assignments(db, product)
         db.commit()
         return repository.get_catalog_product_any_state(db, product.id)
@@ -252,6 +342,7 @@ def update_catalog_product(
 
     try:
         product = repository.update_catalog_product(db, product, payload)
+        _assign_family(db, product, payload.family_id)
         if product.is_active:
             _reconcile_catalog_assignments(db, product)
         db.commit()
