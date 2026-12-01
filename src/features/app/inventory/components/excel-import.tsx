@@ -6,7 +6,7 @@ import { downloadImportTemplate, importProductRows, parseProductWorkbook, type I
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import { PageGuide } from "@/features/app/layout/page-guide";
 
-export function ExcelImport() {
+export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const importing = useRef(false);
   const [rows, setRows] = useState<ImportRow[]>([]);
@@ -39,7 +39,7 @@ export function ExcelImport() {
 
   return (
     <Box dir="rtl" className="space-y-6">
-      <PageGuide section="ابزارها" sectionTo="/tools" title="ورود از اکسل" description="الگوی Tanzim را بگیرید، فایل را پیش‌نمایش کنید و خطاهای هر ردیف را پیش از ورود گروهی برطرف کنید." icon={UploadIcon} helpTopic="files" />
+      {!embedded && <PageGuide section="ابزارها" sectionTo="/tools" title="ورود از اکسل" description="الگوی Tanzim را بگیرید، فایل را پیش‌نمایش کنید و خطاهای هر ردیف را پیش از ورود گروهی برطرف کنید." icon={UploadIcon} helpTopic="files" />}
       <Flex gap="3" wrap="wrap">
         {["۱. دریافت الگو و انتخاب فایل", "۲. بررسی ردیف‌ها", "۳. ذخیره محلی و همگام‌سازی"].map((step, index) => <Card key={step} className="grow"><Text color={(rows.length ? 1 : 0) >= index ? "violet" : "gray"} weight="medium">{step}</Text></Card>)}
       </Flex>

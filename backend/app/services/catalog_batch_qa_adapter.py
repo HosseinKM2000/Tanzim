@@ -184,12 +184,31 @@ def verify_batch_zip(zip_path: str | Path) -> VerifiedBatchBundle:
                     raise ValueError(f"IMAGE_FORMAT_OR_SIZE_INVALID:{ref_id}:{probe.format}:{probe.size}")
                 probe.verify()
 
-            crop_rel = rec.get("source_crop_path")
+            crop_rel = rec.get("source_crop_path") or f"reference/{ref_id}_approved_photo_crop.png"
             if crop_rel:
+                if f"{root_prefix}{crop_rel}" not in seen_names:
+                    raise ValueError(f"SOURCE_CROP_MISSING:{ref_id}:{crop_rel}")
                 crop_bytes = zf.read(f"{root_prefix}{crop_rel}")
                 if rec.get("source_crop_sha256") and hashlib.sha256(crop_bytes).hexdigest() != rec["source_crop_sha256"]:
                     raise ValueError(f"CROP_SHA_MISMATCH:{ref_id}")
 
+            legacy_codes = rec.get("legacy_codes_do_not_overwrite", rec.get("related_legacy_catalog_codes_DO_NOT_OVERWRITE", []))
+            if isinstance(legacy_codes, str):
+                try:
+                    legacy_codes = json.loads(legacy_codes)
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"INVALID_LEGACY_CODES_JSON:{ref_id}") from error
+            if not isinstance(legacy_codes, list) or not all(isinstance(code, str) for code in legacy_codes):
+                raise ValueError(f"INVALID_LEGACY_CODES:{ref_id}")
+
+            # Normalize supported handoff schema revisions once at the trust boundary.
+            # The staging path below consumes one canonical shape and never guesses IDs.
+            rec["catalog_reference_id"] = ref_id
+            rec["name_fa"] = title
+            rec["source_title_status"] = rec.get("source_title_status") or rec.get("title_review_status", "UNKNOWN")
+            rec["rights_status"] = rec.get("rights_status") or rec.get("public_reuse_rights", "NOT_VERIFIED")
+            rec["source_crop_path"] = crop_rel
+            rec["related_legacy_catalog_codes_DO_NOT_OVERWRITE"] = legacy_codes
             rec["_sequence"] = rec.get("sequence") or rec.get("source_position_rtl") or idx
 
     return VerifiedBatchBundle(

@@ -1,5 +1,29 @@
 # Automotive Connector Catalog — Batch 01 Discovery & Architecture Compatibility Ledger
 
+> **Current QA run — 2026-11-30:** The source for this run is
+> `Tanzim_Connectors_Batch_01_Source_Faithful_v4 (1).zip`, SHA-256
+> `ad728eae471344a5a76806c0217c6d3f7e1788bcae7f958cdf4bfe13c95e46e1`.
+> It contains 20 records and 50 manifest entries. The older archive details below are
+> retained as historical evidence only and do not describe the current import.
+
+## Current-run discovery addendum (2026-11-30)
+
+- Target: local disposable PostgreSQL `tanzim_qa_taxonomy_v2` on loopback port `55432`;
+  backend API `http://127.0.0.1:8021`; automotive industry ID `25`.
+- Required source file `INPUT_VERIFICATION.json` was not present in the archive or beside
+  it. This is recorded as `BLOCKED` and was not inferred.
+- The v4 handoff uses `reference_id`, `name_fa_source_corrected`,
+  `title_review_status`, and `public_reuse_rights`. The QA adapter now normalizes these
+  explicit fields at the ZIP trust boundary and validates the inferred, deterministic
+  `reference/<reference_id>_approved_photo_crop.png` path.
+- All 20 image rights statuses are `NOT_VERIFIED`; no reference media was ingested and
+  no public release or release pointer was created.
+- Runtime-only QA flags: on-demand adoption, cursor browsing, and reference-media API are
+  enabled. Offline-family publication remains disabled. Production defaults were not changed.
+- Pre-write backup: `.qa-taxonomy-runtime/tanzim_batch01_pre_stage_20261130.dump`,
+  SHA-256 `d84b9252a9e90887e7ba02625fefd901b71104749cf339aa85caa23a20e277d8`
+  (gitignored local evidence).
+
 **Date:** 2026-11-29  
 **Base Commit:** `6fc61be3ce34e62ae32ac2ee8b5ed45468ec38a4` (branched to isolated `qa/automotive-connectors-batch-01`)  
 **Alembic Head:** `20261128_0025` (linear chain)  
