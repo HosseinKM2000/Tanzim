@@ -6,6 +6,8 @@ import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-e
 import { localMutationStorage } from "@/shared/lib/infrastructure/storage/local-mutation-storage";
 import { isTeamMode, teamCommandService } from "@/shared/lib/infrastructure/sync/team-command.service";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
+import { networkService } from "@/shared/lib/infrastructure/network/network-service";
+import { getCategories } from "../api/categories.api";
 
 function customCategoryCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -15,7 +17,21 @@ function customCategoryCode() {
 export const CATEGORY_ENTITY = "category";
 
 export const categoryService = {
-  getAll: () => categoryStorage.getAll(),
+  async getAll() {
+    const local = await categoryStorage.getAll();
+    if (local.length === 0 && !networkService.isOffline()) {
+      try {
+        const remote = await getCategories();
+        if (remote.length > 0) {
+          await categoryStorage.replaceAll(remote);
+          return remote;
+        }
+      } catch {
+        // Fall back to local cache when server is unreachable
+      }
+    }
+    return local;
+  },
 
   async create(input: CategoryInput) {
     accessState.requireTool("categories");
