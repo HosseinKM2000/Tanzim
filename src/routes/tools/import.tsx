@@ -1,4 +1,4 @@
-import { ExcelImport } from "@/features/app/inventory/components/excel-import";
+import { ImportWorkflowPage } from "@/features/import-workflow/import-workflow-page";
 import { createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/tools/import")({ component: ExcelImport });
+export const Route = createFileRoute("/tools/import")({ component: ImportWorkflowPage });

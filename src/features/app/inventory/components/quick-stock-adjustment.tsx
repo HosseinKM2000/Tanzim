@@ -1,6 +1,6 @@
 import { CubeIcon, MinusIcon, PlusIcon } from "@radix-ui/react-icons";
 import { Flex } from "@radix-ui/themes";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { accessState } from "@/shared/access/access-state";
@@ -21,8 +21,6 @@ import { MAX_PRODUCT_QUANTITY, productQuantityError } from "../domain/inventory-
 
 type Props = { product: Product };
 
-const CONFIRMATION_DEBOUNCE_MS = 1_000;
-
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "تغییر موجودی ناموفق بود";
 }
@@ -38,7 +36,6 @@ export function QuickStockAdjustment({ product }: Props) {
   const [editingQuantity, setEditingQuantity] = useState(false);
   const [quantityDraft, setQuantityDraft] = useState(String(product.quantity));
   const pendingDeltaRef = useRef(0);
-  const confirmationTimer = useRef<number | null>(null);
   const mutation = useAdjustProductQuantity();
   const canWrite = accessState.canAccess() && accessState.canWrite();
   const previewQuantity = Math.max(0, product.quantity + pendingDelta);
@@ -51,15 +48,7 @@ export function QuickStockAdjustment({ product }: Props) {
     packaging.packSize,
   );
 
-  const clearConfirmationTimer = () => {
-    if (confirmationTimer.current !== null) {
-      window.clearTimeout(confirmationTimer.current);
-      confirmationTimer.current = null;
-    }
-  };
-
   const resetPreview = () => {
-    clearConfirmationTimer();
     pendingDeltaRef.current = 0;
     setPendingDelta(0);
     setAwaitingDecision(false);
@@ -69,7 +58,6 @@ export function QuickStockAdjustment({ product }: Props) {
   };
 
   const beginDirectEdit = () => {
-    clearConfirmationTimer();
     setQuantityDraft(previewQuantity === 0 ? "" : String(previewQuantity));
     setEditingQuantity(true);
   };
@@ -153,26 +141,12 @@ export function QuickStockAdjustment({ product }: Props) {
   };
 
   const scheduleConfirmation = () => {
-    clearConfirmationTimer();
-
     if (pendingDeltaRef.current === 0) {
       resetPreview();
       return;
     }
-
-    confirmationTimer.current = window.setTimeout(() => {
-      confirmationTimer.current = null;
-      requestConfirmation();
-    }, CONFIRMATION_DEBOUNCE_MS);
+    requestConfirmation();
   };
-
-  useEffect(() => {
-    return () => {
-      if (confirmationTimer.current !== null) {
-        window.clearTimeout(confirmationTimer.current);
-      }
-    };
-  }, []);
 
   const decrement = useQuickStockAdjustment({
     onRepeat: () => applyStep(-1),

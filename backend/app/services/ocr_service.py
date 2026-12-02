@@ -575,6 +575,8 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
     """
     processed_bytes = _preprocess_invoice_image(image_bytes)
     token = settings.DONGI_OCR_TOKEN
+    if not token:
+        raise RuntimeError("DONGI_OCR_NOT_CONFIGURED")
     urls = [settings.DONGI_OCR_URL, settings.DONGI_OCR_PUBLIC_URL]
 
     boundary = "----TanzimOcrFormBoundary" + base64.b64encode(b"tanzim").decode()
@@ -604,8 +606,11 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
             req = urllib.request.Request(url, data=multipart_body, headers=headers, method="POST")
             with urllib.request.urlopen(req, timeout=35) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-                if "markdown" in data and data["markdown"]:
-                    return str(data["markdown"])
+                result = data.get("markdown") or data.get("text") or data.get("result")
+                if isinstance(result, dict):
+                    result = result.get("markdown") or result.get("text")
+                if result:
+                    return str(result)
         except Exception as exc:
             logger.warning("OCR call to %s failed: %s", url, exc)
             last_error = exc

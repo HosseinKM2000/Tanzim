@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Badge, Callout, Dialog, Flex, Grid, Select, Text, TextField } from "@radix-ui/themes";
+import { Bell, Check, Coins, Layers3, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button/button";
 import { useCategories } from "@/features/setting/mutations/use-categories";
@@ -96,20 +97,25 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
   };
 
   return <><Dialog.Root open={open} onOpenChange={changeOpen}>
-    <Dialog.Content dir="rtl" maxWidth="620px" className="max-h-[calc(100dvh-2rem-env(safe-area-inset-bottom))] w-[calc(100vw-2rem)] overflow-y-auto">
-      <Dialog.Title>
-        <Flex align="center" gap="2">
-          ویرایش گروهی محصولات
-          <Badge color="violet">{selectedIds.length.toLocaleString("fa-IR")} محصول</Badge>
-        </Flex>
-      </Dialog.Title>
+    <Dialog.Content dir="rtl" maxWidth="700px" className="bulk-edit-dialog">
+      <header className="bulk-edit-dialog__header">
+        <div className="bulk-edit-dialog__heading">
+          <Dialog.Title className="bulk-edit-dialog__title">ویرایش گروهی محصولات</Dialog.Title>
+          <Badge color="violet" size="2" className="bulk-edit-dialog__count">{selectedIds.length.toLocaleString("fa-IR")} محصول</Badge>
+        </div>
+        <Dialog.Close>
+          <button type="button" className="bulk-edit-dialog__close" aria-label="بستن ویرایش گروهی" disabled={mutation.isPending}>
+            <X size={22} aria-hidden="true" />
+          </button>
+        </Dialog.Close>
+      </header>
       <Dialog.Description className="sr-only">فقط فیلدهایی که مقدار می‌گیرند تغییر می‌کنند.</Dialog.Description>
-      <Flex direction="column" gap="4" mt="5">
-        <Grid columns={{ initial: "1", sm: "2" }} gap="4" align="start">
-          <Flex direction="column" gap="2">
-            <Text as="label" htmlFor="bulk-category" size="2" weight="medium">دسته‌بندی</Text>
+      <div className="bulk-edit-dialog__body">
+        <Grid columns={{ initial: "1", sm: "2" }} gap="4" align="start" className="bulk-edit-dialog__grid">
+          <Flex direction="column" gap="2" className="bulk-edit-dialog__field">
+            <Text as="label" htmlFor="bulk-category" size="2" weight="bold" className="bulk-edit-dialog__label"><Layers3 aria-hidden="true" />دسته‌بندی</Text>
             <Select.Root value={category} onValueChange={(value) => setCategory(value as BulkCategoryChoice)}>
-              <Select.Trigger id="bulk-category" aria-label="دسته‌بندی جدید" />
+              <Select.Trigger id="bulk-category" aria-label="دسته‌بندی جدید" className="bulk-edit-dialog__control" />
               <Select.Content>
                 <Select.Item value="unchanged">بدون تغییر</Select.Item>
                 <Select.Item value="remove">حذف دسته‌بندی</Select.Item>
@@ -117,16 +123,16 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
               </Select.Content>
             </Select.Root>
           </Flex>
-          <Flex direction="column" gap="2">
-            <Text as="label" htmlFor="bulk-price" size="2" weight="medium">افزایش قیمت</Text>
-            <TextField.Root id="bulk-price" value={price} inputMode="numeric" placeholder="بدون تغییر" onChange={(event) => setPrice(formatGroupedIntegerText(event.target.value))}>
+          <Flex direction="column" gap="2" className="bulk-edit-dialog__field">
+            <Text as="label" htmlFor="bulk-price" size="2" weight="bold" className="bulk-edit-dialog__label"><Coins aria-hidden="true" />افزایش قیمت</Text>
+            <TextField.Root id="bulk-price" value={price} inputMode="numeric" placeholder="بدون تغییر" className="bulk-edit-dialog__control" onChange={(event) => setPrice(formatGroupedIntegerText(event.target.value))}>
               <TextField.Slot side="right">تومان</TextField.Slot>
             </TextField.Root>
           </Flex>
-          <Flex direction="column" gap="2">
-            <Text size="2" weight="medium">وضعیت هشدار موجودی</Text>
+          <Flex direction="column" gap="2" className="bulk-edit-dialog__field">
+            <Text size="2" weight="bold" className="bulk-edit-dialog__label"><TriangleAlert aria-hidden="true" />وضعیت هشدار موجودی</Text>
             <Select.Root value={alert} onValueChange={(value) => setAlert(value as BulkAlertChoice)}>
-              <Select.Trigger aria-label="وضعیت هشدار موجودی" />
+              <Select.Trigger aria-label="وضعیت هشدار موجودی" className="bulk-edit-dialog__control" />
               <Select.Content>
                 <Select.Item value="unchanged">بدون تغییر</Select.Item>
                 <Select.Item value="enable">فعال</Select.Item>
@@ -134,14 +140,17 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
               </Select.Content>
             </Select.Root>
           </Flex>
-          <LowStockThresholdField id="bulk-low-stock-threshold" value={threshold} optional onValueChange={setThreshold} />
+          <div className="bulk-edit-dialog__field bulk-edit-dialog__threshold">
+            <Bell className="bulk-edit-dialog__threshold-icon" aria-hidden="true" />
+            <LowStockThresholdField id="bulk-low-stock-threshold" value={threshold} optional onValueChange={setThreshold} />
+          </div>
         </Grid>
         {error && <Callout.Root color="red" role="alert"><Callout.Text>{error}</Callout.Text></Callout.Root>}
-      </Flex>
-      <Flex justify="end" gap="2" mt="5" wrap="wrap-reverse">
-        <Dialog.Close><Button variant="soft" color="gray" disabled={mutation.isPending}>انصراف</Button></Dialog.Close>
-        <Button intent="positive" disabled={!effective} loading={mutation.isPending} onClick={() => void submit()}>اعمال تغییرات</Button>
-      </Flex>
+      </div>
+      <footer className="bulk-edit-dialog__actions">
+        <Button intent="positive" className="bulk-edit-dialog__submit" rightIcon={<Check size={20} aria-hidden="true" />} disabled={!effective} loading={mutation.isPending} onClick={() => void submit()}>اعمال تغییرات</Button>
+        <Dialog.Close><Button variant="soft" color="gray" className="bulk-edit-dialog__cancel" disabled={mutation.isPending}>انصراف</Button></Dialog.Close>
+      </footer>
     </Dialog.Content>
   </Dialog.Root>
   <ConfirmDialog

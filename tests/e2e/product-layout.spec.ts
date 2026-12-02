@@ -464,6 +464,7 @@ test("product form order, mode accent, and fixed-navigation clearance remain vis
   const submit = page.getByRole("button", { name: "ثبت محصول", exact: true });
   await expect(submit).toHaveCount(1);
   await expect(submit).toHaveAttribute("data-floating", "true");
+  await expect(submit).toHaveText("ثبت");
   const floatingSubmitBox = (await submit.boundingBox())!;
   expect(floatingSubmitBox.x).toBeGreaterThanOrEqual(12);
   expect(floatingSubmitBox.x).toBeLessThanOrEqual(24);
@@ -482,7 +483,7 @@ test("product form order, mode accent, and fixed-navigation clearance remain vis
   await expect(submit).toBeInViewport();
 
   await main.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-  await expect(submit).toHaveAttribute("data-floating", "false");
+  await expect(submit).toHaveAttribute("data-floating", "true");
   const submitBox = await submit.boundingBox();
   const navigationBox = await page.getByRole("navigation", { name: "ناوبری اصلی" }).boundingBox();
   expect(submitBox!.y + submitBox!.height).toBeLessThanOrEqual(navigationBox!.y);
@@ -503,6 +504,7 @@ test("product form order, mode accent, and fixed-navigation clearance remain vis
   await page.locator(".product-barcode-card").scrollIntoViewIfNeeded();
   const editSubmit = page.getByRole("button", { name: "ثبت تغییرات", exact: true });
   await expect(editSubmit).toHaveAttribute("data-floating", "true");
+  await expect(editSubmit).toHaveText("ذخیره");
   await expect(editSubmit).toBeInViewport();
   const cameraButton = page.getByRole("button", { name: "اسکن بارکد با دوربین", exact: true });
   await expect(cameraButton).toBeVisible();

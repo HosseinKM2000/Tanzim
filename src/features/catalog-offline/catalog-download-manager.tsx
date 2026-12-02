@@ -86,7 +86,7 @@ export function CatalogDownloadManager() {
   if (!status.data?.offline_families_v1_enabled) return <Box dir="rtl" className="mx-auto max-w-5xl"><Callout.Root color="gray"><Callout.Text>قابلیت کاتالوگ آفلاین در این محیط فعال نیست.</Callout.Text></Callout.Root></Box>;
 
   return <Box dir="rtl" className="mx-auto max-w-5xl space-y-5">
-    <PageGuide section="تنظیمات" sectionTo="/setting" title="کاتالوگ و تصاویر آفلاین" description="دانلود خانواده‌ای، توقف، ادامه، ترمیم و حذف نسخه‌های محلی." icon={DownloadIcon} helpTopic="catalog" />
+    <PageGuide section="ابزارها" sectionTo="/tools" title="بسته‌های آفلاین کاتالوگ" description="دانلود خانواده‌ای، توقف، ادامه، ترمیم و حذف نسخه‌های محلی." icon={DownloadIcon} helpTopic="catalog" />
     {!scopeKey && <Callout.Root color="red"><Callout.Text>دسترسی فعال فروشگاه برای مدیریت کاتالوگ لازم است.</Callout.Text></Callout.Root>}
     {!networkService.isOnline() && <Callout.Root color="amber"><Callout.Text>در حالت آفلاین فقط مدیریت دانلودهای موجود در دسترس است.</Callout.Text></Callout.Root>}
     <>

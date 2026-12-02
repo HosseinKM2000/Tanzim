@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Theme } from "@radix-ui/themes";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -45,7 +45,6 @@ describe("QuickStockAdjustment confirmation", () => {
     expect(decrease).toHaveClass("rt-variant-outline");
     fireEvent.keyDown(increase, { key: "Enter" });
     fireEvent.keyUp(increase, { key: "Enter" });
-    act(() => vi.advanceTimersByTime(1_000));
 
     expect(screen.getByRole("alertdialog")).toHaveTextContent("موجودی فعلی");
     expect(screen.getByRole("alertdialog")).toHaveTextContent("موجودی جدید");

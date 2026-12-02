@@ -1,5 +1,5 @@
 {
-  "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv/Scripts/python.exe",
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
   "python.terminal.activateEnvironment": true,
   "python.analysis.extraPaths": [
     "${workspaceFolder}/backend"
@@ -12,5 +12,18 @@
   "python.testing.unittestEnabled": false,
   "python.testing.pytestEnabled": true,
   "typescript.tsdk": "node_modules/typescript/lib",
-  "editor.tabSize": 2
+  "editor.tabSize": 2,
+  "workbench.colorCustomizations": {
+    "activityBar.background": "#0F3328",
+    "titleBar.activeBackground": "#164838",
+    "titleBar.activeForeground": "#F5FCFA",
+    "titleBar.inactiveBackground": "#0F3328",
+    "titleBar.inactiveForeground": "#F5FCFA",
+    "statusBar.background": "#0F3328",
+    "statusBar.foreground": "#F5FCFA",
+    "statusBar.debuggingBackground": "#0F3328",
+    "statusBar.debuggingForeground": "#F5FCFA",
+    "statusBar.noFolderBackground": "#0F3328",
+    "statusBar.noFolderForeground": "#F5FCFA"
+  }
 }

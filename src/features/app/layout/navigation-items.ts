@@ -2,7 +2,7 @@ import type { User } from "@/features/auth/types";
 import { isAdmin } from "@/shared/access/authorization";
 import { accessState, type EntitlementEvaluation } from "@/shared/access/access-state";
 import type { DomainToolId } from "@/shared/access/tools";
-import { ActivityLogIcon, ArchiveIcon, BookmarkIcon, ClipboardIcon, CubeIcon, DashboardIcon, DownloadIcon, FileTextIcon, GearIcon, LayersIcon, LockClosedIcon, MagnifyingGlassIcon, MixIcon, MixerHorizontalIcon, PersonIcon, QuestionMarkCircledIcon, ReloadIcon, StarIcon, UploadIcon } from "@radix-ui/react-icons";
+import { ActivityLogIcon, ArchiveIcon, BookmarkIcon, ClipboardIcon, CubeIcon, DashboardIcon, DownloadIcon, FileTextIcon, GearIcon, LayersIcon, LockClosedIcon, MixIcon, MixerHorizontalIcon, PersonIcon, QuestionMarkCircledIcon, ReloadIcon, StarIcon, UploadIcon } from "@radix-ui/react-icons";
 import type { ComponentType } from "react";
 
 export type NavigationGroup = "primary" | "settings" | "tools" | "management";
@@ -28,7 +28,6 @@ export const settingsNavigationItems = [
   { id: "roles", label: "نقش‌ها", description: "نقش‌های مجموعه و مجوزهای هر نقش", to: "/setting/roles", icon: LockClosedIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "sync", label: "همگام‌سازی", description: "وضعیت اتصال، صف تغییرات، آخرین رویدادها و خطاهای همگام‌سازی", to: "/setting/sync", icon: ReloadIcon, group: "settings" },
   { id: "local-backup", label: "فایل پشتیبان محلی", description: "ذخیره و بازیابی نسخه کامل داده‌ها روی همین دستگاه", to: "/setting/backup", icon: ArchiveIcon, group: "settings", ownerOnly: true },
-  { id: "catalog-images", toolId: "catalog", label: "کاتالوگ آفلاین", description: "دانلود و مدیریت خانواده‌ها و تصاویر مرجع", to: "/setting/catalog-images", icon: DownloadIcon, group: "settings" },
   { id: "subscription", label: "اشتراک", description: "طرح، محدودیت‌ها و وضعیت اشتراک مجموعه", to: "/setting/subscription", icon: StarIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "app-update", label: "بروزرسانی", description: "بررسی و نصب آخرین نسخه برنامه و مشاهده امکانات تازه", to: "/setting/update", icon: DownloadIcon, group: "settings" },
 ] as const satisfies readonly NavigationItem[];
@@ -36,14 +35,13 @@ export const settingsNavigationItems = [
 export const toolsNavigationItems = [
   { id: "invoices", storePermission: "invoices.view", capabilities: ["invoices.purchase", "invoices.sale"], label: "فاکتورها", description: "ثبت اتمیک خرید و فروش و تاریخچه غیرقابل‌ویرایش", to: "/tools/invoices", icon: FileTextIcon, group: "tools" },
   { id: "counterparties", storePermission: "counterparties.view", capabilities: ["invoices.purchase", "invoices.sale"], label: "طرف‌حساب‌ها", description: "افراد و مجموعه‌های طرف معامله خرید و فروش", to: "/tools/counterparties", icon: PersonIcon, group: "tools", requiresOnline: true },
-  { id: "scanner", toolId: "scanner", storePermission: "barcodes.lookup", label: "اسکنر", description: "جست‌وجو و عملیات امن موجودی با دوربین یا بارکدخوان", to: "/tools/scanner", icon: MagnifyingGlassIcon, group: "tools" },
   { id: "activity", label: "فعالیت مجموعه", description: "تغییرات تأییدشده و ردشده با نام انجام‌دهنده", to: "/tools/activity", icon: ActivityLogIcon, group: "tools", ownerOnly: true, requiresOnline: true },
   { id: "help", label: "راهنمای برنامه", description: "راهنمای کوتاه و مرحله‌به‌مرحله همه بخش‌های برنامه", to: "/tools/help", icon: QuestionMarkCircledIcon, group: "tools" },
-  { id: "import", toolId: "import", storePermission: "tools.import", label: "ورود از اکسل", description: "بررسی و ورود گروهی محصولات از فایل xlsx، با ذخیره محلی و پشتیبانی آفلاین", to: "/tools/import", icon: UploadIcon, group: "tools" },
+  { id: "import", toolId: "import", storePermission: "tools.import", label: "ورودی", description: "ورود گروهی اطلاعات از فایل Excel یا جریان آزمایشی اسکن دوربین", to: "/tools/import", icon: UploadIcon, group: "tools" },
+  { id: "export", toolId: "export", storePermission: "tools.export", label: "خروجی", description: "تهیه فایل از داده‌های محلی یا خروجی سرور", to: "/tools/export", icon: DownloadIcon, group: "tools" },
   { id: "labels", toolId: "labels", storePermission: "labels.manage", label: "برچسب‌ها", description: "ساخت برچسب‌های شخصی و اختصاص چند برچسب به هر محصول", to: "/tools/labels", icon: BookmarkIcon, group: "tools" },
   { id: "categories", toolId: "categories", storePermission: "categories.manage", label: "دسته‌ها", description: "مدیریت دسته‌بندی‌های موجودی، با پشتیبانی آفلاین", to: "/tools/categories", icon: LayersIcon, group: "tools" },
-  { id: "export", toolId: "export", storePermission: "tools.export", label: "خروجی", description: "تهیه فایل از داده‌های محلی یا خروجی سرور", to: "/tools/export", icon: DownloadIcon, group: "tools" },
-  { id: "catalog", toolId: "catalog", storePermission: "tools.catalog", label: "کاتالوگ", description: "کنترل نمایش محصولات کاتالوگی در موجودی", to: "/tools/catalog", icon: ClipboardIcon, group: "tools" },
+  { id: "catalog", toolId: "catalog", storePermission: "tools.catalog", label: "کاتالوگ", description: "مرور محصولات حوزه کاری و مدیریت بسته‌های خانواده آفلاین", to: "/tools/catalog", icon: ClipboardIcon, group: "tools" },
   { id: "recovery", toolId: "recovery", label: "بازیابی", description: "همگام‌سازی تغییرات و تطبیق دوباره با نسخه سرور", to: "/tools/recovery", icon: ReloadIcon, group: "tools", requiresOnline: true },
 ] as const satisfies readonly NavigationItem[];
 
