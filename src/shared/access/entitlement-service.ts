@@ -25,11 +25,20 @@ async function verifyCurrentEntitlement(): Promise<boolean> {
     if (currentAfterUser?.id !== captured.id || (currentAfterUser.store_id ?? null) !== (captured.store_id ?? null)) {
       throw new Error("ENTITLEMENT_ACCOUNT_CHANGED");
     }
-    if (authoritativeUser.id !== captured.id || (authoritativeUser.store_id ?? null) !== (captured.store_id ?? null)) {
+    if (authoritativeUser.id !== captured.id) {
       throw new Error("ENTITLEMENT_RESPONSE_PARTITION_MISMATCH");
+    }
+    const storeChanged = (authoritativeUser.store_id ?? null) !== (captured.store_id ?? null);
+    if (storeChanged) {
+      (queryClient as { removeQueries?: () => void }).removeQueries?.();
     }
     accessState.saveUser(authoritativeUser);
     queryClient.setQueryData(authKeys.me, authoritativeUser);
+    if (storeChanged) {
+      void import("@/shared/lib/infrastructure/sync/sync-service")
+        .then(({ syncService }) => syncService.sync())
+        .catch(() => {});
+    }
     const entitlement = await apiFetch<Entitlement>("/plans/current");
     const user = accessState.user();
     if (!user || entitlement.user_id !== user.id || (entitlement.store_id ?? null) !== (user.store_id ?? null)) {

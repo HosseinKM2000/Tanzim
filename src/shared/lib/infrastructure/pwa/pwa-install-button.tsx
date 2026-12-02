@@ -143,9 +143,16 @@ export function PwaInstallButton({
         <Dialog.Title>نصب نسخه اپلیکیشن (PWA)</Dialog.Title>
         <Dialog.Description>
           {controller.isIos
-            ? "در Safari دکمه اشتراک‌گذاری (Share) را بزنید و سپس گزینه «Add to Home Screen» را انتخاب کنید."
+            ? "برای نصب تنظیم روی آیفون و آیپد (iOS) مراحل زیر را انجام دهید:"
             : "در منوی مرورگر (سه نقطه بالای صفحه در Chrome یا Edge) گزینه «Install app» یا «Add to Home screen» را انتخاب کنید تا تنظیم با آیکون اختصاصی روی دستگاه نصب شود."}
         </Dialog.Description>
+        {controller.isIos && (
+          <ol className="mt-3 list-decimal pr-5 space-y-1 text-sm leading-6">
+            <li>صفحه را در مرورگر <strong>Safari</strong> باز کنید.</li>
+            <li>دکمه اشتراک‌گذاری (<strong>Share</strong>) پایین صفحه را لمس کنید.</li>
+            <li>گزینه <strong>Add to Home Screen</strong> و سپس <strong>Add</strong> را بزنید.</li>
+          </ol>
+        )}
         <Flex justify="end" mt="5">
           <Dialog.Close><Button>متوجه شدم</Button></Dialog.Close>
         </Flex>
@@ -197,10 +204,15 @@ export function PwaInstallPromotion({ visible = true }: { visible?: boolean } = 
         </button>
       </aside>
       <Dialog.Content maxWidth="420px" dir="rtl">
-        <Dialog.Title>افزودن به صفحهٔ اصلی</Dialog.Title>
+        <Dialog.Title>نصب تنظیم روی آیفون و آیپد (iOS)</Dialog.Title>
         <Dialog.Description>
-          در Safari دکمهٔ اشتراک‌گذاری را بزنید و سپس «Add to Home Screen» را انتخاب کنید.
+          تنظیم به‌صورت وب‌اپلیکیشن (PWA) بدون نیاز به اپ‌استور روی آیفون نصب می‌شود:
         </Dialog.Description>
+        <ol className="mt-3 list-decimal pr-5 space-y-1 text-sm leading-6">
+          <li>این آدرس را در مرورگر <strong>Safari</strong> باز کنید.</li>
+          <li>آیکون اشتراک‌گذاری (<strong>Share</strong>) را در پایین صفحه لمس کنید.</li>
+          <li>گزینه <strong>Add to Home Screen</strong> و سپس <strong>Add</strong> را بزنید.</li>
+        </ol>
         <Flex justify="end" mt="5">
           <Dialog.Close><Button>متوجه شدم</Button></Dialog.Close>
         </Flex>
