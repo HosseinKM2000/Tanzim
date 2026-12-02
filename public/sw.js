@@ -135,6 +135,35 @@ self.addEventListener("message", (event) => {
   }
 });
 
+async function matchCachedShell() {
+  const activeCache = await caches.open(CACHE_NAME);
+  return (
+    (await activeCache.match(scoped("index.html"))) ||
+    (await activeCache.match(scoped("./"))) ||
+    (await caches.match(scoped("index.html"), { ignoreVary: true })) ||
+    (await caches.match(scoped("./"), { ignoreVary: true })) ||
+    Response.error()
+  );
+}
+
+async function handleNavigationRequest(request) {
+  if (self.navigator && self.navigator.onLine === false) {
+    return matchCachedShell();
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const response = await fetch(request, { signal: controller.signal });
+    if (response.ok) return response;
+  } catch {
+    // Fall back to cached shell on offline/timeout/network failure.
+  } finally {
+    clearTimeout(timer);
+  }
+  return matchCachedShell();
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -155,12 +184,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).catch(async () => {
-        const activeCache = await caches.open(CACHE_NAME);
-        return (await activeCache.match(scoped("index.html"))) || Response.error();
-      }),
-    );
+    event.respondWith(handleNavigationRequest(request));
     return;
   }
 
@@ -168,7 +192,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request, { cache: "no-store" }).catch(async () => {
         const activeCache = await caches.open(CACHE_NAME);
-        return activeCache.match(request);
+        return (await activeCache.match(request)) || Response.error();
       }),
     );
     return;
@@ -182,12 +206,16 @@ self.addEventListener("fetch", (event) => {
     caches.match(request, { ignoreVary: true }).then(async (cached) => {
       if (cached) return cached;
 
-      const response = await fetch(request);
-      if (response.ok) {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.put(request, response.clone());
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch {
+        return Response.error();
       }
-      return response;
     }),
   );
 });

@@ -52,7 +52,9 @@ async function verifyCurrentEntitlement(): Promise<boolean> {
   } catch (error) {
     // A connection that disappears mid-verification may continue using the
     // last valid offline snapshot. Other failures stay verification-gated.
-    if (networkService.isOffline() || error instanceof TypeError) {
+    const status = (error as { status?: number } | null)?.status;
+    const isTransientGatewayError = typeof status === "number" && status >= 502 && status <= 504;
+    if (networkService.isOffline() || error instanceof TypeError || isTransientGatewayError) {
       accessState.useOfflineSnapshot();
     }
     throw error;
