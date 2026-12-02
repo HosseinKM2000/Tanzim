@@ -19,8 +19,10 @@ import { startBackupAutomation } from "@/features/backup/services/backup-bootstr
 import { appUpdateService } from "@/features/app-update/services/app-update.service";
 import { db } from "@/shared/lib/infrastructure/storage/db";
 import { installRemoteErrorHandlers } from "@/shared/lib/diagnostics/remote-logger";
+import { installSelectScrollGuard } from "@/shared/ui/select-scroll-guard";
 
 installRemoteErrorHandlers();
+installSelectScrollGuard();
 
 const router = createRouter({
   routeTree,

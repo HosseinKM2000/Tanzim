@@ -681,6 +681,11 @@ html { font-size: 16px; }
 
 .rt-SelectItem[data-highlighted] { translate: -2px 0; }
 
+.rt-SelectTrigger,
+[role="combobox"] {
+  touch-action: pan-y;
+}
+
 @keyframes app-route-enter {
   from { opacity: .76; translate: 0 5px; }
   to { opacity: 1; translate: 0 0; }
