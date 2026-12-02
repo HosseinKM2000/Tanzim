@@ -90,7 +90,7 @@ def auth_config(db: DbSession):
     from ..services.platform_config_service import get_platform_setting
     from ..config import settings
     return {
-        "bale_enabled": bool(settings.BALE_BOT_TOKEN),
+        "bale_enabled": bool((settings.POLMSG_BASE_URL and settings.POLMSG_SECRET) or settings.BALE_BOT_TOKEN),
         "otp_enabled": bool(get_platform_setting(db, "otp_enabled", False)),
         "registration_enabled": bool(get_platform_setting(db, "registration_enabled", True)),
     }

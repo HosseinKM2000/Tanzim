@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import logging
 import secrets
 from typing import Any
+import urllib.request
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -64,6 +66,44 @@ def hash_otp_code(phone: str, code: str) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _send_bale_via_polmsg(phone: str, code: str) -> bool:
+    """Send Bale OTP directly from the configured PolMsg Bale account."""
+    if not (settings.POLMSG_BASE_URL and settings.POLMSG_SECRET):
+        return False
+    e164 = "+98" + phone[1:] if phone.startswith("09") else phone
+    url = f"{settings.POLMSG_BASE_URL}{settings.POLMSG_SEND_PATH}"
+    body = json.dumps(
+        {
+            "platform": "bale",
+            "phone": e164,
+            "text": f"کد تایید ورود به تنظیم: {code}\nاین کد تا ۳ دقیقه معتبر است.",
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {settings.POLMSG_SECRET}",
+            "Content-Type": "application/json",
+            "Idempotency-Key": f"tz-bale-{phone}-{uuid4().hex[:12]}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        res_bale = (data.get("results") or {}).get("bale")
+        if isinstance(res_bale, dict) and res_bale.get("ok") is True:
+            return True
+        if data.get("ok") is True and "bale" in (data.get("delivered") or []):
+            return True
+        logger.warning("PolMsg Bale OTP non-delivered response: %s", data)
+        return False
+    except Exception as exc:
+        logger.warning("PolMsg Bale OTP failed: %s", exc)
+        return False
+
+
 def request_otp(
     db: Session,
     phone_raw: str,
@@ -78,7 +118,8 @@ def request_otp(
             detail=str(err),
         ) from err
 
-    if channel == "bale" and not settings.BALE_BOT_TOKEN:
+    has_polmsg = bool(settings.POLMSG_BASE_URL and settings.POLMSG_SECRET)
+    if channel == "bale" and not has_polmsg and not settings.BALE_BOT_TOKEN:
         raise HTTPException(503, detail="درگاه بله هنوز فعال نشده است.")
     now = _now()
 
@@ -141,7 +182,8 @@ def request_otp(
     code_hash = hash_otp_code(phone, code)
     expires_at = now + timedelta(seconds=OTP_EXPIRY_SECONDS)
 
-    challenge = secrets.token_urlsafe(24) if channel == "bale" else None
+    use_bale_bot_fallback = channel == "bale" and not has_polmsg
+    challenge = secrets.token_urlsafe(24) if use_bale_bot_fallback else None
     record = LoginOtpCode(
         bale_challenge_hash=hashlib.sha256(challenge.encode()).hexdigest() if challenge else None,
         phone=phone,
@@ -155,6 +197,33 @@ def request_otp(
     )
     db.add(record)
     db.commit()
+
+    if channel == "bale" and has_polmsg:
+        if _send_bale_via_polmsg(phone, code):
+            return {
+                "success": True,
+                "cooldown": OTP_COOLDOWN_SECONDS,
+                "expires_in": OTP_EXPIRY_SECONDS,
+                "channel": "bale",
+                "message": "کد تایید به حساب بله شما ارسال شد.",
+            }
+        if settings.BALE_BOT_TOKEN:
+            fallback_challenge = secrets.token_urlsafe(24)
+            record.bale_challenge_hash = hashlib.sha256(fallback_challenge.encode()).hexdigest()
+            db.commit()
+            return {
+                "success": True,
+                "cooldown": OTP_COOLDOWN_SECONDS,
+                "expires_in": OTP_EXPIRY_SECONDS,
+                "bot_url": f"https://ble.ir/{settings.BALE_BOT_USERNAME}?start={fallback_challenge}",
+                "message": "در گفت‌وگوی خصوصی بازو، شماره خود را تأیید کنید.",
+            }
+        record.consumed_at = _now()
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ارسال کد از طریق بله ناموفق بود. لطفاً گزینه پیامک را امتحان کنید.",
+        )
 
     if challenge:
         return {"success": True, "cooldown": OTP_COOLDOWN_SECONDS, "expires_in": OTP_EXPIRY_SECONDS,
