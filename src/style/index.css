@@ -952,6 +952,74 @@ select[aria-invalid="true"],
   background: var(--product-form-accent-soft);
 }
 
+.pill-tabs {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: .35rem;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--product-form-accent, var(--gray-9)) 16%, var(--gray-a5));
+  background: color-mix(in srgb, var(--color-panel-solid) 88%, var(--product-form-accent-soft, var(--gray-a3)));
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.pill-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pill-tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: .4rem .95rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--gray-11);
+  font-size: .875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.pill-tab:hover {
+  color: var(--gray-12);
+  background: color-mix(in srgb, var(--product-form-accent-soft, var(--gray-a3)) 65%, transparent);
+}
+
+.pill-tab[data-active="true"] {
+  background: var(--product-form-accent, var(--accent-9));
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--product-form-accent, var(--accent-9)) 28%, transparent);
+}
+
+.pill-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--product-form-accent, var(--accent-9)) 60%, transparent);
+  outline-offset: 2px;
+}
+
+.product-form-tab-panel {
+  animation: product-form-tab-enter 160ms var(--app-motion-ease-out, ease-out);
+}
+
+@keyframes product-form-tab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .product-form-config-card {
   height: 100%;
   border-color: color-mix(in srgb, var(--product-form-accent) 28%, var(--gray-a5));

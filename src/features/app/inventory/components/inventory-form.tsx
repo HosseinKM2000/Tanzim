@@ -33,12 +33,33 @@ import { productPriceMarginWarning } from "../domain/product-validation";
 import { shouldFloatProductAction } from "./product-action-docking";
 import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
+import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
+
+export type ProductFormTab = "main" | "barcode" | "details" | "inventory" | "history";
+
+const FIELD_TAB_MAP: Record<string, ProductFormTab> = {
+  custom_label: "main",
+  quantity: "main",
+  sale_price: "main",
+  purchase_price: "main",
+  price: "main",
+  category_id: "main",
+  image_url: "main",
+  note: "details",
+  label_ids: "details",
+  low_stock_threshold: "inventory",
+  low_stock_alert: "inventory",
+  is_hidden: "inventory",
+  catalog_product: "inventory",
+};
 
 type ProductFormMode = "create" | "edit" | "view";
 type ProductFormProps = {
   mode: ProductFormMode;
 
   initial?: Product;
+
+  initialTab?: ProductFormTab;
 
   submitting?: boolean;
 
@@ -54,6 +75,7 @@ type ProductFormProps = {
 export function ProductForm({
   mode,
   initial,
+  initialTab = "main",
   submitting = false,
   errorMessage,
   onSubmit,
@@ -74,8 +96,19 @@ export function ProductForm({
   const [pendingBarcodeMeaning, setPendingBarcodeMeaning] = useState<BarcodeMeaning>("unit");
   const [actionDocked, setActionDocked] = useState(mode !== "view");
   const [confirmClearDraftOpen, setConfirmClearDraftOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<ProductFormTab>(() =>
+    initialTab === "history" && !initial ? "main" : initialTab,
+  );
   const actionAnchorRef = useRef<HTMLDivElement>(null);
   const clearDraftRef = useRef<() => Promise<void>>(async () => {});
+
+  const formTabs: PillTabItem<ProductFormTab>[] = [
+    { id: "main", label: "اطلاعات اصلی" },
+    { id: "barcode", label: "بارکد و شناسه‌ها" },
+    { id: "details", label: "اطلاعات تکمیلی" },
+    { id: "inventory", label: "مدیریت موجودی" },
+    ...(initial ? [{ id: "history" as const, label: "سوابق و اطلاعات ثبت" }] : []),
+  ];
 
   useEffect(() => {
     if (mode === "view" || !actionAnchorRef.current) return;
@@ -109,6 +142,11 @@ export function ProductForm({
 
     initialValues: createProductInitialValues(initial),
 
+    onValidationError(firstField) {
+      const targetTab = FIELD_TAB_MAP[firstField];
+      if (targetTab) setActiveTab(targetTab);
+    },
+
     onSubmit(values) {
       const trimmedLabel = values.custom_label?.trim() ?? null;
       const trimmedNote = values.note?.trim() || null;
@@ -134,6 +172,7 @@ export function ProductForm({
     displaySalePrice: string;
     displayPurchasePrice: string;
     pendingBarcodes: PendingBarcodeInput[];
+    activeTab?: ProductFormTab;
   };
 
   const draft = usePersistentDraft<ProductDraftPayload>({
@@ -156,6 +195,9 @@ export function ProductForm({
       setDisplaySalePrice(payload.displaySalePrice);
       setDisplayPurchasePrice(payload.displayPurchasePrice);
       setPendingBarcodes(payload.pendingBarcodes ?? []);
+      if (payload.activeTab && formTabs.some((tab) => tab.id === payload.activeTab)) {
+        setActiveTab(payload.activeTab);
+      }
     },
   });
 
@@ -168,8 +210,9 @@ export function ProductForm({
       displaySalePrice,
       displayPurchasePrice,
       pendingBarcodes,
+      activeTab,
     });
-  }, [mode, form.isDirty, form.values, displaySalePrice, displayPurchasePrice, pendingBarcodes, draft.scheduleSave]);
+  }, [mode, form.isDirty, form.values, displaySalePrice, displayPurchasePrice, pendingBarcodes, activeTab, draft.scheduleSave]);
 
   const imagePath =
     form.values.image_url ??
@@ -330,272 +373,349 @@ export function ProductForm({
           </Callout.Root>
         )}
 
-        <Grid columns={{ initial: "1", md: "3" }} gap="5" mt="5">
-          {initial?.is_catalog_backed && (
-            <Card className="md:col-span-3" size="2">
-              <Text as="div" weight="bold" mb="3">
-                اطلاعات کاتالوگ (فقط خواندنی)
-              </Text>
-              <Grid columns={{ initial: "1", md: "2" }} gap="4">
-                <FormField id="catalog_name" label="نام کاتالوگ">
-                  <TextInput
-                    size="3"
-                    value={form.values.catalog_product?.name ?? ""}
-                    disabled
-                  />
-                </FormField>
-                <FormField id="brand" label="برند">
-                  <TextInput
-                    size="3"
-                    value={form.values.catalog_product?.brand ?? ""}
-                    disabled
-                  />
-                </FormField>
-                <Box className="md:col-span-2">
-                  <FormField id="catalog_description" label="توضیحات کاتالوگ">
-                    <TextAreaInput
-                      size="3"
-                      value={form.values.catalog_product?.description ?? ""}
-                      disabled
-                    />
-                  </FormField>
-                </Box>
-              </Grid>
-            </Card>
-          )}
+        <Box mt="4">
+          <PillTabs
+            tabs={formTabs}
+            value={activeTab}
+            onValueChange={setActiveTab}
+            ariaLabel="بخش‌های فرم محصول"
+          />
+        </Box>
 
-          {/* Custom Label */}
-
-          <FormField
-            id="custom_label"
-            label={initial?.is_catalog_backed ? "لیبل سفارشی" : "نام محصول"}
-            error={form.errors.custom_label}
+        {activeTab === "main" && (
+          <Grid
+            id="pill-panel-main"
+            role="tabpanel"
+            aria-labelledby="pill-tab-main"
+            columns={{ initial: "1", md: "3" }}
+            gap="5"
+            mt="5"
+            className="product-form-tab-panel"
           >
-            <TextInput
-              size="3"
-              name="custom_label"
-              value={form.values.custom_label ?? ""}
-              placeholder="نام محصول"
-              onChange={form.handleChange}
-              disabled={readOnly}
-            />
-          </FormField>
-
-          {/* Quantity */}
-
-          <FormField id="quantity" label="تعداد" error={form.errors.quantity}>
-            <TextInput
-              size="3"
-              type="number"
-              min={0}
-              max={MAX_PRODUCT_QUANTITY}
-              name="quantity"
-              value={form.values.quantity}
-              placeholder="۰"
-              onFocus={(event) => {
-                if (Number(form.values.quantity) === 0) event.currentTarget.value = "";
-                else event.currentTarget.select();
-              }}
-              onBlur={(event) => {
-                if (event.currentTarget.value === "") form.setValue("quantity", 0);
-              }}
-              onChange={form.handleChange}
-              disabled={readOnly}
-            />
-          </FormField>
-
-          {canViewSalePrice ? <FormField id="sale_price" label="قیمت (تومان)" error={form.errors.sale_price}>
-            <TextInput
-              id="sale_price"
-              size="3"
-              type="text"
-              inputMode="numeric"
-              name="sale_price"
-              value={displaySalePrice}
-              placeholder="خالی یعنی نامشخص"
-              onChange={(event) => handlePriceChange("sale", event)}
-              disabled={readOnly || !canEditSalePrice}
-            />
-          </FormField> : null}
-
-          {canViewPurchasePrice ? <FormField id="purchase_price" label="قیمت خرید (تومان)" error={form.errors.purchase_price}>
-            <TextInput
-              id="purchase_price"
-              size="3"
-              type="text"
-              inputMode="numeric"
-              name="purchase_price"
-              value={displayPurchasePrice}
-              placeholder="خالی یعنی نامشخص"
-              onChange={(event) => handlePriceChange("purchase", event)}
-              disabled={readOnly || !canEditPurchasePrice}
-            />
-          </FormField> : null}
-
-          {priceMarginWarning ? (
-            <Box className="md:col-span-3">
-              <Callout.Root color="amber" dir="rtl" role="status">
-                <Callout.Text>{priceMarginWarning} (ثبت محصول همچنان مجاز است)</Callout.Text>
-              </Callout.Root>
-            </Box>
-          ) : null}
-
-          <FormField id="category_id" label="دسته‌بندی">
-            <SelectInput
-              size="3"
-              value={form.values.category_id == null ? "none" : String(form.values.category_id)}
-              onValueChange={(value) => form.setValue("category_id", value === "none" ? null : Number(value))}
-              options={[
-                {
-                  label: mode === "create" ? "انتخاب دسته‌بندی (اختیاری)" : "بدون دسته‌بندی",
-                  value: "none",
-                },
-                ...categoryOptions,
-              ]}
-              disabled={readOnly}
-            />
-          </FormField>
-
-          <Box className="md:col-span-3">
-            <FormField id="note" label="یادداشت و موقعیت در انبار (قفسه)">
-              <TextAreaInput
+            <FormField
+              id="custom_label"
+              label={initial?.is_catalog_backed ? "لیبل سفارشی" : "نام محصول"}
+              error={form.errors.custom_label}
+            >
+              <TextInput
                 size="3"
-                name="note"
-                value={form.values.note ?? ""}
-                placeholder="مثلاً: راهرو ۳، قفسه B-12، کد فنی معادل: 405-FB"
+                name="custom_label"
+                value={form.values.custom_label ?? ""}
+                placeholder="نام محصول"
                 onChange={form.handleChange}
                 disabled={readOnly}
               />
             </FormField>
-          </Box>
 
-          {initial && (
-            <>
-              <FormField id="created_at" label="تاریخ ایجاد">
-                <TextInput size="3" value={formatJalaliDateTime(form.values.created_at)} disabled />
-              </FormField>
-              <FormField id="updated_at" label="آخرین بروزرسانی">
-                <TextInput size="3" value={formatJalaliDateTime(form.values.updated_at)} disabled />
-              </FormField>
-            </>
-          )}
-
-          <Box className="md:col-span-3">
-            <ProductImageUpload
-              value={imagePreview}
-              onChange={handleImageChange}
-              disabled={readOnly}
-            />
-          </Box>
-
-          <Box className="md:col-span-3">
-            <FormField id="label_ids" label="برچسب‌ها">
-              {labels.length === 0 ? (
-                <Text size="2" color="gray">از بخش ابزارها، برچسب‌های مورد نیاز را بسازید.</Text>
-              ) : (
-                <ProductLabelsSelect
-                  labels={labels}
-                  selectedIds={form.values.label_ids}
-                  disabled={readOnly}
-                  onChange={(next) => form.setValue("label_ids", next)}
-                />
-              )}
+            <FormField id="quantity" label="تعداد" error={form.errors.quantity}>
+              <TextInput
+                size="3"
+                type="number"
+                min={0}
+                max={MAX_PRODUCT_QUANTITY}
+                name="quantity"
+                value={form.values.quantity}
+                placeholder="۰"
+                onFocus={(event) => {
+                  if (Number(form.values.quantity) === 0) event.currentTarget.value = "";
+                  else event.currentTarget.select();
+                }}
+                onBlur={(event) => {
+                  if (event.currentTarget.value === "") form.setValue("quantity", 0);
+                }}
+                onChange={form.handleChange}
+                disabled={readOnly}
+              />
             </FormField>
-          </Box>
 
-          <Box className="product-form-configurations md:col-span-3">
-            <Text as="div" size="3" weight="bold" mb="3">پیکربندی محصول</Text>
-            <Grid columns={{ initial: "1", lg: "3" }} gap="4" align="stretch">
-              <Card size="3" className="product-form-config-card rounded-3xl">
-                <Flex align="center" gap="3" mb="4">
-                  <Box className="card-title-icon" aria-hidden="true"><CubeIcon width="20" height="20" /></Box>
-                  <Text weight="bold">بسته‌بندی</Text>
-                </Flex>
-                <Flex direction="column" gap="4">
-                  <FormField id="is_packaged" label="محصول به‌صورت بسته‌ای عرضه می‌شود؟">
-                    <Box pt="2">
-                      <SwitchInput checked={packaging.is_packaged} disabled={packagingReadOnly} onCheckedChange={setPackagingEnabled} />
-                    </Box>
-                  </FormField>
-                  {packaging.is_packaged && (
-                    <FormField id="pack_size" label="تعداد در هر بسته" error={!validPackSize(packaging.pack_size) ? "یک عدد صحیح بزرگ‌تر از صفر وارد کنید" : undefined}>
-                      <TextInput id="pack_size" type="number" min="1" step="1" inputMode="numeric" value={packaging.pack_size ?? ""} placeholder="برای نمونه: ۱۲" onChange={setPackSize} disabled={packagingReadOnly} />
-                    </FormField>
-                  )}
-                  {packageBreakdown && (
-                    <Flex direction="column" gap="1">
-                      <Text size="2"><Text color="gray">بسته کامل: </Text>{packageBreakdown.completePackages.toLocaleString("fa-IR")}</Text>
-                      <Text size="2"><Text color="gray">تعداد کل: </Text>{Number(form.values.quantity).toLocaleString("fa-IR")}</Text>
-                      {packageBreakdown.remainingUnits > 0 && <Text size="2" color="amber">واحد باقی‌مانده: {packageBreakdown.remainingUnits.toLocaleString("fa-IR")}</Text>}
-                    </Flex>
-                  )}
-                </Flex>
-              </Card>
+            {canViewSalePrice ? <FormField id="sale_price" label="قیمت (تومان)" error={form.errors.sale_price}>
+              <TextInput
+                id="sale_price"
+                size="3"
+                type="text"
+                inputMode="numeric"
+                name="sale_price"
+                value={displaySalePrice}
+                placeholder="خالی یعنی نامشخص"
+                onChange={(event) => handlePriceChange("sale", event)}
+                disabled={readOnly || !canEditSalePrice}
+              />
+            </FormField> : null}
 
-              <Card size="3" className="product-form-config-card rounded-3xl">
-                <Flex align="center" gap="3" mb="4">
-                  <Box className="card-title-icon" aria-hidden="true"><EyeOpenIcon width="20" height="20" /></Box>
-                  <Text weight="bold">نمایش محصول</Text>
-                </Flex>
-                <FormField id="is_hidden" label="محصول از فهرست مخفی باشد؟">
-                  <Box pt="2">
-                    <Switch checked={form.values.is_hidden} disabled={readOnly} onCheckedChange={(checked) => form.setValue("is_hidden", checked)} />
+            {canViewPurchasePrice ? <FormField id="purchase_price" label="قیمت خرید (تومان)" error={form.errors.purchase_price}>
+              <TextInput
+                id="purchase_price"
+                size="3"
+                type="text"
+                inputMode="numeric"
+                name="purchase_price"
+                value={displayPurchasePrice}
+                placeholder="خالی یعنی نامشخص"
+                onChange={(event) => handlePriceChange("purchase", event)}
+                disabled={readOnly || !canEditPurchasePrice}
+              />
+            </FormField> : null}
+
+            {priceMarginWarning ? (
+              <Box className="md:col-span-3">
+                <Callout.Root color="amber" dir="rtl" role="status">
+                  <Callout.Text>{priceMarginWarning} (ثبت محصول همچنان مجاز است)</Callout.Text>
+                </Callout.Root>
+              </Box>
+            ) : null}
+
+            <FormField id="category_id" label="دسته‌بندی">
+              <SelectInput
+                size="3"
+                value={form.values.category_id == null ? "none" : String(form.values.category_id)}
+                onValueChange={(value) => form.setValue("category_id", value === "none" ? null : Number(value))}
+                options={[
+                  {
+                    label: mode === "create" ? "انتخاب دسته‌بندی (اختیاری)" : "بدون دسته‌بندی",
+                    value: "none",
+                  },
+                  ...categoryOptions,
+                ]}
+                disabled={readOnly}
+              />
+            </FormField>
+
+            <Box className="md:col-span-3">
+              <ProductImageUpload
+                value={imagePreview}
+                onChange={handleImageChange}
+                disabled={readOnly}
+              />
+            </Box>
+          </Grid>
+        )}
+
+        {activeTab === "barcode" && (
+          <Grid
+            id="pill-panel-barcode"
+            role="tabpanel"
+            aria-labelledby="pill-tab-barcode"
+            columns={{ initial: "1", md: "3" }}
+            gap="5"
+            mt="5"
+            className="product-form-tab-panel"
+          >
+            {initial ? <BarcodeManager product={initial} readOnly={readOnly} tone="edit" /> : (
+              <Card size="3" className="product-barcode-card rounded-3xl md:col-span-3">
+                <Flex align="center" gap="3" className="product-barcode-header">
+                  <Box className="product-barcode-title-icon" aria-hidden="true"><TokensIcon width="24" height="24" /></Box>
+                  <Box>
+                    <Text as="div" size="5" weight="bold">بارکدها</Text>
+                    <Text as="div" size="2" color="gray">اختیاری؛ هر محصول می‌تواند چند شناسه داشته باشد.</Text>
                   </Box>
-                </FormField>
-              </Card>
-
-              <Card size="3" className="product-form-config-card rounded-3xl">
-                <Flex align="center" gap="3" mb="4">
-                  <Box className="card-title-icon" aria-hidden="true"><GearIcon width="20" height="20" /></Box>
-                  <Text weight="bold">هشدار کمبود موجودی</Text>
                 </Flex>
-                <Flex direction="column" gap="4">
-                  <FormField id="low_stock_alert" label="هشدار فعال باشد؟">
-                    <Box pt="2">
-                      <SwitchInput checked={form.values.low_stock_alert} disabled={readOnly} onCheckedChange={(checked) => form.setValue("low_stock_alert", checked)} />
+                <Box mt="4" className="product-barcode-composer">
+                  <Grid columns={{ initial: "1", sm: "2" }} gap="3" className="product-barcode-inputs">
+                    <Box>
+                      <Text as="div" size="2" weight="medium" mb="2">کد بارکد</Text>
+                      <BarcodeCaptureField value={pendingBarcodeValue} onValueChange={setPendingBarcodeValue} placeholder="اسکن یا ورود دستی" tone="create" />
                     </Box>
-                  </FormField>
-                  <LowStockThresholdField value={form.values.low_stock_threshold} disabled={readOnly} error={form.errors.low_stock_threshold} onValueChange={(value) => form.setValue("low_stock_threshold", Number(value || 0))} />
-                </Flex>
-              </Card>
-            </Grid>
-          </Box>
-
-          {initial ? <BarcodeManager product={initial} readOnly={readOnly} tone="edit" /> : (
-            <Card size="3" className="product-barcode-card rounded-3xl md:col-span-3">
-              <Flex align="center" gap="3" className="product-barcode-header">
-                <Box className="product-barcode-title-icon" aria-hidden="true"><TokensIcon width="24" height="24" /></Box>
-                <Box>
-                  <Text as="div" size="5" weight="bold">بارکدها</Text>
-                  <Text as="div" size="2" color="gray">اختیاری؛ هر محصول می‌تواند چند شناسه داشته باشد.</Text>
+                    <Box>
+                      <Text as="div" size="2" weight="medium" mb="2">مبنا</Text>
+                      <SelectInput value={pendingBarcodeMeaning} onValueChange={(next) => setPendingBarcodeMeaning(next as BarcodeMeaning)} options={[{ label: "یک واحد", value: "unit" }, { label: "یک بسته", value: "package" }]} />
+                    </Box>
+                  </Grid>
+                  <Flex direction="column" gap="2" mt="3">
+                    <Button className="product-barcode-add" type="button" variant="outline" color="green" disabled={!pendingBarcodeValue.trim()} onClick={() => {
+                      const scanQuantity = pendingBarcodeMeaning === "package" ? Number(packaging.pack_size) : 1;
+                      if (!Number.isSafeInteger(scanQuantity) || scanQuantity < 1) return toast.error("ابتدا تعداد واحد هر بسته را مشخص کنید");
+                      setPendingBarcodes((current) => [...current, { value: pendingBarcodeValue, source: "manufacturer", meaning: pendingBarcodeMeaning, scanQuantity }]);
+                      setPendingBarcodeValue("");
+                    }} leftIcon={<PlusIcon />}>افزودن کد موجود</Button>
+                    <Text size="1" color="gray">اگر کد موجود وارد نکنید، پس از ثبت موفق یک بارکد داخلی امن و دسته‌محور صادر می‌شود.</Text>
+                  </Flex>
                 </Box>
-              </Flex>
-              <Box mt="4" className="product-barcode-composer">
-                <Grid columns={{ initial: "1", sm: "2" }} gap="3" className="product-barcode-inputs">
-                  <Box>
-                    <Text as="div" size="2" weight="medium" mb="2">کد بارکد</Text>
-                    <BarcodeCaptureField value={pendingBarcodeValue} onValueChange={setPendingBarcodeValue} placeholder="اسکن یا ورود دستی" tone="create" />
-                  </Box>
-                  <Box>
-                    <Text as="div" size="2" weight="medium" mb="2">مبنا</Text>
-                    <SelectInput value={pendingBarcodeMeaning} onValueChange={(next) => setPendingBarcodeMeaning(next as BarcodeMeaning)} options={[{ label: "یک واحد", value: "unit" }, { label: "یک بسته", value: "package" }]} />
+                {pendingBarcodes.length ? <Flex direction="column" gap="2" mt="4" className="product-barcode-list">{pendingBarcodes.map((item, index) => <Flex key={`${item.value}-${index}`} justify="between" align="center" gap="3" className="product-barcode-row product-barcode-row--pending"><Box className="product-barcode-row-main"><Text as="div" weight="bold" dir="ltr">{item.value}</Text><Text as="div" size="1" color="gray">{item.meaning === "package" ? `بسته — هر اسکن ${item.scanQuantity.toLocaleString("fa-IR")} واحد` : "واحد — هر اسکن یک واحد"}</Text></Box><Button className="product-barcode-pending-remove" type="button" size="2" color="red" variant="soft" aria-label={`برداشتن بارکد ${item.value} از فرم`} onClick={() => setPendingBarcodes((current) => current.filter((_, currentIndex) => currentIndex !== index))}>برداشتن</Button></Flex>)}</Flex> : null}
+              </Card>
+            )}
+          </Grid>
+        )}
+
+        {activeTab === "details" && (
+          <Grid
+            id="pill-panel-details"
+            role="tabpanel"
+            aria-labelledby="pill-tab-details"
+            columns={{ initial: "1", md: "3" }}
+            gap="5"
+            mt="5"
+            className="product-form-tab-panel"
+          >
+            {initial?.is_catalog_backed && (
+              <Card className="md:col-span-3" size="2">
+                <Text as="div" weight="bold" mb="3">
+                  اطلاعات کاتالوگ (فقط خواندنی)
+                </Text>
+                <Grid columns={{ initial: "1", md: "2" }} gap="4">
+                  <FormField id="catalog_name" label="نام کاتالوگ">
+                    <TextInput
+                      size="3"
+                      value={form.values.catalog_product?.name ?? ""}
+                      disabled
+                    />
+                  </FormField>
+                  <FormField id="brand" label="برند">
+                    <TextInput
+                      size="3"
+                      value={form.values.catalog_product?.brand ?? ""}
+                      disabled
+                    />
+                  </FormField>
+                  <Box className="md:col-span-2">
+                    <FormField id="catalog_description" label="توضیحات کاتالوگ">
+                      <TextAreaInput
+                        size="3"
+                        value={form.values.catalog_product?.description ?? ""}
+                        disabled
+                      />
+                    </FormField>
                   </Box>
                 </Grid>
-                <Flex direction="column" gap="2" mt="3">
-                  <Button className="product-barcode-add" type="button" variant="outline" color="green" disabled={!pendingBarcodeValue.trim()} onClick={() => {
-                    const scanQuantity = pendingBarcodeMeaning === "package" ? Number(packaging.pack_size) : 1;
-                    if (!Number.isSafeInteger(scanQuantity) || scanQuantity < 1) return toast.error("ابتدا تعداد واحد هر بسته را مشخص کنید");
-                    setPendingBarcodes((current) => [...current, { value: pendingBarcodeValue, source: "manufacturer", meaning: pendingBarcodeMeaning, scanQuantity }]);
-                    setPendingBarcodeValue("");
-                  }} leftIcon={<PlusIcon />}>افزودن کد موجود</Button>
-                  <Text size="1" color="gray">اگر کد موجود وارد نکنید، پس از ثبت موفق یک بارکد داخلی امن و دسته‌محور صادر می‌شود.</Text>
-                </Flex>
-              </Box>
-              {pendingBarcodes.length ? <Flex direction="column" gap="2" mt="4" className="product-barcode-list">{pendingBarcodes.map((item, index) => <Flex key={`${item.value}-${index}`} justify="between" align="center" gap="3" className="product-barcode-row product-barcode-row--pending"><Box className="product-barcode-row-main"><Text as="div" weight="bold" dir="ltr">{item.value}</Text><Text as="div" size="1" color="gray">{item.meaning === "package" ? `بسته — هر اسکن ${item.scanQuantity.toLocaleString("fa-IR")} واحد` : "واحد — هر اسکن یک واحد"}</Text></Box><Button className="product-barcode-pending-remove" type="button" size="2" color="red" variant="soft" aria-label={`برداشتن بارکد ${item.value} از فرم`} onClick={() => setPendingBarcodes((current) => current.filter((_, currentIndex) => currentIndex !== index))}>برداشتن</Button></Flex>)}</Flex> : null}
-            </Card>
-          )}
+              </Card>
+            )}
 
-        </Grid>
+            <Box className="md:col-span-3">
+              <FormField id="note" label="یادداشت و موقعیت در انبار (قفسه)" error={form.errors.note}>
+                <TextAreaInput
+                  size="3"
+                  name="note"
+                  value={form.values.note ?? ""}
+                  placeholder="مثلاً: راهرو ۳، قفسه B-12، کد فنی معادل: 405-FB"
+                  onChange={form.handleChange}
+                  disabled={readOnly}
+                />
+              </FormField>
+            </Box>
+
+            <Box className="md:col-span-3">
+              <FormField id="label_ids" label="برچسب‌ها">
+                {labels.length === 0 ? (
+                  <Text size="2" color="gray">از بخش ابزارها، برچسب‌های مورد نیاز را بسازید.</Text>
+                ) : (
+                  <ProductLabelsSelect
+                    labels={labels}
+                    selectedIds={form.values.label_ids}
+                    disabled={readOnly}
+                    onChange={(next) => form.setValue("label_ids", next)}
+                  />
+                )}
+              </FormField>
+            </Box>
+          </Grid>
+        )}
+
+        {activeTab === "inventory" && (
+          <Grid
+            id="pill-panel-inventory"
+            role="tabpanel"
+            aria-labelledby="pill-tab-inventory"
+            columns={{ initial: "1", md: "3" }}
+            gap="5"
+            mt="5"
+            className="product-form-tab-panel"
+          >
+            <Box className="product-form-configurations md:col-span-3">
+              <Text as="div" size="3" weight="bold" mb="3">پیکربندی محصول</Text>
+              <Grid columns={{ initial: "1", lg: "3" }} gap="4" align="stretch">
+                <Card size="3" className="product-form-config-card rounded-3xl">
+                  <Flex align="center" gap="3" mb="4">
+                    <Box className="card-title-icon" aria-hidden="true"><CubeIcon width="20" height="20" /></Box>
+                    <Text weight="bold">بسته‌بندی</Text>
+                  </Flex>
+                  <Flex direction="column" gap="4">
+                    <FormField id="is_packaged" label="محصول به‌صورت بسته‌ای عرضه می‌شود؟">
+                      <Box pt="2">
+                        <SwitchInput checked={packaging.is_packaged} disabled={packagingReadOnly} onCheckedChange={setPackagingEnabled} />
+                      </Box>
+                    </FormField>
+                    {packaging.is_packaged && (
+                      <FormField id="pack_size" label="تعداد در هر بسته" error={!validPackSize(packaging.pack_size) ? "یک عدد صحیح بزرگ‌تر از صفر وارد کنید" : undefined}>
+                        <TextInput id="pack_size" type="number" min="1" step="1" inputMode="numeric" value={packaging.pack_size ?? ""} placeholder="برای نمونه: ۱۲" onChange={setPackSize} disabled={packagingReadOnly} />
+                      </FormField>
+                    )}
+                    {packageBreakdown && (
+                      <Flex direction="column" gap="1">
+                        <Text size="2"><Text color="gray">بسته کامل: </Text>{packageBreakdown.completePackages.toLocaleString("fa-IR")}</Text>
+                        <Text size="2"><Text color="gray">تعداد کل: </Text>{Number(form.values.quantity).toLocaleString("fa-IR")}</Text>
+                        {packageBreakdown.remainingUnits > 0 && <Text size="2" color="amber">واحد باقی‌مانده: {packageBreakdown.remainingUnits.toLocaleString("fa-IR")}</Text>}
+                      </Flex>
+                    )}
+                  </Flex>
+                </Card>
+
+                <Card size="3" className="product-form-config-card rounded-3xl">
+                  <Flex align="center" gap="3" mb="4">
+                    <Box className="card-title-icon" aria-hidden="true"><EyeOpenIcon width="20" height="20" /></Box>
+                    <Text weight="bold">نمایش محصول</Text>
+                  </Flex>
+                  <FormField id="is_hidden" label="محصول از فهرست مخفی باشد؟">
+                    <Box pt="2">
+                      <Switch checked={form.values.is_hidden} disabled={readOnly} onCheckedChange={(checked) => form.setValue("is_hidden", checked)} />
+                    </Box>
+                  </FormField>
+                </Card>
+
+                <Card size="3" className="product-form-config-card rounded-3xl">
+                  <Flex align="center" gap="3" mb="4">
+                    <Box className="card-title-icon" aria-hidden="true"><GearIcon width="20" height="20" /></Box>
+                    <Text weight="bold">هشدار کمبود موجودی</Text>
+                  </Flex>
+                  <Flex direction="column" gap="4">
+                    <FormField id="low_stock_alert" label="هشدار فعال باشد؟">
+                      <Box pt="2">
+                        <SwitchInput checked={form.values.low_stock_alert} disabled={readOnly} onCheckedChange={(checked) => form.setValue("low_stock_alert", checked)} />
+                      </Box>
+                    </FormField>
+                    <LowStockThresholdField value={form.values.low_stock_threshold} disabled={readOnly} error={form.errors.low_stock_threshold} onValueChange={(value) => form.setValue("low_stock_threshold", Number(value || 0))} />
+                  </Flex>
+                </Card>
+              </Grid>
+            </Box>
+          </Grid>
+        )}
+
+        {activeTab === "history" && initial && (
+          <Grid
+            id="pill-panel-history"
+            role="tabpanel"
+            aria-labelledby="pill-tab-history"
+            columns={{ initial: "1", md: "3" }}
+            gap="5"
+            mt="5"
+            className="product-form-tab-panel"
+          >
+            <FormField id="product_code" label="شناسه محصول">
+              <TextInput size="3" dir="ltr" value={`TZ-${String(initial.id).padStart(3, "0")}`} disabled />
+            </FormField>
+            <FormField id="product_status_readonly" label="وضعیت موجودی">
+              <TextInput
+                size="3"
+                value={
+                  form.values.status === "out_of_stock"
+                    ? "ناموجود"
+                    : form.values.status === "low_stock"
+                      ? "کمبود موجودی"
+                      : "موجود"
+                }
+                disabled
+              />
+            </FormField>
+            <FormField id="product_qty_readonly" label="موجودی ثبت‌شده">
+              <TextInput size="3" value={Number(form.values.quantity).toLocaleString("fa-IR")} disabled />
+            </FormField>
+            <FormField id="created_at" label="تاریخ ایجاد">
+              <TextInput size="3" value={formatJalaliDateTime(form.values.created_at)} disabled />
+            </FormField>
+            <FormField id="updated_at" label="آخرین بروزرسانی">
+              <TextInput size="3" value={formatJalaliDateTime(form.values.updated_at)} disabled />
+            </FormField>
+          </Grid>
+        )}
 
         {mode !== "view" && (
           <Grid mt="6" className="product-form-actions">
@@ -654,6 +774,7 @@ export function ProductForm({
             setDisplaySalePrice("");
             setDisplayPurchasePrice("");
             setPendingBarcodes([]);
+            setActiveTab("main");
             setConfirmClearDraftOpen(false);
           });
         }}
