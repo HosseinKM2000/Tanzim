@@ -11,6 +11,7 @@ import {
 import { Badge, Box, Card, Flex, IconButton, Progress, Text } from "@radix-ui/themes";
 
 import { Button } from "@/shared/ui/button/button";
+import { AddProductMenu } from "@/features/app/inventory/components/add-product-menu";
 import { useAuth } from "@/shared/auth/use-auth";
 import { useProducts } from "@/features/app/inventory/mutations/use-products";
 import { useCategories } from "@/features/setting/mutations/use-categories";
@@ -193,14 +194,18 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
                   </Flex>
 
                   {!step.completed ? (
-                    <Button
-                      asChild
-                      size="2"
-                      variant={step.isNext ? "solid" : "soft"}
-                      color={step.isNext ? "violet" : "gray"}
-                    >
-                      <Link to={step.to}>{step.actionLabel}</Link>
-                    </Button>
+                    step.id === "first_product" ? (
+                      <AddProductMenu label={step.actionLabel} size="2" />
+                    ) : (
+                      <Button
+                        asChild
+                        size="2"
+                        variant={step.isNext ? "solid" : "soft"}
+                        color={step.isNext ? "violet" : "gray"}
+                      >
+                        <Link to={step.to}>{step.actionLabel}</Link>
+                      </Button>
+                    )
                   ) : null}
                 </Flex>
               </Box>
