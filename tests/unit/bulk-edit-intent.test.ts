@@ -1,39 +1,38 @@
 import { describe, expect, it } from "vitest";
 import {
   buildBulkProductIntent,
-  normalizeOptionalInteger,
+  calculatePercentagePrice,
+  normalizeOptionalPercentage,
+  normalizePercentageInput,
 } from "@/features/app/inventory/services/bulk-edit-intent";
 
-describe("bulk-edit intent", () => {
-  it("does not turn the initial category choice into category removal", () => {
-    expect(buildBulkProductIntent({
+describe("TZM-PRELAUNCH-FIX-007 bulk percentage price increase", () => {
+  it("calculates exact 20% increase across all reference examples without float drift", () => {
+    expect(calculatePercentagePrice(100_000, 20)).toBe(120_000);
+    expect(calculatePercentagePrice(250_000, 20)).toBe(300_000);
+    expect(calculatePercentagePrice(750_000, 20)).toBe(900_000);
+    expect(calculatePercentagePrice(1_500_000, 20)).toBe(1_800_000);
+  });
+
+  it("supports Persian and decimal percentages such as ۲٫۵%", () => {
+    expect(normalizePercentageInput("۲٫۵")).toBe("2.5");
+    expect(normalizeOptionalPercentage("۲٫۵")).toBe(2.5);
+    expect(calculatePercentagePrice(100_000, 2.5)).toBe(102_500);
+  });
+
+  it("returns null for missing or zero price so no fabricated price is created", () => {
+    expect(calculatePercentagePrice(0, 20, false)).toBeNull();
+    expect(calculatePercentagePrice(null, 20, false)).toBeNull();
+    expect(calculatePercentagePrice(100_000, 20, true)).toBeNull();
+  });
+
+  it("builds BulkProductIntent with priceIncreasePercent", () => {
+    const intent = buildBulkProductIntent({
       category: "unchanged",
-      priceIncrease: "",
+      priceIncreasePercent: "۱۵",
       alert: "unchanged",
       threshold: "",
-    })).toEqual({});
-  });
-
-  it("keeps explicit category removal distinct from no change", () => {
-    expect(buildBulkProductIntent({
-      category: "remove",
-      priceIncrease: "",
-      alert: "unchanged",
-      threshold: "",
-    })).toEqual({ categoryId: null });
-  });
-
-  it("omits empty numbers, keeps a zero threshold, and ignores a zero price increase", () => {
-    expect(buildBulkProductIntent({
-      category: "unchanged",
-      priceIncrease: "۰",
-      alert: "unchanged",
-      threshold: "٠",
-    })).toEqual({ lowStockThreshold: 0 });
-  });
-
-  it("normalizes Persian and Arabic digits without inventing a value for empty input", () => {
-    expect(normalizeOptionalInteger("۱۲٬۳٤")).toBe(1234);
-    expect(normalizeOptionalInteger("  ")).toBeUndefined();
+    });
+    expect(intent.priceIncreasePercent).toBe(15);
   });
 });

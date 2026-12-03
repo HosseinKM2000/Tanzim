@@ -21,9 +21,11 @@ import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-e
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
 import { assertProductQuantity, productQuantityError } from "../domain/inventory-quantity";
 
+import { calculatePercentagePrice } from "./bulk-edit-intent";
+
 export type BulkProductIntent = {
   categoryId?: number | null;
-  priceIncrease?: number;
+  priceIncreasePercent?: number;
   lowStockAlert?: boolean;
   lowStockThreshold?: number;
 };
@@ -391,21 +393,21 @@ class InventoryService {
   async bulkUpdate(ids: readonly number[], intent: BulkProductIntent): Promise<Product[]> {
     accessState.requireWrite();
     accessState.requireStorePermission?.("products.bulk");
-    if (intent.priceIncrease !== undefined) accessState.requireStorePermission?.("products.sale_price.change");
+    if (intent.priceIncreasePercent !== undefined) accessState.requireStorePermission?.("products.sale_price.change");
     if (intent.categoryId !== undefined) accessState.requireStorePermission?.("categories.manage");
     if (intent.lowStockAlert !== undefined || intent.lowStockThreshold !== undefined) accessState.requireStorePermission?.("products.edit");
     const uniqueIds = [...new Set(ids)];
     if (uniqueIds.length === 0) throw new Error("هیچ محصولی انتخاب نشده است");
-    if (intent.priceIncrease !== undefined &&
-        (!Number.isSafeInteger(intent.priceIncrease) || intent.priceIncrease < 0)) {
-      throw new Error("افزایش قیمت باید عدد صحیح و نامنفی باشد");
+    if (intent.priceIncreasePercent !== undefined &&
+        (!Number.isFinite(intent.priceIncreasePercent) || intent.priceIncreasePercent <= 0 || intent.priceIncreasePercent > 10000)) {
+      throw new Error("درصد افزایش قیمت باید عددی معتبر و بزرگ‌تر از صفر باشد");
     }
     if (intent.lowStockThreshold !== undefined &&
         (!Number.isSafeInteger(intent.lowStockThreshold) || intent.lowStockThreshold < 0)) {
       throw new Error("حد هشدار باید عدد صحیح و نامنفی باشد");
     }
     const hasEffectiveChange = intent.categoryId !== undefined ||
-      (intent.priceIncrease ?? 0) > 0 || intent.lowStockAlert !== undefined ||
+      (intent.priceIncreasePercent ?? 0) > 0 || intent.lowStockAlert !== undefined ||
       intent.lowStockThreshold !== undefined;
     if (!hasEffectiveChange) throw new Error("حداقل یک تغییر مؤثر انتخاب کنید");
     if (intent.categoryId !== undefined && await syncMetadataStorage.getString("taxonomy-version")) {
@@ -417,14 +419,16 @@ class InventoryService {
       for (const id of uniqueIds) {
         const current = await inventoryRepository.get(id);
         if (!current) continue;
-        const price = intent.priceIncrease ? current.price + intent.priceIncrease : current.price;
+        const computedPrice = intent.priceIncreasePercent
+          ? calculatePercentagePrice(current.sale_price ?? current.price, intent.priceIncreasePercent, current.price_missing)
+          : null;
         const payload = {
           id,
           version: current.version,
           ...(intent.categoryId !== undefined ? { category_id: intent.categoryId } : {}),
           ...(intent.lowStockAlert !== undefined ? { low_stock_alert: intent.lowStockAlert } : {}),
           ...(intent.lowStockThreshold !== undefined ? { low_stock_threshold: intent.lowStockThreshold } : {}),
-          ...(intent.priceIncrease ? { sale_price: price, price, price_missing: false } : {}),
+          ...(computedPrice != null ? { sale_price: computedPrice, price: computedPrice, price_missing: false } : {}),
         };
         await teamCommandService.submit(PRODUCT_ENTITY, id, productSyncAction(current), payload);
         const saved = await inventoryRepository.get(id);
@@ -439,22 +443,32 @@ class InventoryService {
       for (const id of uniqueIds) {
         const current = await inventoryRepository.get(id);
         if (!current) continue;
-        const price = intent.priceIncrease
-          ? current.price + intent.priceIncrease
-          : current.price;
+        const computedPrice = intent.priceIncreasePercent
+          ? calculatePercentagePrice(current.sale_price ?? current.price, intent.priceIncreasePercent, current.price_missing)
+          : null;
+        const price = computedPrice ?? current.price;
         if (!Number.isSafeInteger(price)) throw new Error("قیمت نهایی از محدوده مجاز خارج است");
         const next = sanitize({
           ...current,
           ...(intent.categoryId !== undefined ? { category_id: intent.categoryId } : {}),
           ...(intent.lowStockAlert !== undefined ? { low_stock_alert: intent.lowStockAlert } : {}),
           ...(intent.lowStockThreshold !== undefined ? { low_stock_threshold: intent.lowStockThreshold } : {}),
-          price,
-          sale_price: price,
-          ...(intent.priceIncrease ? { price_missing: false } : {}),
+          ...(computedPrice != null ? { price: computedPrice, sale_price: computedPrice, price_missing: false } : {}),
           updated_at: new Date().toISOString(),
         });
         await inventoryRepository.save(next);
-        await queueService.enqueue(PRODUCT_ENTITY, id, productSyncAction(current), current.version == null ? next : { id, version: current.version, sale_price: price, price });
+        await queueService.enqueue(
+          PRODUCT_ENTITY,
+          id,
+          productSyncAction(current),
+          current.version == null
+            ? next
+            : {
+                id,
+                version: current.version,
+                ...(computedPrice != null ? { sale_price: computedPrice, price: computedPrice } : {}),
+              },
+        );
         updated.push(next);
       }
       if (updated.length === 0) throw new Error("محصول انتخاب‌شده دیگر در دسترس نیست");
