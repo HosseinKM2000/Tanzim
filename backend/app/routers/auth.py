@@ -140,6 +140,8 @@ def otp_verify_endpoint(
         code_raw=payload.code,
         consent_version=payload.consent_version,
         device_fingerprint=payload.device_fingerprint,
+        full_name=payload.full_name,
+        store_name=payload.store_name,
     )
 
 

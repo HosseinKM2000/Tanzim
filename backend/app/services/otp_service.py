@@ -225,8 +225,11 @@ def request_otp(
             detail="ارسال کد از طریق بله ناموفق بود. لطفاً گزینه پیامک را امتحان کنید.",
         )
 
+    is_new_user = db.scalar(select(User.id).where(User.phone == phone)) is None
+
     if challenge:
         return {"success": True, "cooldown": OTP_COOLDOWN_SECONDS, "expires_in": OTP_EXPIRY_SECONDS,
+                "is_new_user": is_new_user,
                 "bot_url": f"https://ble.ir/{settings.BALE_BOT_USERNAME}?start={challenge}",
                 "message": "در گفت‌وگوی خصوصی بازو، شماره خود را تأیید کنید."}
     provider = get_sms_provider()
@@ -242,6 +245,7 @@ def request_otp(
         "success": True,
         "cooldown": OTP_COOLDOWN_SECONDS,
         "expires_in": OTP_EXPIRY_SECONDS,
+        "is_new_user": is_new_user,
         "message": "کد ورود یکبار مصرف ارسال شد",
     }
 
@@ -252,6 +256,8 @@ def verify_otp_and_login(
     code_raw: str,
     device_fingerprint: str,
     consent_version: str | None = None,
+    full_name: str | None = None,
+    store_name: str | None = None,
 ) -> TokenResponse:
     try:
         phone = normalize_iranian_mobile(phone_raw)
@@ -336,11 +342,20 @@ def verify_otp_and_login(
         if existing_username:
             generated_username = f"{phone}_{uuid4().hex[:4]}"
 
+        cleaned_full = (full_name or "").strip()
+        if cleaned_full:
+            parts = cleaned_full.split(None, 1)
+            first_name = parts[0][:60]
+            last_name = (parts[1] if len(parts) > 1 else "")[:60]
+        else:
+            first_name = "کاربر"
+            last_name = "تنظیم"
+
         user = User(
             consent_version=consent_version,
             consent_accepted_at=now,
-            first_name="کاربر",
-            last_name="تنظیم",
+            first_name=first_name,
+            last_name=last_name,
             username=generated_username,
             email=None,
             phone=phone,
@@ -352,7 +367,7 @@ def verify_otp_and_login(
         )
         db.add(user)
         db.flush()
-        create_owner_store(db, user)
+        create_owner_store(db, user, store_name=store_name)
 
     if consent_version and not user.consent_version:
         user.consent_version = consent_version

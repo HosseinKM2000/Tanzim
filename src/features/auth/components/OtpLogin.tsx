@@ -28,6 +28,9 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  const [isNewUser, setIsNewUser] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [storeName, setStoreName] = useState("");
   const [remember, setRemember] = useState(true);
   const [botUrl, setBotUrl] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
@@ -60,6 +63,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
       {
         onSuccess: (data) => {
           setStep("code");
+          setIsNewUser(Boolean(data.is_new_user));
           setBotUrl(data.bot_url ?? null);
           setCountdown(data.cooldown || 60);
           setCode("");
@@ -71,11 +75,14 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
   const handleVerifyOtp = (e: React.FormEvent) => {
     e.preventDefault();
     if (!code || code.length !== 5) return;
+    if (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2)) return;
 
     verifyOtpMutation.mutate({
       phone,
       code,
       consent_version: accepted ? POLICY_VERSION : undefined,
+      full_name: isNewUser ? fullName.trim() : undefined,
+      store_name: isNewUser ? storeName.trim() : undefined,
       remember,
     });
   };
@@ -190,6 +197,39 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
             />
           </div>
 
+          {isNewUser ? (
+            <>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="otp-full-name">
+                  نام و نام خانوادگی
+                </label>
+                <TextInput
+                  id="otp-full-name"
+                  className="auth-input"
+                  name="full_name"
+                  size="3"
+                  placeholder="مثلاً علی محمدی"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
+              </div>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="otp-store-name">
+                  نام فروشگاه / کسب‌وکار
+                </label>
+                <TextInput
+                  id="otp-store-name"
+                  className="auth-input"
+                  name="store_name"
+                  size="3"
+                  placeholder="مثلاً فروشگاه قطعات یدکی محمدی"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                />
+              </div>
+            </>
+          ) : null}
+
           <div className="auth-otp-actions">
             {countdown > 0 ? (
               <span className="auth-otp-timer">
@@ -223,9 +263,13 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
             type="submit"
             className="auth-submit"
             loading={verifyOtpMutation.isPending}
-            disabled={code.length !== 5 || isPending}
+            disabled={
+              code.length !== 5 ||
+              isPending ||
+              (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2))
+            }
           >
-            ورود به حساب
+            {isNewUser ? "ساخت حساب و ورود" : "ورود به حساب"}
           </Button>
         </form>
       )}

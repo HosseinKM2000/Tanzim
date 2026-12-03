@@ -27,6 +27,8 @@ export async function verifyOtp(payload: OtpVerifyPayload): Promise<AuthResponse
       phone: payload.phone,
       code: payload.code,
       consent_version: payload.consent_version,
+      full_name: payload.full_name,
+      store_name: payload.store_name,
       device_fingerprint: getDeviceFingerprint(),
     },
   });

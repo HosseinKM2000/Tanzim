@@ -30,10 +30,11 @@ def _role_permissions(role: StoreRole | None) -> frozenset[str]:
     return frozenset(item for item in value if isinstance(item, str))
 
 
-def create_owner_store(db: Session, user: User) -> StoreContext:
+def create_owner_store(db: Session, user: User, store_name: str | None = None) -> StoreContext:
     """Create the one V1 workspace for an independently registered customer."""
+    resolved_name = (store_name or "").strip() or " ".join(part for part in (user.first_name, user.last_name) if part).strip() or user.username
     store = Store(
-        name=" ".join(part for part in (user.first_name, user.last_name) if part).strip() or user.username,
+        name=resolved_name,
         owner_user_id=user.id,
         plan=user.plan,
         subscription_started_at=user.subscription_started_at,

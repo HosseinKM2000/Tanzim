@@ -96,6 +96,17 @@ export function installRemoteErrorHandlers() {
   handlersInstalled = true;
 
   window.addEventListener("error", (event) => {
+    // iOS Safari content blockers / autofill scripts emit opaque cross-origin
+    // "Script error." events with empty filename and line 0.
+    if (
+      event.message === "Script error." &&
+      !event.filename &&
+      event.lineno === 0 &&
+      event.colno === 0 &&
+      !event.error
+    ) {
+      return;
+    }
     enqueueRemoteLog({
       level: "error",
       source: "frontend",
@@ -106,6 +117,7 @@ export function installRemoteErrorHandlers() {
         filename: event.filename,
         lineno: event.lineno,
         colno: event.colno,
+        stack: event.error instanceof Error ? event.error.stack?.slice(0, 500) : undefined,
       },
     });
   });

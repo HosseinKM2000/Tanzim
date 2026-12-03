@@ -123,6 +123,7 @@ class OtpRequestResponse(BaseModel):
     success: bool = True
     cooldown: int = 60
     expires_in: int = 180
+    is_new_user: bool = False
     message: str = "کد ورود یکبار مصرف ارسال شد"
 
 
@@ -131,12 +132,22 @@ class OtpVerifyRequest(BaseModel):
     phone: str = Field(min_length=10, max_length=20)
     code: str = Field(min_length=4, max_length=10)
     device_fingerprint: str = Field(min_length=1, max_length=255)
+    full_name: str | None = Field(default=None, max_length=120)
+    store_name: str | None = Field(default=None, max_length=120)
     model_config = ConfigDict(extra="forbid")
 
     @field_validator("phone", "code", "device_fingerprint")
     @classmethod
     def clean_fields(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("full_name", "store_name")
+    @classmethod
+    def clean_optional_fields(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
 class UserUpdate(BaseModel):
