@@ -38,9 +38,9 @@ chmod 644 /soft/tanzimapp.ir/android/slots/$nextSlot/tanzim.apk /soft/tanzimapp.
 ln -sfn /soft/tanzimapp.ir/android/slots/$nextSlot/tanzim.apk /soft/tanzimapp.ir/android/tanzim.apk
 mv -f /soft/tanzimapp.ir/android/version.json.tmp /soft/tanzimapp.ir/android/version.json
 echo -n "$nextSlot" > /soft/tanzimapp.ir/android/active_slot
-echo "ACTIVE_SLOT=$(cat /soft/tanzimapp.ir/android/active_slot)"
-echo "APK_HTTP=$(curl -s -o /dev/null -w '%{http_code}' https://tanzimapp.ir/android/tanzim.apk)"
-echo "VER_HTTP=$(curl -s -o /dev/null -w '%{http_code}' https://tanzimapp.ir/android/version.json)"
+echo "ACTIVE_SLOT=`$(cat /soft/tanzimapp.ir/android/active_slot)"
+echo "APK_HTTP=`$(curl -s -o /dev/null -w '%{http_code}' https://tanzimapp.ir/android/tanzim.apk)"
+echo "VER_HTTP=`$(curl -s -o /dev/null -w '%{http_code}' https://tanzimapp.ir/android/version.json)"
 "@
 $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($switchSh.Replace("`r`n", "`n")))
 ssh -o ProxyCommand=none -i $KeyPath $Server "echo $b64 | base64 -d | bash"

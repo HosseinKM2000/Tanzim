@@ -12,6 +12,7 @@ import { useState } from "react";
 
 import { isAdmin } from "@/shared/access/authorization";
 import { useAuth } from "@/shared/auth/use-auth";
+import { isOperationalShellReady } from "@/shared/auth/onboarding-state";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import { isPathActive, isPrimaryNavigationActive } from "@/shared/lib/navigation/is-path-active";
 import {
@@ -85,7 +86,11 @@ export default function DesktopSidebar() {
   const access = useEntitlementAccess();
   const [collapsed, setCollapsed] = useState(initialCollapsedState);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const { user, logout } = useAuth();
+  const { user, loading, isAuthenticated, logout } = useAuth();
+
+  if (!isOperationalShellReady({ isAuthenticated, loading, user, pathname })) {
+    return null;
+  }
 
   const primaryItems = primaryNavigationItems(user);
   const operationItems = visibleNavigationItems(toolsNavigationItems, user, access).filter((item) =>

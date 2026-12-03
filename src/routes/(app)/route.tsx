@@ -5,14 +5,24 @@ import NavMenu from "@/features/app/layout/nav-menu";
 import ConnectionStatus from "@/features/app/layout/connection-status";
 import DesktopSidebar from "@/features/app/layout/desktop-sidebar";
 
-import { isAuthenticated } from "@/shared/api/token-store";
-import { Outlet, createFileRoute, redirect, useRouterState } from "@tanstack/react-router";
+import { accessState } from "@/shared/access/access-state";
+import { isAuthenticated as hasAuthToken } from "@/shared/api/token-store";
+import { isOperationalShellReady, requiresIndustrySetup } from "@/shared/auth/onboarding-state";
+import { useAuth } from "@/shared/auth/use-auth";
+import { Navigate, Outlet, createFileRoute, redirect, useRouterState } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/(app)")({
-  beforeLoad: () => {
-    if (!isAuthenticated()) {
+  beforeLoad: ({ location }) => {
+    if (!hasAuthToken()) {
       throw redirect({
         to: "/auth/login",
+      });
+    }
+    const normalized = location.pathname.replace(/\/+$/, "") || "/";
+    const user = accessState.user();
+    if (normalized !== "/industry" && requiresIndustrySetup(user)) {
+      throw redirect({
+        to: "/industry",
       });
     }
   },
@@ -24,19 +34,33 @@ function ProtectedLayout() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
- 
-  const hideLayout = pathname === "/industry";
+  const { user, loading, isAuthenticated } = useAuth();
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+
+  if (!loading && isAuthenticated && normalized !== "/industry" && requiresIndustrySetup(user)) {
+    return <Navigate to="/industry" replace />;
+  }
+
+  const showOperationalNav = isOperationalShellReady({
+    isAuthenticated,
+    loading,
+    user,
+    pathname,
+  });
 
   return (
-    <div className="app-shell-frame h-dvh min-h-0 overflow-hidden">
-      {hideLayout && (
+    <div
+      className="app-shell-frame h-dvh min-h-0 overflow-hidden"
+      data-nav-hidden={!showOperationalNav}
+    >
+      {!showOperationalNav && (
         <div className="fixed left-3 top-3 z-50">
           <ConnectionStatus />
         </div>
       )}
-      {!hideLayout && <Header />}
+      {showOperationalNav && <Header />}
       <div className="app-shell-body min-h-0 min-w-0">
-        {!hideLayout && <DesktopSidebar />}
+        {showOperationalNav && <DesktopSidebar />}
         <div className="app-shell-main min-h-0 min-w-0">
           <main
             data-scroll-restoration-id="app-shell"
@@ -46,7 +70,7 @@ function ProtectedLayout() {
           </main>
         </div>
       </div>
-      {!hideLayout && <NavMenu />}
+      {showOperationalNav && <NavMenu />}
     </div>
   );
 }

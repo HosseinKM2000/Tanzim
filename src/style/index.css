@@ -106,6 +106,12 @@ html { font-size: 16px; }
   scroll-padding-top: 1rem;
 }
 
+.app-shell-frame[data-nav-hidden="true"] .app-shell-content,
+.app-shell-frame[data-nav-hidden="true"] .app-shell-content:has(> .inventory-list-shell) {
+  padding-bottom: 0;
+  scroll-padding-bottom: 1rem;
+}
+
 .app-shell-frame {
   display: flex;
   flex-direction: column;
