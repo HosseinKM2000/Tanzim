@@ -1,5 +1,12 @@
 import { z } from "zod";
 import { MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE } from "../domain/inventory-quantity";
+import {
+  MAX_PRODUCT_NAME_LENGTH,
+  MAX_PRODUCT_NOTE_LENGTH,
+  MAX_PRODUCT_PRICE,
+  MAX_PRODUCT_PRICE_LABEL,
+  productNameError,
+} from "../domain/product-validation";
 
 const catalogProductSchema = z.object({
   id: z.number(),
@@ -45,19 +52,22 @@ export const productSchema = z.object({
     .min(0, "موجودی محصول نمی‌تواند منفی باشد")
     .max(MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE),
 
-  price: z.coerce.number().min(0, "قیمت نامعتبر است"),
+  price: z.coerce.number().min(0, "قیمت نامعتبر است").max(MAX_PRODUCT_PRICE, `قیمت نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} تومان باشد`),
 
-  sale_price: z.number().int().min(0, "قیمت فروش نامعتبر است").nullable(),
+  sale_price: z.number().int("قیمت فروش باید عدد صحیح باشد").min(0, "قیمت فروش نمی‌تواند منفی باشد").max(MAX_PRODUCT_PRICE, `قیمت فروش نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} تومان باشد`).nullable(),
 
-  purchase_price: z.number().int().min(0, "قیمت خرید نامعتبر است").nullable(),
+  purchase_price: z.number().int("قیمت خرید باید عدد صحیح باشد").min(0, "قیمت خرید نمی‌تواند منفی باشد").max(MAX_PRODUCT_PRICE, `قیمت خرید نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} تومان باشد`).nullable(),
 
-  custom_label: z.string().nullable(),
+  custom_label: z.string().max(MAX_PRODUCT_NAME_LENGTH, `نام محصول نباید بیشتر از ${MAX_PRODUCT_NAME_LENGTH.toLocaleString("fa-IR")} کاراکتر باشد`).nullable(),
 
   image_url: z.string().nullable(),
 
-  note: z.string().nullable(),
+  note: z.string().max(MAX_PRODUCT_NOTE_LENGTH, `یادداشت نباید بیشتر از ${MAX_PRODUCT_NOTE_LENGTH.toLocaleString("fa-IR")} کاراکتر باشد`).nullable(),
 
-  low_stock_threshold: z.coerce.number().min(0),
+  low_stock_threshold: z.coerce.number()
+    .int("آستانه هشدار موجودی باید عدد صحیح باشد")
+    .min(0, "آستانه هشدار موجودی نمی‌تواند منفی باشد")
+    .max(MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE),
 
   low_stock_alert: z.boolean(),
 
@@ -76,6 +86,27 @@ export const productSchema = z.object({
   image: z.instanceof(File).nullable().optional(),
 
   remove_image: z.boolean().optional(),
+}).superRefine((value, context) => {
+  if (!value.is_catalog_backed) {
+    const candidate = value.custom_label?.trim() || value.catalog_product?.name?.trim() || "";
+    const error = productNameError(candidate, { required: true, label: "نام محصول" });
+    if (error) {
+      context.addIssue({
+        code: "custom",
+        path: ["custom_label"],
+        message: error,
+      });
+    }
+  } else if (value.custom_label != null) {
+    const error = productNameError(value.custom_label, { required: false, label: "لیبل سفارشی" });
+    if (error) {
+      context.addIssue({
+        code: "custom",
+        path: ["custom_label"],
+        message: error,
+      });
+    }
+  }
 });
 
 export type ProductFormValues = z.infer<typeof productSchema>;

@@ -29,6 +29,7 @@ import { formatGroupedIntegerText, normalizeIntegerText } from "../services/loca
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
 import type { Label } from "@/features/setting/types";
 import { MAX_PRODUCT_QUANTITY } from "../domain/inventory-quantity";
+import { productPriceMarginWarning } from "../domain/product-validation";
 import { shouldFloatProductAction } from "./product-action-docking";
 import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
@@ -109,14 +110,20 @@ export function ProductForm({
     initialValues: createProductInitialValues(initial),
 
     onSubmit(values) {
-      const catalogProduct = values.catalog_product.is_packaged
-        ? values.catalog_product
-        : { ...values.catalog_product, pack_size: null };
+      const trimmedLabel = values.custom_label?.trim() ?? null;
+      const trimmedNote = values.note?.trim() || null;
+      const catalogProduct = {
+        ...values.catalog_product,
+        name: values.is_catalog_backed
+          ? values.catalog_product.name
+          : (trimmedLabel || values.catalog_product.name.trim()),
+        pack_size: values.catalog_product.is_packaged ? values.catalog_product.pack_size : null,
+      };
       onSubmit?.({
         ...values,
-
+        custom_label: trimmedLabel || null,
+        note: trimmedNote,
         catalog_product: catalogProduct,
-
         image_url: values.image_url ?? null,
       }, pendingBarcodes, clearDraftRef.current);
     },
@@ -275,6 +282,10 @@ export function ProductForm({
   const canEditSalePrice = accessState.hasStorePermission("products.sale_price.change") || (mode === "create" && accessState.hasStorePermission("products.create"));
   const canViewPurchasePrice = accessState.hasStorePermission("products.purchase_price.view");
   const canEditPurchasePrice = accessState.hasStorePermission("products.purchase_price.change");
+  const priceMarginWarning =
+    canViewSalePrice && canViewPurchasePrice
+      ? productPriceMarginWarning(form.values.sale_price, form.values.purchase_price)
+      : null;
 
   const modeLabel = mode === "create"
     ? "افزودن محصول"
@@ -420,6 +431,14 @@ export function ProductForm({
               disabled={readOnly || !canEditPurchasePrice}
             />
           </FormField> : null}
+
+          {priceMarginWarning ? (
+            <Box className="md:col-span-3">
+              <Callout.Root color="amber" dir="rtl" role="status">
+                <Callout.Text>{priceMarginWarning} (ثبت محصول همچنان مجاز است)</Callout.Text>
+              </Callout.Root>
+            </Box>
+          ) : null}
 
           <FormField id="category_id" label="دسته‌بندی">
             <SelectInput
