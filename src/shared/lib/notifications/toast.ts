@@ -13,6 +13,13 @@ function cleanExpired(now: number) {
   }
 }
 
+const DEFAULT_DURATION_MS: Record<ToastKind, number> = {
+  success: 4000,
+  info: 4000,
+  warning: 5500,
+  error: 6500,
+};
+
 function show(kind: ToastKind, message: string, options?: ExternalToast) {
   const normalized = message.trim();
   if (!normalized) return;
@@ -29,6 +36,7 @@ function show(kind: ToastKind, message: string, options?: ExternalToast) {
 
   const toastOptions: ExternalToast = {
     id: options?.id ?? dedupeKey,
+    duration: options?.duration ?? DEFAULT_DURATION_MS[kind],
     ...options,
   };
 

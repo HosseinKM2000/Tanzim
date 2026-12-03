@@ -205,6 +205,8 @@ def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy
 
     if store.taxonomy_version == active_taxonomy_version() and store.industry_id == industry.id:
         return store
+    if store.industry_id is not None or store.taxonomy_version is not None:
+        raise HTTPException(status_code=409, detail="BUSINESS_DOMAIN_LOCKED")
     if store_has_inventory_usage(db, store):
         raise HTTPException(status_code=409, detail="LEGACY_STORE_REVIEW_REQUIRED")
 

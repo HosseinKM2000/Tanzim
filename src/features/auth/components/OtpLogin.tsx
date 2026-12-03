@@ -58,8 +58,9 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
     e.preventDefault();
     if (!accepted || !phone || phone.length < 11) return;
 
+    setChannel("sms");
     requestOtpMutation.mutate(
-      { phone, channel },
+      { phone, channel: "sms" },
       {
         onSuccess: (data) => {
           setStep("code");
@@ -101,6 +102,26 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
     );
   };
 
+  const handleChannelFallback = (nextChannel: "sms" | "bale") => {
+    if (requestOtpMutation.isPending) return;
+    requestOtpMutation.mutate(
+      { phone, channel: nextChannel },
+      {
+        onSuccess: (data) => {
+          setChannel(nextChannel);
+          setBotUrl(data.bot_url ?? null);
+          setCountdown(data.cooldown || 60);
+          setCode("");
+          notifyToast.success(
+            nextChannel === "bale"
+              ? "درخواست دریافت کد از طریق بله ثبت شد"
+              : "کد تایید از طریق پیامک ارسال شد",
+          );
+        },
+      },
+    );
+  };
+
   const activeError =
     requestOtpMutation.error || verifyOtpMutation.error
       ? authErrorMessage(
@@ -137,13 +158,10 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
               autoFocus
             />
             <p className="auth-field-description">
-              کد پنج‌رقمی از مسیر انتخابی شما فرستاده می‌شود.
+              کد تایید ۵ رقمی از طریق پیامک برای شما ارسال می‌شود.
             </p>
           </div>
 
-          <label>روش دریافت کد <select aria-label="روش دریافت کد" value={channel} onChange={e => setChannel(e.target.value as "sms" | "bale")}>
-            <option value="sms">پیامک</option><option value="bale" disabled={!baleEnabled}>بله{baleEnabled ? "" : " (فعال نشده)"}</option>
-          </select></label>
           <ConsentField accepted={accepted} onChange={setAccepted} />
           <Button
             type="submit"
@@ -166,6 +184,8 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
               className="auth-otp-edit-btn"
               onClick={() => {
                 setStep("phone");
+                setChannel("sms");
+                setBotUrl(null);
                 setCode("");
               }}
             >
@@ -243,6 +263,25 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
                 <ReloadIcon /> ارسال مجدد کد
               </button>
             )}
+            {baleEnabled && channel === "sms" ? (
+              <button
+                type="button"
+                className="auth-otp-edit-btn"
+                disabled={requestOtpMutation.isPending}
+                onClick={() => handleChannelFallback("bale")}
+              >
+                کد پیامک نرسید؟ دریافت از طریق بله
+              </button>
+            ) : channel === "bale" && countdown === 0 ? (
+              <button
+                type="button"
+                className="auth-otp-edit-btn"
+                disabled={requestOtpMutation.isPending}
+                onClick={() => handleChannelFallback("sms")}
+              >
+                ارسال مجدد از طریق پیامک
+              </button>
+            ) : null}
           </div>
 
           <div className="auth-login-options">

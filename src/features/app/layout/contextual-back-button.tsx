@@ -4,6 +4,7 @@ import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { contextualBackFallback } from "@/shared/lib/navigation/contextual-back";
+import { clearContextualReturn, getContextualReturn } from "@/shared/lib/navigation/contextual-return";
 
 const CURRENT_PATH_KEY = "tanzim-navigation-current-path";
 
@@ -33,6 +34,13 @@ export function ContextualBackButton() {
   }, [pathname]);
 
   const goBack = () => {
+    const contextual = getContextualReturn();
+    if (contextual && contextual.returnTo.startsWith("/") && contextual.returnTo !== pathname) {
+      clearContextualReturn();
+      void navigate({ to: contextual.returnTo });
+      return;
+    }
+
     const hasSafeInAppHistory =
       router.history.canGoBack() &&
       previousPath.current?.startsWith("/") &&

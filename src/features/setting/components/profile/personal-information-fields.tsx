@@ -15,8 +15,10 @@ import {
   useUpdateProfile,
 } from "@/features/auth/mutations/use-register";
 
-import { Box, Callout, Grid, Text } from "@radix-ui/themes";
+import { Box, Callout, Flex, Grid, Text } from "@radix-ui/themes";
 import { DUPLICATE_MOBILE_MESSAGE } from "@/features/auth/mobile";
+import { notifyToast } from "@/shared/lib/notifications/toast";
+import { PhoneChangeDialog } from "./phone-change-dialog";
 import {
   profileSchema,
   type ProfileFormValues,
@@ -40,8 +42,11 @@ const PersonalInformationFields = () => {
     initialValues: emptyValues,
 
     onSubmit(values) {
-      const { store_name, ...personalValues } = values;
+      const { store_name, phone: _phone, ...personalValues } = values;
       updateProfile.mutate(me?.is_store_owner ? { ...personalValues, store_name } : personalValues, {
+        onSuccess() {
+          notifyToast.success("اطلاعات کاربری ذخیره شد");
+        },
         onError(error) {
           if (error instanceof ApiError && error.message === DUPLICATE_MOBILE_MESSAGE) {
             form.setFieldError("phone", DUPLICATE_MOBILE_MESSAGE);
@@ -154,15 +159,20 @@ const PersonalInformationFields = () => {
           </FormField>
 
           <FormField label="شماره موبایل" id="phone" error={form.errors.phone}>
-            <TextInput
-              size="3"
-              name="phone"
-              inputMode="tel"
-              autoComplete="tel"
-              dir="ltr"
-              value={form.values.phone}
-              onChange={form.handleChange}
-            />
+            <Flex gap="2" align="center" wrap="wrap">
+              <Box className="grow">
+                <TextInput
+                  size="3"
+                  name="phone"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  dir="ltr"
+                  value={form.values.phone}
+                  disabled
+                />
+              </Box>
+              <PhoneChangeDialog currentPhone={form.values.phone} />
+            </Flex>
           </FormField>
         </Grid>
 

@@ -708,9 +708,21 @@ select[aria-invalid="true"],
   animation-timing-function: ease-in;
 }
 
+.rt-SelectViewport {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.rt-SelectItem {
+  min-height: 36px;
+  line-height: 1.4;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
 .rt-SelectContent[data-state="open"] .rt-SelectItem {
-  animation: app-menu-item-enter var(--app-motion-fast) var(--app-motion-ease-out) both;
-  transition: color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease, translate var(--app-motion-fast) var(--app-motion-ease-out);
+  animation: app-select-item-fade var(--app-motion-fast) var(--app-motion-ease-out) both;
+  transition: color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease;
 }
 
 .rt-SelectContent[data-state="open"] .rt-SelectItem:nth-child(2) { animation-delay: 12ms; }
@@ -718,7 +730,10 @@ select[aria-invalid="true"],
 .rt-SelectContent[data-state="open"] .rt-SelectItem:nth-child(4) { animation-delay: 36ms; }
 .rt-SelectContent[data-state="open"] .rt-SelectItem:nth-child(n + 5) { animation-delay: 44ms; }
 
-.rt-SelectItem[data-highlighted] { translate: -2px 0; }
+@keyframes app-select-item-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
 .rt-SelectTrigger,
 [role="combobox"] {

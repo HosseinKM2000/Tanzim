@@ -434,3 +434,116 @@ def verify_otp_and_login(
         token_type="bearer",
         user=UserOut.model_validate(user),
     )
+
+
+def _phone_change_hash_key(user_id: int, phone: str) -> str:
+    return f"phone_change:{user_id}:{phone}"
+
+
+def request_phone_change_otp(
+    db: Session,
+    user: User,
+    new_phone_raw: str,
+    source_ip: str | None = None,
+    channel: str = "sms",
+) -> dict[str, Any]:
+    try:
+        new_phone = normalize_iranian_mobile(new_phone_raw)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(err),
+        ) from err
+
+    if new_phone == user.phone:
+        raise HTTPException(status_code=400, detail="شماره جدید نباید با شماره فعلی یکسان باشد")
+
+    taken = db.scalar(select(User.id).where(User.phone == new_phone, User.id != user.id))
+    if taken is not None:
+        raise HTTPException(status_code=409, detail="امکان ثبت این شماره تلفن وجود ندارد")
+
+    has_polmsg = bool(settings.POLMSG_BASE_URL and settings.POLMSG_SECRET)
+    if channel == "bale" and not has_polmsg and not settings.BALE_BOT_TOKEN:
+        raise HTTPException(503, detail="درگاه بله هنوز فعال نشده است.")
+
+    now = _now()
+    latest_code = db.scalar(
+        select(LoginOtpCode)
+        .where(LoginOtpCode.phone == new_phone, LoginOtpCode.used_at.is_(None))
+        .order_by(LoginOtpCode.created_at.desc())
+    )
+    if latest_code is not None:
+        elapsed = (now - _to_utc(latest_code.created_at)).total_seconds()
+        if elapsed < OTP_COOLDOWN_SECONDS:
+            wait = int(OTP_COOLDOWN_SECONDS - elapsed)
+            raise HTTPException(status_code=429, detail=f"لطفاً {wait} ثانیه صبر کنید.")
+
+    one_hour_ago = now - timedelta(hours=1)
+    hourly_count = db.scalar(
+        select(func.count(LoginOtpCode.id)).where(
+            LoginOtpCode.phone == new_phone,
+            LoginOtpCode.created_at >= one_hour_ago,
+        )
+    ) or 0
+    if hourly_count >= OTP_HOURLY_LIMIT:
+        raise HTTPException(status_code=429, detail="تعداد درخواست کد بیش از حد مجاز است.")
+
+    code = f"{secrets.randbelow(90000) + 10000}"
+    record = LoginOtpCode(
+        phone=new_phone,
+        code_hash=hash_otp_code(_phone_change_hash_key(user.id, new_phone), code),
+        expires_at=now + timedelta(seconds=OTP_EXPIRY_SECONDS),
+        source_ip=source_ip,
+    )
+    db.add(record)
+    db.commit()
+
+    if channel == "bale" and has_polmsg:
+        _send_bale_via_polmsg(new_phone, code)
+    elif channel != "bale":
+        get_sms_provider().send_otp(new_phone, code)
+
+    return {"cooldown": OTP_COOLDOWN_SECONDS, "expires_in": OTP_EXPIRY_SECONDS}
+
+
+def confirm_phone_change_otp(
+    db: Session,
+    user: User,
+    new_phone_raw: str,
+    code_raw: str,
+) -> User:
+    try:
+        new_phone = normalize_iranian_mobile(new_phone_raw)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(err),
+        ) from err
+
+    now = _now()
+    latest = db.scalar(
+        select(LoginOtpCode)
+        .where(LoginOtpCode.phone == new_phone, LoginOtpCode.used_at.is_(None))
+        .order_by(LoginOtpCode.created_at.desc())
+    )
+    if latest is None or _to_utc(latest.expires_at) < now:
+        raise HTTPException(status_code=400, detail="کد تایید منقضی شده یا نامعتبر است")
+    if (latest.attempts or 0) >= OTP_MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="تعداد تلاش‌های ناموفق بیش از حد مجاز است")
+
+    expected_hash = hash_otp_code(_phone_change_hash_key(user.id, new_phone), code_raw.strip())
+    if not secrets.compare_digest(latest.code_hash, expected_hash):
+        latest.attempts = (latest.attempts or 0) + 1
+        db.commit()
+        raise HTTPException(status_code=400, detail="کد تایید صحیح نیست")
+
+    taken = db.scalar(select(User.id).where(User.phone == new_phone, User.id != user.id))
+    if taken is not None:
+        raise HTTPException(status_code=409, detail="امکان ثبت این شماره تلفن وجود ندارد")
+
+    latest.used_at = now
+    user.phone = new_phone
+    db.commit()
+    db.refresh(user)
+    attach_store_context(db, user)
+    return user

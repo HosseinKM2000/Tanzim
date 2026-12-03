@@ -18,6 +18,7 @@ import { useCategories } from "@/features/setting/mutations/use-categories";
 import { useBackupStatus } from "@/features/backup/hooks/use-backup-status";
 import { invoiceRepository } from "@/features/invoices/invoice-repository";
 import { notifyToast } from "@/shared/lib/notifications/toast";
+import { startGuidedTour } from "@/features/onboarding/guided-tour";
 import type { DashboardStats } from "../types";
 import {
   deriveGettingStartedRoadmap,
@@ -111,6 +112,15 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
                   {roadmap.completedCount.toLocaleString("fa-IR")} از{" "}
                   {roadmap.totalCount.toLocaleString("fa-IR")}
                 </Badge>
+                <Button
+                  type="button"
+                  size="1"
+                  variant="ghost"
+                  color="violet"
+                  onClick={() => startGuidedTour()}
+                >
+                  راهنمای تعاملی
+                </Button>
               </Flex>
               <Text as="div" size="1" color="gray" mt="1">
                 {roadmap.isOperationallyEmpty

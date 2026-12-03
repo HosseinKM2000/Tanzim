@@ -4,14 +4,16 @@ import { preventEventHandler } from "@/shared/lib/prevent-event";
 import { FormField } from "@/shared/ui/form/field/form-field";
 import { Form } from "@/shared/ui/form/form";
 import { SelectInput } from "@/shared/ui/form/input/select-input";
-import { Box, Button, Callout, Flex, Heading, Link, Text } from "@radix-ui/themes";
-import { CubeIcon } from "@radix-ui/react-icons";
+import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
+import { Box, Button, Callout, Card, Flex, Heading, Text } from "@radix-ui/themes";
+import { CubeIcon, LockClosedIcon } from "@radix-ui/react-icons";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adoptTaxonomy, getReferenceSectors, getTaxonomyState } from "../../api/taxonomy.api";
 import { authKeys } from "@/features/auth/query/query-keys";
+import { useAuth } from "@/shared/auth/use-auth";
 import { useNavigate } from "@tanstack/react-router";
-import { toast } from "sonner";
+import { notifyToast } from "@/shared/lib/notifications/toast";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
 import { ApiError } from "@/shared/api/api-error";
 
@@ -23,20 +25,46 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
   const embedded = mode === "settings";
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const [industry, setIndustry] = useState<string>("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const { data: sectors = [], isLoading: industriesLoading, isError, error } = useQuery({
-    queryKey: ["taxonomy", "sectors"], queryFn: getReferenceSectors, staleTime: Infinity,
+    queryKey: ["taxonomy", "sectors"],
+    queryFn: getReferenceSectors,
+    staleTime: Infinity,
   });
   const stateQuery = useQuery({ queryKey: ["taxonomy", "state"], queryFn: getTaxonomyState });
   const legacy = !embedded && stateQuery.data?.adoption_enabled === false && !stateQuery.data.taxonomy_version;
-  const industries = useQuery({ queryKey: ["industries", "onboarding"], queryFn: getIndustries, enabled: legacy });
+  const industries = useQuery({
+    queryKey: ["industries", "onboarding"],
+    queryFn: getIndustries,
+    enabled: legacy || embedded,
+  });
+
+  const domainLocked = Boolean(
+    user?.industry_id != null ||
+      stateQuery.data?.sector_code != null ||
+      stateQuery.data?.taxonomy_version != null,
+  );
+
+  const currentSector = sectors.find((s) => s.code === stateQuery.data?.sector_code);
+  const currentIndustry = (industries.data ?? []).find((item) => item.id === user?.industry_id);
+  const currentDomainLabel = currentSector
+    ? `${currentSector.code} — ${currentSector.name_fa}`
+    : currentIndustry?.name ?? "تثبیت‌شده";
+
   const setIndustryMutation = useMutation({
     mutationFn: async () => {
-      if (legacy) { await saveIndustry(Number(industry)); return null; }
+      if (domainLocked) throw new Error("حوزه کاری این مجموعه تثبیت شده و قابل تغییر نیست.");
+      if (legacy) {
+        await saveIndustry(Number(industry));
+        return null;
+      }
       return adoptTaxonomy(industry, stateQuery.data?.taxonomy_policy_version ?? 0);
     },
     onSuccess: async (state) => {
+      setConfirmOpen(false);
       if (state) {
         const selected = sectors.find((sector) => sector.code === state.sector_code);
         await Promise.all([
@@ -49,14 +77,10 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
         queryClient.invalidateQueries({ queryKey: ["taxonomy"] }),
         queryClient.invalidateQueries({ queryKey: authKeys.me }),
       ]);
-      toast.success("حوزه کاری فروشگاه ثبت شد.");
-      navigate({ to: "/dashboard" });
+      notifyToast.success("حوزه کاری فروشگاه ثبت شد.");
+      void navigate({ to: "/dashboard" });
     },
   });
-
-  function loginHandler() {
-    setIndustryMutation.mutate();
-  }
 
   const serverError =
     setIndustryMutation.error instanceof ApiError
@@ -65,30 +89,89 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
         ? "خطا در ارتباط با سرور"
         : null;
 
+  const selectedLabel = legacy
+    ? (industries.data ?? []).find((item) => String(item.id) === industry)?.name ?? ""
+    : (() => {
+        const s = sectors.find((item) => item.code === industry);
+        return s ? `${s.code} — ${s.name_fa}` : "";
+      })();
+
+  if (domainLocked) {
+    return (
+      <Flex className="industry-selector-shell" data-embedded={embedded || undefined} data-mode={mode}>
+        <Box className="industry-selector-form w-full">
+          <Flex direction="column" gapY="4" className="industry-selector-panel">
+            <Box className="industry-selector-heading">
+              <span className="industry-selector-icon" aria-hidden="true">
+                <LockClosedIcon width="22" height="22" />
+              </span>
+              <Box>
+                <Heading as="h2" size="6">حوزه کاری مجموعه</Heading>
+                <Text as="p" size="2" color="gray">
+                  حوزه کاری این مجموعه پس از راه‌اندازی اولیه تثبیت شده است.
+                </Text>
+              </Box>
+            </Box>
+
+            <Card size="3">
+              <Flex direction="column" gap="2" dir="rtl">
+                <Text size="2" color="gray">حوزه کاری فعال</Text>
+                <Text size="4" weight="bold">{currentDomainLabel}</Text>
+                <Text size="2" color="gray" mt="1">
+                  دسته‌بندی‌ها و بارکدهای اختصاصی تنظیم بر اساس این حوزه کاری ساخته شده‌اند؛ بنابراین تغییر حوزه کاری برای مجموعه فعلی مجاز نیست.
+                </Text>
+              </Flex>
+            </Card>
+
+            <Callout.Root color="blue" dir="rtl">
+              <Callout.Text>
+                برای راه‌اندازی کسب‌وکار دیگری با حوزه کاری متفاوت، می‌توانید با حساب کاربری جدید وارد شوید؛ اطلاعات این مجموعه بدون تغییر باقی می‌ماند.
+              </Callout.Text>
+            </Callout.Root>
+
+            <Button
+              type="button"
+              variant="soft"
+              onClick={() => {
+                logout();
+                void navigate({ to: "/auth/login" });
+              }}
+            >
+              ورود یا ساخت حساب با حوزه کاری دیگر
+            </Button>
+          </Flex>
+        </Box>
+      </Flex>
+    );
+  }
+
   return (
     <Flex className="industry-selector-shell" data-embedded={embedded || undefined} data-mode={mode}>
       <Form
         isDirty={industry !== ""}
         className={embedded ? "industry-selector-form w-full" : "industry-selector-form min-h-dvh w-full"}
         isSubmitting={setIndustryMutation.isPending}
-        onSubmit={preventEventHandler(loginHandler)}
+        onSubmit={preventEventHandler(() => {
+          if (!industry) return;
+          setConfirmOpen(true);
+        })}
       >
-        <Flex
-          direction="column"
-          gapY="5"
-          className="industry-selector-panel"
-        >
+        <Flex direction="column" gapY="5" className="industry-selector-panel">
           <Box className="industry-selector-heading">
             <span className="industry-selector-icon" aria-hidden="true"><CubeIcon width="22" height="22" /></span>
             <Box>
-              <Heading as="h2" size="6">{embedded ? "تغییر حوزه کاری" : "حوزه کاری مجموعه"}</Heading>
+              <Heading as="h2" size="6">حوزه کاری مجموعه</Heading>
               <Text as="p" size="2" color="gray">
-                {embedded
-                  ? "حوزه مناسب مجموعه را انتخاب کنید؛ کاتالوگ و ابزارهای مرتبط با انتخاب تازه به‌روزرسانی می‌شوند."
-                  : "برای آماده‌سازی کاتالوگ و ابزارهای مرتبط، حوزه فعالیت مجموعه را انتخاب کنید."}
+                برای آماده‌سازی کاتالوگ و ابزارهای مرتبط، حوزه فعالیت مجموعه را انتخاب کنید.
               </Text>
             </Box>
           </Box>
+
+          <Callout.Root color="amber" dir="rtl" role="status">
+            <Callout.Text>
+              دسته‌بندی‌ها و بارکدهای اختصاصی تنظیم بر اساس حوزه کاری شما ایجاد می‌شوند. به همین دلیل، پس از راه‌اندازی مجموعه امکان تغییر حوزه کاری وجود ندارد. لطفاً حوزه کاری خود را با دقت انتخاب کنید.
+            </Callout.Text>
+          </Callout.Root>
 
           {serverError && (
             <Callout.Root color="red" dir="rtl" className="w-full">
@@ -98,9 +181,7 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
           {isError && (
             <Callout.Root color="red">
               <Callout.Text>
-                {error instanceof Error
-                  ? error.message
-                  : "خطا در دریافت حوزه‌های کاری"}
+                {error instanceof Error ? error.message : "خطا در دریافت حوزه‌های کاری"}
               </Callout.Text>
             </Callout.Root>
           )}
@@ -118,10 +199,12 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
                 name="industry"
                 size="3"
                 options={
-                  legacy ? (industries.data ?? []).filter(item => item.is_active).map(item => ({ label: item.name, value: String(item.id) })) : sectors.map((sector) => ({
-                    label: `${sector.code} — ${sector.name_fa}`,
-                    value: sector.code,
-                  })) ?? []
+                  legacy
+                    ? (industries.data ?? []).filter((item) => item.is_active).map((item) => ({ label: item.name, value: String(item.id) }))
+                    : sectors.map((sector) => ({
+                        label: `${sector.code} — ${sector.name_fa}`,
+                        value: sector.code,
+                      }))
                 }
                 placeholder={industriesLoading ? "در حال دریافت حوزه‌ها…" : "انتخاب حوزه کاری"}
                 value={industry ?? ""}
@@ -136,14 +219,21 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
               loading={setIndustryMutation.isPending}
               disabled={industriesLoading || stateQuery.isLoading || (!legacy && stateQuery.data?.adoption_enabled !== true) || !industry}
             >
-              {embedded ? "ذخیره تغییرات" : "ذخیره و ادامه"}
+              تأیید و ثبت نهایی حوزه کاری
             </Button>
-            {!embedded && stateQuery.data?.taxonomy_version ? (
-              <Link href="/dashboard" style={{ width: "100%" }}>بازگشت به داشبورد</Link>
-            ) : null}
           </Box>
         </Flex>
       </Form>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="تثبیت حوزه کاری مجموعه"
+        description={`حوزه «${selectedLabel}» برای این مجموعه ثبت می‌شود و پس از تأیید، امکان تغییر آن وجود نخواهد داشت. ادامه می‌دهید؟`}
+        confirmLabel="تأیید نهایی"
+        cancelLabel="بازبینی"
+        loading={setIndustryMutation.isPending}
+        onConfirm={() => setIndustryMutation.mutate()}
+      />
     </Flex>
   );
 }

@@ -14,6 +14,8 @@ from ..schemas import (
     OtpRequest,
     OtpRequestResponse,
     OtpVerifyRequest,
+    PhoneChangeConfirmIn,
+    PhoneChangeRequestIn,
     SignupRequest,
     TokenResponse,
     UserOut,
@@ -29,7 +31,12 @@ from ..services.auth_service import (
 )
 from ..services.catalog_provisioning_service import provision_industry_inventory
 from ..services.password_recovery_service import request_recovery
-from ..services.otp_service import request_otp, verify_otp_and_login
+from ..services.otp_service import (
+    confirm_phone_change_otp,
+    request_otp,
+    request_phone_change_otp,
+    verify_otp_and_login,
+)
 
 router = APIRouter(
     prefix="/auth",
@@ -298,3 +305,34 @@ def logout_endpoint(
     return {
         "message": "Logged out successfully"
     }
+
+
+@router.post("/me/phone/request")
+def request_phone_change(
+    payload: PhoneChangeRequestIn,
+    request: Request,
+    current_user: CurrentUser,
+    db: DbSession,
+):
+    source_ip = request.client.host if request.client else None
+    return request_phone_change_otp(
+        db=db,
+        user=current_user,
+        new_phone_raw=payload.new_phone,
+        source_ip=source_ip,
+        channel=payload.channel,
+    )
+
+
+@router.post("/me/phone/confirm", response_model=UserOut)
+def confirm_phone_change(
+    payload: PhoneChangeConfirmIn,
+    current_user: CurrentUser,
+    db: DbSession,
+):
+    return confirm_phone_change_otp(
+        db=db,
+        user=current_user,
+        new_phone_raw=payload.new_phone,
+        code_raw=payload.code,
+    )

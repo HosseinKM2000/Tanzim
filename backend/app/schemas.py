@@ -150,6 +150,16 @@ class OtpVerifyRequest(BaseModel):
         return cleaned or None
 
 
+class PhoneChangeRequestIn(BaseModel):
+    new_phone: str = Field(min_length=10, max_length=20)
+    channel: Literal["sms", "bale"] = "sms"
+
+
+class PhoneChangeConfirmIn(BaseModel):
+    new_phone: str = Field(min_length=10, max_length=20)
+    code: str = Field(min_length=5, max_length=5)
+
+
 class UserUpdate(BaseModel):
     first_name: str | None = Field(default=None, min_length=1, max_length=120)
     last_name: str | None = Field(default=None, min_length=1, max_length=120)

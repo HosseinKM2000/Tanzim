@@ -5,6 +5,7 @@ import NavMenu from "@/features/app/layout/nav-menu";
 import ConnectionStatus from "@/features/app/layout/connection-status";
 import DesktopSidebar from "@/features/app/layout/desktop-sidebar";
 import { PermissionOnboardingCard } from "@/features/permissions/components/permission-onboarding-card";
+import { InteractiveGuidedTour } from "@/features/onboarding/guided-tour";
 
 import { accessState } from "@/shared/access/access-state";
 import { isAuthenticated as hasAuthToken } from "@/shared/api/token-store";
@@ -73,6 +74,7 @@ function ProtectedLayout() {
         </div>
       </div>
       {showOperationalNav && <NavMenu />}
+      <InteractiveGuidedTour active={showOperationalNav} />
     </div>
   );
 }
