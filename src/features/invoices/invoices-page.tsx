@@ -23,11 +23,18 @@ import { diagnosticErrorCode, userErrorMessage } from "@/shared/lib/presentation
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { Form } from "@/shared/ui/form/form";
+import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon, TrashIcon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  clearContextualReturn,
+  getContextualReturn,
+  setContextualReturn,
+} from "@/shared/lib/navigation/contextual-return";
 
 import { lookupInvoiceBarcode } from "./invoice-barcode-selection";
 import { sanitizeScannedValue } from "@/features/barcode/domain/barcode";
@@ -271,6 +278,44 @@ export function InvoicesPage() {
     window.scrollTo({ top: 0 });
   };
 
+  const navigate = useNavigate();
+  const canManageCounterparties = online && accessState.hasStorePermission("counterparties.manage");
+
+  useEffect(() => {
+    const contextual = getContextualReturn();
+    if (!contextual || contextual.entityType !== "counterparty" || contextual.createdEntityId == null) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+      if (saved && Array.isArray(saved.lines)) {
+        setTitle(saved.title ?? "");
+        if (saved.type === "sale" ? canSale : canPurchase) setSelectedType(saved.type);
+        setLines(saved.lines);
+        setQuoteId(saved.quoteId ?? null);
+      }
+    } catch {
+      // Ignore malformed draft
+    }
+    setCounterpartyId(contextual.createdEntityId);
+    if (contextual.createdEntityName) setCounterparty(contextual.createdEntityName);
+    clearContextualReturn();
+  }, [canPurchase, canSale, draftKey]);
+
+  const startAddCounterparty = () => {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, counterparty, counterpartyId, lines, quoteId }));
+      setHasDraft(true);
+    } catch {
+      // Ignore storage failure
+    }
+    setContextualReturn({
+      entityType: "counterparty",
+      returnTo: "/invoices",
+      field: "counterparty_id",
+      prefillName: counterparty.trim() || undefined,
+    });
+    void navigate({ to: "/tools/counterparties" });
+  };
+
   return <Box dir="rtl" className="invoice-page mx-auto w-full">
     <Heading as="h1" className="invoice-page-title">فاکتورها</Heading>
     {!canPurchase && !canSale ? <Card><Heading size="4">فاکتورهای تاریخی</Heading><Text as="p" mt="2">ثبت فاکتور در طرح یا نقش فعلی فعال نیست؛ سوابق قبلی برای مشاهده باقی می‌مانند.</Text></Card> : (
@@ -285,7 +330,51 @@ export function InvoicesPage() {
               </div>
             </div>
             <label className="invoice-basic-field"><span className="invoice-field-label"><FileTextIcon /> عنوان فاکتور <b>*</b></span><input aria-label="عنوان فاکتور" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} placeholder={type === "sale" ? "مثلاً فروش حضوری" : "مثلاً خرید روزانه"}/></label>
-            <label className="invoice-basic-field"><span className="invoice-field-label"><UserRound /> طرف حساب <small>(اختیاری)</small></span><input aria-label="طرف حساب" list="invoice-counterparties" value={counterparty} onChange={(event) => chooseCounterparty(event.target.value)} maxLength={200} placeholder="نام را بنویسید یا انتخاب کنید"/><datalist id="invoice-counterparties">{(parties.data ?? []).map((item) => <option key={item.id} value={item.name}>{item.phone ?? (item.kind === "organization" ? "مجموعه" : "فرد")}</option>)}</datalist></label>
+            <div className="invoice-basic-field">
+              <span className="invoice-field-label"><UserRound /> {type === "sale" ? "مشتری / طرف حساب" : "تأمین‌کننده / طرف حساب"} <small>(اختیاری)</small></span>
+              <Flex gap="2" align="center">
+                <Box className="grow">
+                  <SelectInput
+                    size="3"
+                    value={
+                      counterpartyId != null
+                        ? String(counterpartyId)
+                        : counterparty
+                          ? "__legacy__"
+                          : "none"
+                    }
+                    onValueChange={(value) => {
+                      if (value === "none") {
+                        setCounterpartyId(null);
+                        setCounterparty("");
+                        return;
+                      }
+                      if (value === "__legacy__") return;
+                      const selected = (parties.data ?? []).find((item) => String(item.id) === value);
+                      if (selected) {
+                        setCounterpartyId(selected.id);
+                        setCounterparty(selected.name);
+                      }
+                    }}
+                    options={[
+                      { label: "بدون طرف حساب", value: "none" },
+                      ...(counterpartyId == null && counterparty
+                        ? [{ label: counterparty, value: "__legacy__" }]
+                        : []),
+                      ...(parties.data ?? []).map((item) => ({
+                        label: `${item.name} (${item.kind === "organization" ? "مجموعه" : "فرد"})`,
+                        value: String(item.id),
+                      })),
+                    ]}
+                  />
+                </Box>
+                {canManageCounterparties ? (
+                  <Button type="button" size="2" variant="soft" onClick={startAddCounterparty} leftIcon={<PlusIcon />}>
+                    افزودن
+                  </Button>
+                ) : null}
+              </Flex>
+            </div>
           </Card>
 
           <Card size="3" className="invoice-panel invoice-products-panel">

@@ -84,6 +84,9 @@ describe("ProductForm Pill Tabs (TZM-PRELAUNCH-FIX-010)", () => {
     renderForm({ mode: "edit", initial: sampleProduct });
     expect(screen.getAllByRole("tab")).toHaveLength(5);
     expect(screen.getByRole("tab", { name: "سوابق و اطلاعات ثبت" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "سوابق و اطلاعات ثبت" }));
+    expect(screen.queryByText("تاریخ ایجاد")).toBeNull();
+    expect(screen.queryByText("آخرین بروزرسانی")).toBeNull();
   });
 
   it("preserves values across tab switches and submits unified form from any tab", async () => {

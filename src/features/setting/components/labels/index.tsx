@@ -7,13 +7,22 @@ import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { toast } from "sonner";
 import { PageGuide } from "@/features/app/layout/page-guide";
 import { userErrorMessage } from "@/shared/lib/presentation/user-error";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  clearContextualReturn,
+  completeContextualReturn,
+  getContextualReturn,
+} from "@/shared/lib/navigation/contextual-return";
 
 export default function LabelsPage() {
+  const navigate = useNavigate();
+  const contextual = getContextualReturn();
+  const isContextualLabel = contextual?.entityType === "label";
   const { data: labels = [], isLoading } = useLabels();
   const create = useCreateLabel();
   const update = useUpdateLabel();
   const remove = useDeleteLabel();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => (isContextualLabel ? contextual?.prefillName ?? "" : ""));
   const [editing, setEditing] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
   const error = create.error ?? update.error ?? remove.error;
@@ -21,8 +30,15 @@ export default function LabelsPage() {
   const submit = async () => {
     try {
       if (editing == null) {
-        await create.mutateAsync({ name });
+        const created = await create.mutateAsync({ name });
         toast.success("برچسب ایجاد شد");
+        if (isContextualLabel) {
+          const returnTo = completeContextualReturn(created.id, created.name);
+          if (returnTo) {
+            void navigate({ to: returnTo });
+            return;
+          }
+        }
       } else {
         await update.mutateAsync({ id: editing, name });
         toast.success("برچسب ویرایش شد");
@@ -57,6 +73,18 @@ export default function LabelsPage() {
           <Button disabled={!name.trim()} loading={create.isPending || update.isPending} onClick={() => void submit()}>
             <PlusIcon /> {editing == null ? "افزودن" : "ذخیره"}
           </Button>
+          {isContextualLabel && contextual && editing == null && (
+            <Button
+              variant="soft"
+              color="gray"
+              onClick={() => {
+                clearContextualReturn();
+                void navigate({ to: contextual.returnTo });
+              }}
+            >
+              بازگشت به فرم قبلی
+            </Button>
+          )}
           {editing != null && <Button variant="soft" onClick={() => { setEditing(null); setName(""); }}>انصراف</Button>}
         </Flex>
       </Card>

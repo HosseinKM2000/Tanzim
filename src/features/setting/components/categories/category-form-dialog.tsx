@@ -23,6 +23,8 @@ type Props = {
   mode: "create" | "edit";
   category?: Category;
   trigger: ReactNode;
+  defaultOpen?: boolean;
+  onCreated?: (category: Category) => void;
 };
 
 const emptyForm: CategoryInput = {
@@ -30,8 +32,8 @@ const emptyForm: CategoryInput = {
   description: "",
 };
 
-const CategoryFormDialog = ({ mode, category, trigger }: Props) => {
-  const [open, setOpen] = useState(false);
+const CategoryFormDialog = ({ mode, category, trigger, defaultOpen = false, onCreated }: Props) => {
+  const [open, setOpen] = useState(defaultOpen);
 
   const createMutation = useCreateCategory();
   const updateMutation = useUpdateCategory();
@@ -51,11 +53,12 @@ const CategoryFormDialog = ({ mode, category, trigger }: Props) => {
 
       if (mode === "create") {
         createMutation.mutate(payload, {
-          onSuccess() {
+          onSuccess(created) {
             void draft.clearDraft();
             setOpen(false);
             form.reset();
             toast.success("دسته‌بندی ایجاد شد");
+            onCreated?.(created);
           },
           onError(error) {
             toast.error(userErrorMessage(error, "ایجاد دسته‌بندی انجام نشد."));

@@ -21,7 +21,6 @@ import { useCategories } from "@/features/setting/mutations/use-categories";
 import { getPackagingBreakdown, validPackSize } from "../domain/packaging";
 import { useLabels } from "@/features/setting/mutations/use-labels";
 import { LowStockThresholdField } from "./low-stock-threshold-field";
-import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
 import { BarcodeManager } from "@/features/barcode/components/barcode-manager";
 import type { BarcodeMeaning, PendingBarcodeInput } from "@/features/barcode/types";
 import { accessState } from "@/shared/access/access-state";
@@ -34,6 +33,12 @@ import { shouldFloatProductAction } from "./product-action-docking";
 import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
+import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
+import {
+  clearContextualReturn,
+  getContextualReturn,
+  setContextualReturn,
+} from "@/shared/lib/navigation/contextual-return";
 
 export type ProductFormTab = "main" | "barcode" | "details" | "inventory" | "history";
 
@@ -94,13 +99,33 @@ export function ProductForm({
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcodeInput[]>([]);
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
   const [pendingBarcodeMeaning, setPendingBarcodeMeaning] = useState<BarcodeMeaning>("unit");
+  const [pendingBarcodeScanQuantity, setPendingBarcodeScanQuantity] = useState("1");
   const [actionDocked, setActionDocked] = useState(mode !== "view");
   const [confirmClearDraftOpen, setConfirmClearDraftOpen] = useState(false);
+  const [canAddCustomCategory, setCanAddCustomCategory] = useState(false);
   const [activeTab, setActiveTab] = useState<ProductFormTab>(() =>
     initialTab === "history" && !initial ? "main" : initialTab,
   );
   const actionAnchorRef = useRef<HTMLDivElement>(null);
   const clearDraftRef = useRef<() => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      syncMetadataStorage.getString("taxonomy-version"),
+      syncMetadataStorage.getString("taxonomy-custom-categories"),
+    ]).then(([taxonomyVersion, customAllowed]) => {
+      if (!active) return;
+      const sectorAllows = !taxonomyVersion || customAllowed === "1";
+      const permitted =
+        accessState.canUse("categories.write") &&
+        accessState.hasStorePermission("categories.write");
+      setCanAddCustomCategory(sectorAllows && permitted);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const formTabs: PillTabItem<ProductFormTab>[] = [
     { id: "main", label: "اطلاعات اصلی" },
@@ -191,17 +216,85 @@ export function ProductForm({
           payload.pendingBarcodes.length > 0,
       ),
     onRestore: (payload) => {
-      form.load({ ...payload.values, label_ids: payload.values.label_ids ?? [] });
+      const contextual = getContextualReturn();
+      const restoredLabels = payload.values.label_ids ?? [];
+      let nextCategoryId = payload.values.category_id;
+      let nextLabelIds = restoredLabels;
+      if (
+        contextual &&
+        contextual.createdEntityId != null &&
+        typeof window !== "undefined" &&
+        contextual.returnTo === window.location.pathname
+      ) {
+        if (contextual.field === "label_ids" && !nextLabelIds.includes(contextual.createdEntityId)) {
+          nextLabelIds = [...nextLabelIds, contextual.createdEntityId];
+        } else if (contextual.field === "category_id") {
+          nextCategoryId = contextual.createdEntityId;
+        }
+        clearContextualReturn();
+      }
+      form.load({ ...payload.values, category_id: nextCategoryId, label_ids: nextLabelIds });
       setDisplaySalePrice(payload.displaySalePrice);
       setDisplayPurchasePrice(payload.displayPurchasePrice);
       setPendingBarcodes(payload.pendingBarcodes ?? []);
-      if (payload.activeTab && formTabs.some((tab) => tab.id === payload.activeTab)) {
-        setActiveTab(payload.activeTab);
+      const restoredTab = contextual?.activeTab as ProductFormTab | undefined;
+      const targetTab = restoredTab ?? payload.activeTab;
+      if (targetTab && formTabs.some((tab) => tab.id === targetTab)) {
+        setActiveTab(targetTab);
       }
     },
   });
 
   clearDraftRef.current = draft.clearDraft;
+
+  useEffect(() => {
+    if (mode === "view" || typeof window === "undefined") return;
+    const contextual = getContextualReturn();
+    if (
+      !contextual ||
+      contextual.createdEntityId == null ||
+      contextual.returnTo !== window.location.pathname
+    ) {
+      return;
+    }
+    if (contextual.field === "label_ids") {
+      if (!form.values.label_ids.includes(contextual.createdEntityId)) {
+        form.setValue("label_ids", [...form.values.label_ids, contextual.createdEntityId]);
+      }
+    } else if (contextual.field === "category_id") {
+      form.setValue("category_id", contextual.createdEntityId);
+    }
+    if (contextual.activeTab && formTabs.some((tab) => tab.id === contextual.activeTab)) {
+      setActiveTab(contextual.activeTab as ProductFormTab);
+    }
+    clearContextualReturn();
+  }, [mode, form.values.label_ids]);
+
+  const navigateContextual = (
+    entityType: "label" | "category",
+    field: "label_ids" | "category_id",
+    targetPath: string,
+    prefillName?: string,
+  ) => {
+    void draft.flushSave({
+      values: form.values,
+      displaySalePrice,
+      displayPurchasePrice,
+      pendingBarcodes,
+      activeTab,
+    });
+    if (typeof window !== "undefined") {
+      setContextualReturn({
+        entityType,
+        returnTo: window.location.pathname,
+        field,
+        activeTab,
+        prefillName,
+      });
+      window.history.pushState({}, "", targetPath);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+  };
 
   useEffect(() => {
     if (mode === "view" || !form.isDirty) return;
@@ -465,19 +558,34 @@ export function ProductForm({
             ) : null}
 
             <FormField id="category_id" label="دسته‌بندی">
-              <SelectInput
-                size="3"
-                value={form.values.category_id == null ? "none" : String(form.values.category_id)}
-                onValueChange={(value) => form.setValue("category_id", value === "none" ? null : Number(value))}
-                options={[
-                  {
-                    label: mode === "create" ? "انتخاب دسته‌بندی (اختیاری)" : "بدون دسته‌بندی",
-                    value: "none",
-                  },
-                  ...categoryOptions,
-                ]}
-                disabled={readOnly}
-              />
+              <Flex gap="2" align="center" wrap="wrap">
+                <Box className="grow">
+                  <SelectInput
+                    size="3"
+                    value={form.values.category_id == null ? "none" : String(form.values.category_id)}
+                    onValueChange={(value) => form.setValue("category_id", value === "none" ? null : Number(value))}
+                    options={[
+                      {
+                        label: mode === "create" ? "انتخاب دسته‌بندی (اختیاری)" : "بدون دسته‌بندی",
+                        value: "none",
+                      },
+                      ...categoryOptions,
+                    ]}
+                    disabled={readOnly}
+                  />
+                </Box>
+                {canAddCustomCategory && !readOnly ? (
+                  <Button
+                    type="button"
+                    size="2"
+                    variant="soft"
+                    onClick={() => navigateContextual("category", "category_id", "/tools/categories")}
+                    leftIcon={<PlusIcon />}
+                  >
+                    افزودن دسته‌بندی
+                  </Button>
+                ) : null}
+              </Flex>
             </FormField>
 
             <Box className="md:col-span-3">
@@ -510,20 +618,57 @@ export function ProductForm({
                   </Box>
                 </Flex>
                 <Box mt="4" className="product-barcode-composer">
-                  <Grid columns={{ initial: "1", sm: "2" }} gap="3" className="product-barcode-inputs">
+                  <Grid columns={{ initial: "1", sm: pendingBarcodeMeaning === "package" ? "3" : "2" }} gap="3" className="product-barcode-inputs">
                     <Box>
                       <Text as="div" size="2" weight="medium" mb="2">کد بارکد</Text>
                       <BarcodeCaptureField value={pendingBarcodeValue} onValueChange={setPendingBarcodeValue} placeholder="اسکن یا ورود دستی" tone="create" />
                     </Box>
                     <Box>
                       <Text as="div" size="2" weight="medium" mb="2">مبنا</Text>
-                      <SelectInput value={pendingBarcodeMeaning} onValueChange={(next) => setPendingBarcodeMeaning(next as BarcodeMeaning)} options={[{ label: "یک واحد", value: "unit" }, { label: "یک بسته", value: "package" }]} />
+                      <SelectInput
+                        value={pendingBarcodeMeaning}
+                        onValueChange={(next) => {
+                          const meaning = next as BarcodeMeaning;
+                          setPendingBarcodeMeaning(meaning);
+                          if (meaning === "package") {
+                            const current = Number(pendingBarcodeScanQuantity);
+                            if (!Number.isSafeInteger(current) || current < 2) {
+                              setPendingBarcodeScanQuantity(
+                                validPackSize(packaging.pack_size) ? String(packaging.pack_size) : "",
+                              );
+                            }
+                          } else {
+                            setPendingBarcodeScanQuantity("1");
+                          }
+                        }}
+                        options={[{ label: "یک واحد", value: "unit" }, { label: "بسته", value: "package" }]}
+                      />
                     </Box>
+                    {pendingBarcodeMeaning === "package" ? (
+                      <Box>
+                        <Text as="div" size="2" weight="medium" mb="2">تعداد در هر اسکن</Text>
+                        <TextInput
+                          size="3"
+                          type="number"
+                          min="1"
+                          step="1"
+                          inputMode="numeric"
+                          value={pendingBarcodeScanQuantity}
+                          placeholder="مثلاً ۱۲"
+                          onChange={(event) => setPendingBarcodeScanQuantity(event.target.value)}
+                        />
+                      </Box>
+                    ) : null}
                   </Grid>
+                  {pendingBarcodeMeaning === "package" && Number.isSafeInteger(Number(pendingBarcodeScanQuantity)) && Number(pendingBarcodeScanQuantity) >= 1 ? (
+                    <Text as="p" size="1" color="gray" mt="2">
+                      هر اسکن معادل {Number(pendingBarcodeScanQuantity).toLocaleString("fa-IR")} عدد از محصول است.
+                    </Text>
+                  ) : null}
                   <Flex direction="column" gap="2" mt="3">
                     <Button className="product-barcode-add" type="button" variant="outline" color="green" disabled={!pendingBarcodeValue.trim()} onClick={() => {
-                      const scanQuantity = pendingBarcodeMeaning === "package" ? Number(packaging.pack_size) : 1;
-                      if (!Number.isSafeInteger(scanQuantity) || scanQuantity < 1) return toast.error("ابتدا تعداد واحد هر بسته را مشخص کنید");
+                      const scanQuantity = pendingBarcodeMeaning === "package" ? Number(pendingBarcodeScanQuantity) : 1;
+                      if (!Number.isSafeInteger(scanQuantity) || scanQuantity < 1) return toast.error("تعداد واحد در هر بسته باید عدد صحیح بزرگ‌تر از صفر باشد");
                       setPendingBarcodes((current) => [...current, { value: pendingBarcodeValue, source: "manufacturer", meaning: pendingBarcodeMeaning, scanQuantity }]);
                       setPendingBarcodeValue("");
                     }} leftIcon={<PlusIcon />}>افزودن کد موجود</Button>
@@ -594,16 +739,15 @@ export function ProductForm({
 
             <Box className="md:col-span-3">
               <FormField id="label_ids" label="برچسب‌ها">
-                {labels.length === 0 ? (
-                  <Text size="2" color="gray">از بخش ابزارها، برچسب‌های مورد نیاز را بسازید.</Text>
-                ) : (
-                  <ProductLabelsSelect
-                    labels={labels}
-                    selectedIds={form.values.label_ids}
-                    disabled={readOnly}
-                    onChange={(next) => form.setValue("label_ids", next)}
-                  />
-                )}
+                <ProductLabelsSelect
+                  labels={labels}
+                  selectedIds={form.values.label_ids}
+                  disabled={readOnly}
+                  onChange={(next) => form.setValue("label_ids", next)}
+                  onCreateLabel={(prefillName) =>
+                    navigateContextual("label", "label_ids", "/tools/labels", prefillName)
+                  }
+                />
               </FormField>
             </Box>
           </Grid>
@@ -708,12 +852,6 @@ export function ProductForm({
             <FormField id="product_qty_readonly" label="موجودی ثبت‌شده">
               <TextInput size="3" value={Number(form.values.quantity).toLocaleString("fa-IR")} disabled />
             </FormField>
-            <FormField id="created_at" label="تاریخ ایجاد">
-              <TextInput size="3" value={formatJalaliDateTime(form.values.created_at)} disabled />
-            </FormField>
-            <FormField id="updated_at" label="آخرین بروزرسانی">
-              <TextInput size="3" value={formatJalaliDateTime(form.values.updated_at)} disabled />
-            </FormField>
           </Grid>
         )}
 
@@ -783,44 +921,101 @@ export function ProductForm({
   );
 }
 
-function ProductLabelsSelect({ labels, selectedIds, disabled, onChange }: {
+function ProductLabelsSelect({ labels, selectedIds, disabled, onChange, onCreateLabel }: {
   labels: Label[];
   selectedIds: number[];
   disabled: boolean;
   onChange(ids: number[]): void;
+  onCreateLabel(prefillName?: string): void;
 }) {
+  const [search, setSearch] = useState("");
   const selected = labels.filter((label) => selectedIds.includes(label.id));
   const toggle = (id: number) => onChange(
     selectedIds.includes(id) ? selectedIds.filter((current) => current !== id) : [...selectedIds, id],
   );
+  const query = search.trim().toLocaleLowerCase("fa-IR");
+  const filteredLabels = query
+    ? labels.filter((label) => label.name.toLocaleLowerCase("fa-IR").includes(query))
+    : labels;
 
   return (
     <Box className="product-label-select">
-      <Popover.Root>
-        <Popover.Trigger>
+      <Flex gap="2" align="center" wrap="wrap">
+        <Popover.Root>
+          <Popover.Trigger>
+            <Button
+              type="button"
+              variant="surface"
+              color="gray"
+              disabled={disabled}
+              className="product-label-select-trigger"
+              aria-label="انتخاب برچسب‌های محصول"
+            >
+              <span>{selected.length ? `${selected.length.toLocaleString("fa-IR")} برچسب انتخاب شده` : labels.length === 0 ? "هنوز برچسبی ثبت نشده است" : "انتخاب برچسب‌ها"}</span>
+              <ChevronDownIcon aria-hidden="true" />
+            </Button>
+          </Popover.Trigger>
+          <Popover.Content dir="rtl" width="min(360px, calc(100vw - 2rem))">
+            <Flex direction="column" gap="2">
+              <TextInput
+                size="2"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="جست‌وجوی برچسب..."
+                aria-label="جست‌وجوی برچسب"
+              />
+              <Flex direction="column" gap="1" className="max-h-56 overflow-y-auto">
+                {filteredLabels.map((label) => (
+                  <Text as="label" key={label.id} size="2" className="product-label-option">
+                    <Checkbox checked={selectedIds.includes(label.id)} onCheckedChange={() => toggle(label.id)} />
+                    <span>{label.name}</span>
+                  </Text>
+                ))}
+                {filteredLabels.length === 0 && (
+                  <Flex direction="column" gap="2" py="2" align="center">
+                    <Text size="2" color="gray">
+                      {labels.length === 0 ? "هنوز برچسبی وجود ندارد." : "برچسبی با این نام پیدا نشد."}
+                    </Text>
+                    {!disabled ? (
+                      <Button
+                        type="button"
+                        size="2"
+                        variant="soft"
+                        onClick={() => onCreateLabel(search.trim() || undefined)}
+                        leftIcon={<PlusIcon />}
+                      >
+                        {search.trim() ? `افزودن برچسب «${search.trim()}»` : "افزودن برچسب"}
+                      </Button>
+                    ) : null}
+                  </Flex>
+                )}
+              </Flex>
+              {!disabled && filteredLabels.length > 0 ? (
+                <Button
+                  type="button"
+                  size="2"
+                  variant="soft"
+                  onClick={() => onCreateLabel(search.trim() || undefined)}
+                  leftIcon={<PlusIcon />}
+                >
+                  افزودن برچسب
+                </Button>
+              ) : null}
+            </Flex>
+          </Popover.Content>
+        </Popover.Root>
+        {!disabled ? (
           <Button
             type="button"
-            variant="surface"
-            color="gray"
-            disabled={disabled}
-            className="product-label-select-trigger"
-            aria-label="انتخاب برچسب‌های محصول"
+            size="2"
+            variant="soft"
+            onClick={() => onCreateLabel(search.trim() || undefined)}
+            leftIcon={<PlusIcon />}
           >
-            <span>{selected.length ? `${selected.length.toLocaleString("fa-IR")} برچسب انتخاب شده` : "انتخاب برچسب‌ها"}</span>
-            <ChevronDownIcon aria-hidden="true" />
+            افزودن برچسب
           </Button>
-        </Popover.Trigger>
-        <Popover.Content dir="rtl" width="min(360px, calc(100vw - 2rem))">
-          <Flex direction="column" gap="1" className="max-h-64 overflow-y-auto">
-            {labels.map((label) => (
-              <Text as="label" key={label.id} size="2" className="product-label-option">
-                <Checkbox checked={selectedIds.includes(label.id)} onCheckedChange={() => toggle(label.id)} />
-                <span>{label.name}</span>
-              </Text>
-            ))}
-          </Flex>
-        </Popover.Content>
-      </Popover.Root>
+        ) : null}
+      </Flex>
       {selected.length ? (
         <Flex gap="2" wrap="wrap" mt="2" className="product-label-selected" aria-label="برچسب‌های انتخاب‌شده">
           {selected.map((label) => (

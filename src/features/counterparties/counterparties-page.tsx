@@ -14,6 +14,12 @@ import { toast } from "sonner";
 
 import { counterpartiesApi, counterpartyKeys, type Counterparty, type CounterpartyInput } from "./api";
 import { CounterpartyFormDialog } from "./counterparty-form-dialog";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  clearContextualReturn,
+  completeContextualReturn,
+  getContextualReturn,
+} from "@/shared/lib/navigation/contextual-return";
 
 type KindFilter = "all" | Counterparty["kind"];
 
@@ -40,6 +46,9 @@ export function CounterpartiesPage() {
 }
 
 function CounterpartiesContent() {
+  const navigate = useNavigate();
+  const contextual = getContextualReturn();
+  const isContextualCounterparty = contextual?.entityType === "counterparty";
   const access = useEntitlementAccess();
   const client = useQueryClient();
   const canManage = accessState.hasStorePermission("counterparties.manage");
@@ -49,7 +58,7 @@ function CounterpartiesContent() {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim().toLocaleLowerCase("fa-IR"));
   const [kind, setKind] = useState<KindFilter>("all");
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(isContextualCounterparty && canManage);
   const [editing, setEditing] = useState<Counterparty | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Counterparty | null>(null);
 
@@ -58,11 +67,15 @@ function CounterpartiesContent() {
     mutationFn: (input: CounterpartyInput) => editing == null
       ? counterpartiesApi.create(input)
       : counterpartiesApi.update(editing.id, input),
-    onSuccess: () => {
+    onSuccess: (created) => {
       toast.success(editing == null ? "طرف‌حساب اضافه شد" : "تغییرات ذخیره شد");
       setFormOpen(false);
       setEditing(null);
       void refresh();
+      if (editing == null && isContextualCounterparty) {
+        const returnTo = completeContextualReturn(created.id, created.name);
+        if (returnTo) void navigate({ to: returnTo });
+      }
     },
     onError: (error) => toast.error(userErrorMessage(error, "ذخیره طرف‌حساب انجام نشد.")),
   });
@@ -205,10 +218,17 @@ function CounterpartiesContent() {
       {formOpen ? (
         <CounterpartyFormDialog
           item={editing}
+          initialName={isContextualCounterparty && editing == null ? contextual?.prefillName : undefined}
           loading={save.isPending}
           onOpenChange={(open) => {
             setFormOpen(open);
-            if (!open) setEditing(null);
+            if (!open) {
+              setEditing(null);
+              if (isContextualCounterparty && contextual) {
+                clearContextualReturn();
+                void navigate({ to: contextual.returnTo });
+              }
+            }
           }}
           onSubmit={(input) => save.mutate(input)}
         />
