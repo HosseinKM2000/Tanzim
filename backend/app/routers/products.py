@@ -220,7 +220,7 @@ async def create_product(
         purchase_price=purchase_price,
         low_stock_threshold=low_stock_threshold,
         low_stock_alert=low_stock_alert,
-        category_id=category_id,
+        category_id=category.id,
         image_url=image_url,
         user_id=current_user.data_owner_id,
         is_catalog_backed=False,

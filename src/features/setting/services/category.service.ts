@@ -8,6 +8,12 @@ import { isTeamMode, teamCommandService } from "@/shared/lib/infrastructure/sync
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
 import { networkService } from "@/shared/lib/infrastructure/network/network-service";
 import { getCategories } from "../api/categories.api";
+import {
+  normalizeCategoryName,
+  SYSTEM_DEFAULT_CATEGORY_NAME,
+} from "./default-category.service";
+
+const NORMALIZED_SYSTEM_DEFAULT_NAME = normalizeCategoryName(SYSTEM_DEFAULT_CATEGORY_NAME);
 
 function customCategoryCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -35,6 +41,9 @@ export const categoryService = {
 
   async create(input: CategoryInput) {
     accessState.requireTool("categories");
+    if (normalizeCategoryName(input.name) === NORMALIZED_SYSTEM_DEFAULT_NAME) {
+      throw new Error("دسته‌بندی «سایر دسته‌بندی‌ها» به‌صورت سیستمی وجود دارد");
+    }
     const now = new Date().toISOString();
     const [taxonomyVersion, sectorCode, customAllowed] = await Promise.all([
       syncMetadataStorage.getString("taxonomy-version"),
@@ -74,6 +83,10 @@ export const categoryService = {
     accessState.requireTool("categories");
     const current = await categoryStorage.get(id);
     if (!current) throw new Error("Category not found");
+    if (current.origin === "system") throw new Error("دسته سیستمی قابل ویرایش نیست");
+    if (normalizeCategoryName(input.name) === NORMALIZED_SYSTEM_DEFAULT_NAME) {
+      throw new Error("دسته‌بندی «سایر دسته‌بندی‌ها» به‌صورت سیستمی وجود دارد");
+    }
     const category = {
       ...current,
       name: input.name.trim(),

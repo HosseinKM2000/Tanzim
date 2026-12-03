@@ -22,6 +22,10 @@ import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-me
 import { assertProductQuantity, productQuantityError } from "../domain/inventory-quantity";
 
 import { calculatePercentagePrice } from "./bulk-edit-intent";
+import {
+  ensureSystemDefaultCategory,
+  SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
+} from "@/features/setting/services/default-category.service";
 
 export type BulkProductIntent = {
   categoryId?: number | null;
@@ -162,6 +166,25 @@ async function prepareCreationBarcodes(
   return { barcodes, commandFields };
 }
 
+async function resolveCreationCategory(
+  record: Product,
+): Promise<{ record: Product; commandCategoryFields: Record<string, unknown> }> {
+  if (record.category_id != null) {
+    return { record, commandCategoryFields: {} };
+  }
+  const defaultCategory = await ensureSystemDefaultCategory();
+  const nextRecord: Product = { ...record, category_id: defaultCategory.id };
+  const commandCategoryFields: Record<string, unknown> =
+    defaultCategory.version == null
+      ? {
+          category_id: null,
+          category_reference_key:
+            defaultCategory.reference_key ?? SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
+        }
+      : { category_id: defaultCategory.id };
+  return { record: nextRecord, commandCategoryFields };
+}
+
 class InventoryService {
   async getAll(params: ProductListParams = {}): Promise<Product[]> {
     let products = (await inventoryRepository.getAll())
@@ -267,7 +290,7 @@ class InventoryService {
     }
     accessState.requireInventoryCapacity(existingProducts.length);
     assertProductQuantity(Number(product.quantity));
-    const record = sanitize(product);
+    const { record, commandCategoryFields } = await resolveCreationCategory(sanitize(product));
     const mediaJob = isLocalImage(record.image_url)
       ? await mediaTransferService.stage(record.image_url, record.id)
       : null;
@@ -275,8 +298,8 @@ class InventoryService {
     const { barcodes: creationBarcodes, commandFields: embeddedBarcodePayload } =
       await prepareCreationBarcodes(record, pendingBarcodes, occupiedValues);
     const commandPayload: Record<string, unknown> = mediaJob
-      ? { ...record, media_transfer_id: mediaJob.transferId }
-      : { ...record };
+      ? { ...record, ...commandCategoryFields, media_transfer_id: mediaJob.transferId }
+      : { ...record, ...commandCategoryFields };
     Object.assign(commandPayload, embeddedBarcodePayload);
     if (mediaJob) delete commandPayload.image_url;
 
@@ -325,13 +348,18 @@ class InventoryService {
     });
     if (pending.length === 0) return [];
     accessState.requireInventoryCapacity(existingProducts.length + pending.length);
-    const records = pending.map(({ product }) => sanitize(product));
-    const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
+    const records: Product[] = [];
     const prepared: Array<{ record: Product; barcodes: ProductBarcode[]; command: Record<string, unknown> }> = [];
-    for (let index = 0; index < records.length; index += 1) {
-      const record = records[index];
+    const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
+    for (let index = 0; index < pending.length; index += 1) {
+      const { record, commandCategoryFields } = await resolveCreationCategory(sanitize(pending[index].product));
+      records.push(record);
       const result = await prepareCreationBarcodes(record, pendingBarcodes[pending[index].index] ?? [], occupiedValues);
-      prepared.push({ record, barcodes: result.barcodes, command: { ...record, ...result.commandFields } });
+      prepared.push({
+        record,
+        barcodes: result.barcodes,
+        command: { ...record, ...commandCategoryFields, ...result.commandFields },
+      });
     }
     if (isTeamMode()) {
       const confirmed: Product[] = [];

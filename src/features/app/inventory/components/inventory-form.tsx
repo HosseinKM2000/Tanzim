@@ -426,7 +426,13 @@ export function ProductForm({
               size="3"
               value={form.values.category_id == null ? "none" : String(form.values.category_id)}
               onValueChange={(value) => form.setValue("category_id", value === "none" ? null : Number(value))}
-              options={[{ label: "بدون دسته‌بندی", value: "none" }, ...categoryOptions]}
+              options={[
+                {
+                  label: mode === "create" ? "انتخاب دسته‌بندی (اختیاری)" : "بدون دسته‌بندی",
+                  value: "none",
+                },
+                ...categoryOptions,
+              ]}
               disabled={readOnly}
             />
           </FormField>
