@@ -14,7 +14,8 @@ import {
   Text,
   TextField,
 } from "@radix-ui/themes";
-import { CheckCircledIcon, InfoCircledIcon, LayersIcon, PlusIcon } from "@radix-ui/react-icons";
+import { InfoCircledIcon, LayersIcon, PlusIcon } from "@radix-ui/react-icons";
+import { notifyToast } from "@/shared/lib/notifications/toast";
 import { PageGuide } from "@/features/app/layout/page-guide";
 import { OnlineGuard } from "@/shared/access/online-guard";
 import { accessState } from "@/shared/access/access-state";
@@ -35,7 +36,6 @@ function ProfilesPage() {
   const queryClient = useQueryClient();
   const [newName, setNewName] = useState("");
   const [industryId, setIndustryId] = useState<string>("none");
-  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const profilesQuery = useQuery({
     queryKey: ["profiles"],
@@ -56,7 +56,7 @@ function ProfilesPage() {
       // Sync will retry automatically when online/ready
     }
     await queryClient.invalidateQueries({ queryKey: ["profiles"] });
-    setFeedback({ type: "success", text: message });
+    notifyToast.success(message);
   };
 
   const switchMutation = useMutation({
@@ -64,7 +64,7 @@ function ProfilesPage() {
     onSuccess: (data) => applyProfileChange(data, `پروفایل «${data.profile.name}» فعال شد و داده‌ها همگام‌سازی شدند.`),
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : "خطا در جابه‌جایی پروفایل";
-      setFeedback({ type: "error", text: msg });
+      notifyToast.error(msg);
     },
   });
 
@@ -84,7 +84,7 @@ function ProfilesPage() {
       const text = raw.includes("PROFILE_SUBSCRIPTION_REQUIRED")
         ? "برای ایجاد پروفایل جدید، داشتن اشتراک یا بسته فعال الزامی است."
         : raw || "خطا در ایجاد پروفایل جدید";
-      setFeedback({ type: "error", text });
+      notifyToast.error(text);
     },
   });
 
@@ -102,15 +102,6 @@ function ProfilesPage() {
       />
       <OnlineGuard>
         <Flex direction="column" gap="4" mt="4">
-          {feedback && (
-            <Callout.Root color={feedback.type === "success" ? "green" : "red"} size="2">
-              <Callout.Icon>
-                {feedback.type === "success" ? <CheckCircledIcon /> : <InfoCircledIcon />}
-              </Callout.Icon>
-              <Callout.Text>{feedback.text}</Callout.Text>
-            </Callout.Root>
-          )}
-
           {data && (
             <Card size="3">
               <Flex justify="between" align="center" wrap="wrap" gap="3">

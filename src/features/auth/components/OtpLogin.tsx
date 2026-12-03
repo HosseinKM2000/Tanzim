@@ -1,7 +1,7 @@
 import { ConsentField, POLICY_VERSION } from "./consent-field";
 import { useState, useEffect } from "react";
 import { MobileIcon, ReloadIcon, ArrowRightIcon, LockClosedIcon } from "@radix-ui/react-icons";
-import { Callout } from "@radix-ui/themes";
+import { notifyToast } from "@/shared/lib/notifications/toast";
 
 import { Button } from "@/shared/ui/button/button";
 import { TextInput } from "@/shared/ui/form/input/text-input";
@@ -109,16 +109,14 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
         )
       : null;
 
+  useEffect(() => {
+    if (activeError) notifyToast.error(activeError);
+  }, [activeError]);
+
   const isPending = requestOtpMutation.isPending || verifyOtpMutation.isPending;
 
   return (
     <div className="auth-otp-container" dir="rtl">
-      {activeError ? (
-        <Callout.Root color="red" dir="rtl" className="auth-server-error" role="alert" style={{ marginBottom: "1rem" }}>
-          <Callout.Text>{activeError}</Callout.Text>
-        </Callout.Root>
-      ) : null}
-
       {step === "phone" ? (
         <form onSubmit={handleSendOtp} className="auth-form" noValidate>
           <div className="auth-field">

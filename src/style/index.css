@@ -112,6 +112,22 @@ html { font-size: 16px; }
   scroll-padding-bottom: 1rem;
 }
 
+.app-toaster {
+  pointer-events: none;
+}
+
+.app-toast {
+  pointer-events: auto;
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"],
+.rt-TextFieldRoot:has(input[aria-invalid="true"]) {
+  border-color: var(--red-9) !important;
+  box-shadow: 0 0 0 1px var(--red-9) !important;
+}
+
 .app-shell-frame {
   display: flex;
   flex-direction: column;

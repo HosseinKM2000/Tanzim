@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ZodType } from "zod";
+import { notifyToast } from "@/shared/lib/notifications/toast";
 
 type Options<TValues extends Record<string, unknown>> = {
   schema: ZodType<TValues>;
@@ -96,6 +97,21 @@ export function useAppForm<TValues extends Record<string, unknown>>({
       }
 
       setErrors(fieldErrors);
+
+      const firstEntry = Object.entries(fieldErrors)[0];
+      if (firstEntry) {
+        const [firstField, firstMessage] = firstEntry;
+        if (firstMessage) notifyToast.error(firstMessage);
+        if (typeof document !== "undefined") {
+          requestAnimationFrame(() => {
+            const target =
+              (document.querySelector(`[name="${firstField}"]`) as HTMLElement | null) ??
+              (document.querySelector('[aria-invalid="true"]') as HTMLElement | null);
+            target?.focus?.({ preventScroll: false });
+            target?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+          });
+        }
+      }
 
       return;
     }
