@@ -4,6 +4,7 @@ import { useLogout } from "@/features/auth/mutations/use-register";
 import { Button } from "@/shared/ui/button/button";
 import { ExitIcon, GearIcon } from "@radix-ui/react-icons";
 import { createFileRoute } from "@tanstack/react-router";
+import { PermissionSettingsCard } from "@/features/permissions/components/permission-settings-card";
 
 export const Route = createFileRoute("/setting/")({ component: SettingsAccessPage });
 
@@ -17,10 +18,13 @@ function SettingsAccessPage() {
       icon={GearIcon}
       sectionTo="/setting"
       footer={
-        <Button color="red" variant="soft" onClick={logout} className="settings-logout-button">
-          <ExitIcon width="18" height="18" aria-hidden="true" />
-          خروج از حساب کاربری
-        </Button>
+        <div className="flex w-full flex-col gap-4">
+          <PermissionSettingsCard />
+          <Button color="red" variant="soft" onClick={logout} className="settings-logout-button self-start">
+            <ExitIcon width="18" height="18" aria-hidden="true" />
+            خروج از حساب کاربری
+          </Button>
+        </div>
       }
     />
   );

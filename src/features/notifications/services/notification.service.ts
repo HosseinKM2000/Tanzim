@@ -4,7 +4,8 @@ import type { BackupNotification, InventoryNotification, UpdateNotification } fr
 import type { AppUpdateSnapshot } from "@/features/app-update/types";
 import { backupErrorMessage } from "@/features/backup/services/backup-error";
 import type { User } from "@/features/auth/types";
-import type { ProfileNotification } from "../types";
+import type { ProfileNotification, PermissionNotification } from "../types";
+import type { PermissionSnapshot } from "@/shared/permissions/permission-manager";
 
 function productName(product: Product): string {
   return product.custom_label?.trim() || product.catalog_product?.name?.trim() || "محصول بدون نام";
@@ -61,6 +62,33 @@ function deriveProductNotification(product: Product): InventoryNotification | nu
 }
 
 export const notificationService = {
+  derivePermissions(snapshot: PermissionSnapshot): PermissionNotification[] {
+    if (!snapshot.initialized) return [];
+    const results: PermissionNotification[] = [];
+    for (const item of Object.values(snapshot.permissions)) {
+      if (item.status === "granted" || item.status === "unsupported" || item.status === "restricted") {
+        continue;
+      }
+      const needsReminder = item.dismissed || item.status === "denied" || snapshot.onboardingDismissed;
+      if (!needsReminder) continue;
+
+      results.push({
+        id: `permission-${item.id}`,
+        kind: "permission_required",
+        severity: item.status === "denied" ? "warning" : "info",
+        permissionId: item.id,
+        permissionStatus: item.status,
+        title: `دسترسی نیازمند تأیید: ${item.title}`,
+        description: item.benefit,
+        context:
+          item.status === "denied"
+            ? "این دسترسی در مرورگر مسدود شده است؛ برای استفاده کامل از قابلیت‌ها راهنما را ببینید."
+            : "تا زمان فعال‌سازی واقعی روی این دستگاه در فهرست باقی می‌ماند.",
+        deniedGuide: item.deniedGuide,
+      });
+    }
+    return results;
+  },
   deriveProfile(user: User | null | undefined): ProfileNotification[] {
     if (!user || user.is_system_admin || user.is_store_owner !== true) return [];
     const incomplete = [user.first_name, user.last_name, user.phone, user.email]
