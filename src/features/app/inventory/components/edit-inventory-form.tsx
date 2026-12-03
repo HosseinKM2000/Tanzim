@@ -80,7 +80,7 @@ const EditProductForm = ({ id }: EditProductFormProps) => {
             ? userErrorMessage(updateProduct.error, "ویرایش محصول انجام نشد.")
             : null
         }
-        onSubmit={(input) => {
+        onSubmit={(input, _pendingBarcodes, clearDraft) => {
           const changes = changedProductFields(product, input);
           if (changes.category_id !== undefined && changes.category_id !== product.category_id) {
             const account = captureSyncAccountContext();
@@ -106,14 +106,14 @@ const EditProductForm = ({ id }: EditProductFormProps) => {
                 return;
               }
               updateProduct.mutate({ id, input: changes }, {
-                onSuccess: () => { toast.success(`«${name}» ویرایش شد`); void navigate({ to: "/inventory/list" }); },
+                onSuccess: () => { void clearDraft?.(); toast.success(`«${name}» ویرایش شد`); void navigate({ to: "/inventory/list" }); },
                 onError: (cause) => toast.error(userErrorMessage(cause, "ویرایش محصول انجام نشد.")),
               });
             });
             return;
           }
           updateProduct.mutate({ id, input: changes }, {
-            onSuccess: () => { toast.success(`«${name}» ویرایش شد`); void navigate({ to: "/inventory/list" }); },
+            onSuccess: () => { void clearDraft?.(); toast.success(`«${name}» ویرایش شد`); void navigate({ to: "/inventory/list" }); },
             onError: (cause) => toast.error(userErrorMessage(cause, "ویرایش محصول انجام نشد.")),
           });
         }}

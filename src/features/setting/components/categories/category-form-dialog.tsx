@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/shared/ui/button/button";
 import { Callout, Dialog, Flex } from "@radix-ui/themes";
 import { FormField } from "@/shared/ui/form/field/form-field";
 import { TextInput } from "@/shared/ui/form/input/text-input";
 import { TextAreaInput } from "@/shared/ui/form/input/text-area";
+import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 
 import { ApiError } from "@/shared/api/api-error";
 import type { Category, CategoryInput } from "../../types";
@@ -51,6 +52,7 @@ const CategoryFormDialog = ({ mode, category, trigger }: Props) => {
       if (mode === "create") {
         createMutation.mutate(payload, {
           onSuccess() {
+            void draft.clearDraft();
             setOpen(false);
             form.reset();
             toast.success("دسته‌بندی ایجاد شد");
@@ -72,6 +74,7 @@ const CategoryFormDialog = ({ mode, category, trigger }: Props) => {
         },
         {
           onSuccess() {
+            void draft.clearDraft();
             setOpen(false);
             form.reset();
             toast.success("دسته‌بندی ویرایش شد");
@@ -83,6 +86,25 @@ const CategoryFormDialog = ({ mode, category, trigger }: Props) => {
       );
     },
   });
+
+  const draft = usePersistentDraft<CategoryInput>({
+    formType: mode === "create" ? "category_create" : "category_edit",
+    recordId: mode === "edit" && category?.id ? String(category.id) : "new",
+    schemaVersion: 1,
+    enabled: open,
+    isMeaningful: (payload) => Boolean(payload.name?.trim() || payload.description?.trim()),
+    onRestore: (payload) => {
+      form.load(payload);
+    },
+  });
+
+  useEffect(() => {
+    if (!open || !form.isDirty) return;
+    draft.scheduleSave({
+      name: form.values.name,
+      description: form.values.description ?? "",
+    });
+  }, [open, form.isDirty, form.values.name, form.values.description, draft.scheduleSave]);
 
   function handleOpenChange(next: boolean) {
     setOpen(next);

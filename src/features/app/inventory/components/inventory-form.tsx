@@ -30,6 +30,8 @@ import { BarcodeCaptureField } from "@/features/barcode/components/barcode-captu
 import type { Label } from "@/features/setting/types";
 import { MAX_PRODUCT_QUANTITY } from "../domain/inventory-quantity";
 import { shouldFloatProductAction } from "./product-action-docking";
+import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
+import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 
 type ProductFormMode = "create" | "edit" | "view";
 type ProductFormProps = {
@@ -43,7 +45,7 @@ type ProductFormProps = {
 
   errorMessage?: string | null;
 
-  onSubmit?(product: Product, pendingBarcodes: PendingBarcodeInput[]): void;
+  onSubmit?(product: Product, pendingBarcodes: PendingBarcodeInput[], clearDraft?: () => Promise<void>): void;
 
   onDelete?(): void;
 };
@@ -70,7 +72,9 @@ export function ProductForm({
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
   const [pendingBarcodeMeaning, setPendingBarcodeMeaning] = useState<BarcodeMeaning>("unit");
   const [actionDocked, setActionDocked] = useState(mode !== "view");
+  const [confirmClearDraftOpen, setConfirmClearDraftOpen] = useState(false);
   const actionAnchorRef = useRef<HTMLDivElement>(null);
+  const clearDraftRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     if (mode === "view" || !actionAnchorRef.current) return;
@@ -114,9 +118,51 @@ export function ProductForm({
         catalog_product: catalogProduct,
 
         image_url: values.image_url ?? null,
-      }, pendingBarcodes);
+      }, pendingBarcodes, clearDraftRef.current);
     },
   });
+
+  type ProductDraftPayload = {
+    values: typeof form.values;
+    displaySalePrice: string;
+    displayPurchasePrice: string;
+    pendingBarcodes: PendingBarcodeInput[];
+  };
+
+  const draft = usePersistentDraft<ProductDraftPayload>({
+    formType: mode === "create" ? "product_create" : "product_edit",
+    recordId: mode === "edit" && initial?.id ? String(initial.id) : "new",
+    schemaVersion: 1,
+    enabled: mode !== "view",
+    isMeaningful: (payload) =>
+      Boolean(
+        payload.values.custom_label?.trim() ||
+          payload.values.catalog_product?.name?.trim() ||
+          payload.values.note?.trim() ||
+          payload.displaySalePrice ||
+          payload.displayPurchasePrice ||
+          payload.values.quantity > 0 ||
+          payload.pendingBarcodes.length > 0,
+      ),
+    onRestore: (payload) => {
+      form.load({ ...payload.values, label_ids: payload.values.label_ids ?? [] });
+      setDisplaySalePrice(payload.displaySalePrice);
+      setDisplayPurchasePrice(payload.displayPurchasePrice);
+      setPendingBarcodes(payload.pendingBarcodes ?? []);
+    },
+  });
+
+  clearDraftRef.current = draft.clearDraft;
+
+  useEffect(() => {
+    if (mode === "view" || !form.isDirty) return;
+    draft.scheduleSave({
+      values: form.values,
+      displaySalePrice,
+      displayPurchasePrice,
+      pendingBarcodes,
+    });
+  }, [mode, form.isDirty, form.values, displaySalePrice, displayPurchasePrice, pendingBarcodes, draft.scheduleSave]);
 
   const imagePath =
     form.values.image_url ??
@@ -556,9 +602,37 @@ export function ProductForm({
                 {initial?.is_catalog_backed ? "محصول کاتالوگی قابل حذف نیست" : "حذف"}
               </Button>
             )}
+
+            {draft.hasDraft && (
+              <Button
+                mt="3"
+                variant="soft"
+                color="gray"
+                type="button"
+                onClick={() => setConfirmClearDraftOpen(true)}
+              >
+                پاک کردن پیش‌نویس
+              </Button>
+            )}
           </Grid>
         )}
       </Box>
+      <ConfirmDialog
+        open={confirmClearDraftOpen}
+        onOpenChange={setConfirmClearDraftOpen}
+        title="پاک کردن پیش‌نویس"
+        description="اطلاعات ثبت‌نشده این فرم پاک شود و به حالت اولیه برگردد؟"
+        confirmLabel="پاک کردن"
+        onConfirm={() => {
+          void draft.clearDraft().then(() => {
+            form.reset();
+            setDisplaySalePrice("");
+            setDisplayPurchasePrice("");
+            setPendingBarcodes([]);
+            setConfirmClearDraftOpen(false);
+          });
+        }}
+      />
     </Form>
   );
 }
