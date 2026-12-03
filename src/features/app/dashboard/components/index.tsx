@@ -13,6 +13,7 @@ import { enqueueRemoteLog } from "@/shared/lib/diagnostics/remote-logger";
 import { dashboardCards } from "../data/dashboard-cards";
 import { useDashboardStats } from "../mutations/use-dashboard";
 import type { DashboardStats } from "../types";
+import { GettingStartedRoadmap } from "./getting-started-roadmap";
 import "./dashboard.css";
 
 type DashboardCard = (typeof dashboardCards)[number];
@@ -78,6 +79,8 @@ const DashboardComponent = () => {
         <span className="dashboard-hero__icon" aria-hidden="true"><LayoutDashboard /></span>
         <div><h1>داشبورد</h1><p>تصویر روشن و به‌روز از وضعیت موجودی و کارهای مهم مجموعه</p></div>
       </header>
+
+      <GettingStartedRoadmap stats={stats} />
 
       {isError ? (
         <Callout.Root color="red" dir="rtl" role="alert">
