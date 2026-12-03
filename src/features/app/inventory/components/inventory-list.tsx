@@ -277,6 +277,8 @@ const InventoryList = () => {
             setViewMode(value);
             parentRef.current?.scrollTo({ top: 0 });
           }}
+          products={products}
+          categoryNames={categoryNames}
         />
         </aside>
         <Box className="inventory-list-results min-h-0 min-w-0">

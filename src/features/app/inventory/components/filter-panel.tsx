@@ -20,10 +20,11 @@ import { Dialog, IconButton, Select, Switch, Text } from "@radix-ui/themes";
 import { useState } from "react";
 import { AddProductMenu } from "./add-product-menu";
 
-import type { ProductSort } from "../types";
+import type { Product, ProductSort } from "../types";
 import type { ProductViewMode } from "../services/inventory-list-preferences";
 import type { Category, Label } from "@/features/setting/types";
 import { LabelFilter } from "./label-filter";
+import { ShareProductsMenu } from "./share-products-menu";
 
 const SORT_LABELS: Record<ProductSort, string> = {
   newest: "جدیدترین",
@@ -57,6 +58,8 @@ type Props = {
   onCatalogVisibilityChange(hidden: boolean): void;
   viewMode: ProductViewMode;
   onViewModeChange(value: ProductViewMode): void;
+  products: readonly Product[];
+  categoryNames: ReadonlyMap<number, string>;
 };
 
 export default function FilterPanel({
@@ -76,6 +79,8 @@ export default function FilterPanel({
   onCatalogVisibilityChange,
   viewMode,
   onViewModeChange,
+  products,
+  categoryNames,
 }: Props) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [draftSort, setDraftSort] = useState<ProductSort>(sort);
@@ -154,6 +159,11 @@ export default function FilterPanel({
 
         <div className="flex items-center gap-2">
           <AddProductMenu />
+          <ShareProductsMenu
+            products={products}
+            categoryNames={categoryNames}
+            categoryId={categoryId}
+          />
           <Dialog.Root open={dialogOpen} onOpenChange={handleDialogOpenChange}>
             <Dialog.Trigger>
               <Button type="button" variant="outline" className="inventory-mobile-filter-trigger">
