@@ -795,7 +795,23 @@ select[aria-invalid="true"],
 }
 
 .app-bottom-navigation[data-has-primary-action="true"] .app-bottom-navigation-surface {
-  grid-template-columns: repeat(5, minmax(0, 9rem));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.app-bottom-navigation-notch {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 82px;
+  height: 36px;
+  transform: translateX(-50%);
+  border-bottom-left-radius: 42px;
+  border-bottom-right-radius: 42px;
+  border: 1px solid var(--gray-a6);
+  border-top: 0;
+  background: var(--color-background);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .app-admin-shortcut {
@@ -896,28 +912,60 @@ select[aria-invalid="true"],
   left: 50%;
   display: grid;
   box-sizing: border-box;
-  width: var(--app-add-product-button-rendered-size);
-  min-width: var(--app-add-product-button-rendered-size);
-  height: var(--app-add-product-button-rendered-size);
-  min-height: var(--app-add-product-button-rendered-size);
+  width: 64px;
+  min-width: 64px;
+  height: 64px;
+  min-height: 64px;
   aspect-ratio: 1;
-  flex: 0 0 var(--app-add-product-button-rendered-size);
+  flex: 0 0 64px;
   place-items: center;
-  border: 6px solid var(--color-panel-solid);
   border-radius: 999px;
   background: var(--accent-9);
-  box-shadow: 0 5px 14px color-mix(in srgb, var(--app-overlay) 42%, transparent);
+  color: var(--accent-contrast);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent-9) 36%, var(--app-overlay));
   transform: translate(-50%, calc(-50% - var(--app-bottom-navigation-overlap)));
-  transition: transform 150ms ease, background-color 150ms ease;
+  transition: transform 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
 
 .app-bottom-navigation-add:hover .app-bottom-navigation-add-button {
   background: var(--accent-10);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--accent-9) 44%, var(--app-overlay));
   transform: translate(-50%, calc(-50% - var(--app-bottom-navigation-overlap) - 2px));
 }
 
 .app-bottom-navigation-add:active .app-bottom-navigation-add-button {
-  transform: translate(-50%, calc(-50% - var(--app-bottom-navigation-overlap) + 3px)) scale(.96);
+  transform: translate(-50%, calc(-50% - var(--app-bottom-navigation-overlap) + 2px)) scale(.95);
+}
+
+@keyframes quick-actions-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes quick-actions-sheet-in {
+  from {
+    opacity: 0.6;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.quick-actions-sheet-backdrop {
+  animation: quick-actions-backdrop-in 180ms ease-out both;
+}
+
+.quick-actions-sheet-panel {
+  animation: quick-actions-sheet-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-actions-sheet-backdrop,
+  .quick-actions-sheet-panel {
+    animation: none;
+  }
 }
 
 .product-form {

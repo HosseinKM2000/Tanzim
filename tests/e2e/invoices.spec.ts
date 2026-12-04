@@ -319,12 +319,13 @@ test("receipt review creates an unknown purchase item once and only posts quanti
 
 test("quick actions survive navigation and the device PIN protects a reopened session", async ({ page }) => {
   await seed(page);
-  await page.getByRole("button", { name: "ثبت و دسترسی سریع" }).click();
-  await expect(page.getByRole("link", { name: "ثبت محصول", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "فهرست موجودی", exact: true }).last().click();
+  await page.getByRole("button", { name: "عملیات سریع" }).click();
+  await expect(page.getByRole("button", { name: "ثبت محصول", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "بستن", exact: true }).click();
+  await page.getByRole("link", { name: "محصولات" }).last().click();
   await expect(page.getByRole("textbox", { name: "جستجوی محصول" })).toBeVisible();
-  await page.getByRole("button", { name: "ثبت و دسترسی سریع" }).click();
-  await page.getByRole("link", { name: "ثبت فاکتور", exact: true }).click();
+  await page.getByRole("button", { name: "عملیات سریع" }).click();
+  await page.getByRole("button", { name: "ثبت فاکتور", exact: true }).click();
   await expect(page).toHaveURL(/tools\/invoices/);
   await page.goto("/setting/security");
   await page.getByLabel("رمز شش‌رقمی", {exact: true}).fill("123456");

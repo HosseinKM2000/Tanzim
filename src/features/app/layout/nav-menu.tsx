@@ -96,15 +96,15 @@ const NavMenu = ({ hidden = false }: Props) => {
         className="
           app-bottom-navigation-surface
           relative
-
+          grid
+          grid-cols-5
           border
-
-          px-2
+          px-1
           py-2
-
           backdrop-blur-2xl
         "
       >
+        <span className="app-bottom-navigation-notch" aria-hidden="true" />
         {beforeAction.map((item) => (
           <NavigationLink key={item.to} item={item} active={isPrimaryNavigationActive(pathname, item.to)} />
         ))}

@@ -1,26 +1,19 @@
 import { ConsentField, POLICY_VERSION } from "./consent-field";
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MobileIcon, ReloadIcon, ArrowRightIcon, LockClosedIcon } from "@radix-ui/react-icons";
 import { notifyToast } from "@/shared/lib/notifications/toast";
 
 import { Button } from "@/shared/ui/button/button";
 import { TextInput } from "@/shared/ui/form/input/text-input";
 import { authErrorMessage } from "../auth-error";
+import {
+  extractOtpCode,
+  normalizeDigits,
+  useSmsOtpAutofill,
+} from "../hooks/use-sms-otp-autofill";
 import { useRequestOtp, useVerifyOtp } from "../mutations/use-register";
 
-const PERSIAN_TO_LATIN = strMap("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789");
-
-function strMap(fromChars: string, toChars: string): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (let i = 0; i < fromChars.length; i++) {
-    map[fromChars[i]] = toChars[i];
-  }
-  return map;
-}
-
-function cleanDigits(val: string): string {
-  return val.replace(/[۰-۹٠-٩]/g, (ch) => PERSIAN_TO_LATIN[ch] ?? ch).replace(/\D/g, "");
-}
+const OTP_LENGTH = 5;
 
 export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
   const [channel, setChannel] = useState<"sms" | "bale">("sms");
@@ -35,6 +28,8 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
   const [botUrl, setBotUrl] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
 
+  const lastAutoSubmittedCodeRef = useRef<string | null>(null);
+
   const requestOtpMutation = useRequestOtp();
   const verifyOtpMutation = useVerifyOtp();
 
@@ -46,12 +41,75 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
     return () => clearInterval(timer);
   }, [countdown]);
 
+  const canSubmitNewUserFields =
+    !isNewUser || (fullName.trim().length >= 2 && storeName.trim().length >= 2);
+
+  const submitOtp = useCallback(
+    (codeToSubmit: string) => {
+      if (codeToSubmit.length !== OTP_LENGTH) return;
+      if (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2)) return;
+      if (verifyOtpMutation.isPending) return;
+
+      lastAutoSubmittedCodeRef.current = codeToSubmit;
+      verifyOtpMutation.mutate({
+        phone,
+        code: codeToSubmit,
+        consent_version: accepted ? POLICY_VERSION : undefined,
+        full_name: isNewUser ? fullName.trim() : undefined,
+        store_name: isNewUser ? storeName.trim() : undefined,
+        remember,
+      });
+    },
+    [accepted, fullName, isNewUser, phone, remember, storeName, verifyOtpMutation],
+  );
+
+  // Auto-receive SMS OTP on Android Chrome, TWA, Samsung Internet, and Edge via WebOTP API
+  useSmsOtpAutofill({
+    active: step === "code",
+    codeLength: OTP_LENGTH,
+    onCode: (receivedCode) => {
+      lastAutoSubmittedCodeRef.current = null;
+      setCode(receivedCode);
+    },
+  });
+
+  // Auto-verify and log in as soon as all 5 digits are filled (via SMS autofill, paste, or typing)
+  useEffect(() => {
+    if (step !== "code") return;
+    if (code.length !== OTP_LENGTH) return;
+    if (!canSubmitNewUserFields) return;
+    if (verifyOtpMutation.isPending) return;
+    if (lastAutoSubmittedCodeRef.current === code) return;
+
+    submitOtp(code);
+  }, [canSubmitNewUserFields, code, step, submitOtp, verifyOtpMutation.isPending]);
+
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
-    const digits = cleanDigits(raw);
+    const digits = normalizeDigits(raw);
     if (digits.length <= 11) {
       setPhone(digits);
     }
+  };
+
+  const handleCodeChange = (raw: string) => {
+    const nextCode = extractOtpCode(raw, OTP_LENGTH);
+    if (nextCode !== lastAutoSubmittedCodeRef.current) {
+      lastAutoSubmittedCodeRef.current = null;
+    }
+    setCode(nextCode);
+  };
+
+  const handleCodePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData("text");
+    if (!pasted) return;
+    const extracted = extractOtpCode(pasted, OTP_LENGTH);
+    if (!extracted) return;
+    e.preventDefault();
+    if (extracted !== lastAutoSubmittedCodeRef.current) {
+      lastAutoSubmittedCodeRef.current = null;
+    }
+    setCode(extracted);
   };
 
   const handleSendOtp = async (e: React.FormEvent) => {
@@ -63,6 +121,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
       { phone, channel: "sms" },
       {
         onSuccess: (data) => {
+          lastAutoSubmittedCodeRef.current = null;
           setStep("code");
           setIsNewUser(Boolean(data.is_new_user));
           setBotUrl(data.bot_url ?? null);
@@ -75,17 +134,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
 
   const handleVerifyOtp = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code || code.length !== 5) return;
-    if (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2)) return;
-
-    verifyOtpMutation.mutate({
-      phone,
-      code,
-      consent_version: accepted ? POLICY_VERSION : undefined,
-      full_name: isNewUser ? fullName.trim() : undefined,
-      store_name: isNewUser ? storeName.trim() : undefined,
-      remember,
-    });
+    submitOtp(code);
   };
 
   const handleResend = () => {
@@ -94,6 +143,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
       { phone, channel },
       {
         onSuccess: (data) => {
+          lastAutoSubmittedCodeRef.current = null;
           setBotUrl(data.bot_url ?? null);
           setCountdown(data.cooldown || 60);
           setCode("");
@@ -108,6 +158,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
       { phone, channel: nextChannel },
       {
         onSuccess: (data) => {
+          lastAutoSubmittedCodeRef.current = null;
           setChannel(nextChannel);
           setBotUrl(data.bot_url ?? null);
           setCountdown(data.cooldown || 60);
@@ -151,6 +202,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
               size="3"
               type="tel"
               inputMode="numeric"
+              autoComplete="tel"
               dir="ltr"
               placeholder="۰۹۱۲۳۴۵۶۷۸۹"
               value={phone}
@@ -183,6 +235,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
               type="button"
               className="auth-otp-edit-btn"
               onClick={() => {
+                lastAutoSubmittedCodeRef.current = null;
                 setStep("phone");
                 setChannel("sms");
                 setBotUrl(null);
@@ -204,15 +257,24 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
               size="3"
               type="text"
               inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="one-time-code"
+              enterKeyHint="done"
               dir="ltr"
               placeholder="— — — — —"
-              maxLength={5}
+              maxLength={OTP_LENGTH}
               value={code}
               autoFocus
+              onPaste={handleCodePaste}
               onChange={(e) => {
-                setCode(cleanDigits(e.target.value));
+                handleCodeChange(e.target.value);
               }}
             />
+            <p className="auth-field-description">
+              {isNewUser
+                ? "پس از تکمیل کد و مشخصات، ورود به‌صورت خودکار انجام می‌شود."
+                : "به‌محض ورود کد ۵ رقمی (یا خواندن خودکار از پیامک)، ورود به‌صورت خودکار انجام می‌شود."}
+            </p>
           </div>
 
           {isNewUser ? (
@@ -225,6 +287,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
                   id="otp-full-name"
                   className="auth-input"
                   name="full_name"
+                  autoComplete="name"
                   size="3"
                   placeholder="مثلاً علی محمدی"
                   value={fullName}
@@ -239,6 +302,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
                   id="otp-store-name"
                   className="auth-input"
                   name="store_name"
+                  autoComplete="organization"
                   size="3"
                   placeholder="مثلاً فروشگاه قطعات یدکی محمدی"
                   value={storeName}
@@ -301,9 +365,9 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
             className="auth-submit"
             loading={verifyOtpMutation.isPending}
             disabled={
-              code.length !== 5 ||
+              code.length !== OTP_LENGTH ||
               isPending ||
-              (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2))
+              !canSubmitNewUserFields
             }
           >
             {isNewUser ? "ساخت حساب و ورود" : "ورود به حساب"}
