@@ -59,6 +59,8 @@ def provision_industry_inventory(
         if store_has_inventory_usage(db, store):
             raise HTTPException(status_code=409, detail="LEGACY_STORE_REVIEW_REQUIRED")
         seed_sector_categories(db, store, industry.sector_code)
+    elif industry.id == 1 and not store_has_inventory_usage(db, store):
+        seed_sector_categories(db, store, "01")
 
     catalog_products = (
         []

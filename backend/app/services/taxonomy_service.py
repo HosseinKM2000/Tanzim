@@ -147,18 +147,17 @@ def list_reference_sectors(db: Session) -> list[ReferenceSector]:
 
 
 def list_reference_categories(db: Session, sector_code: str) -> list[ReferenceCategory]:
-    """Expose approved reference parents; QA-proposed only through the QA gate."""
+    """Expose reference parent categories for the sector (approved and proposed)."""
     statement = (
         select(ReferenceCategory)
         .join(ReferenceSector, ReferenceSector.id == ReferenceCategory.sector_id)
         .where(
             ReferenceSector.code == sector_code,
             ReferenceCategory.taxonomy_version == active_taxonomy_version(),
+            ReferenceCategory.approval_status.in_(("approved", "proposed")),
         )
         .order_by(ReferenceCategory.code)
     )
-    if not proposed_taxonomy_enabled():
-        statement = statement.where(ReferenceCategory.approval_status == "approved")
     return list(db.scalars(statement))
 
 
@@ -186,6 +185,7 @@ def seed_sector_categories(db: Session, store: Store, sector_code: str) -> None:
                 reference_category_id=reference.id,
                 taxonomy_version=active_taxonomy_version(),
             ))
+    ensure_system_default_category(db, store)
 
 
 def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy_version: int) -> Store:
@@ -287,7 +287,7 @@ def validate_category_for_new_intent(db: Session, store: Store, category_id: int
         if category.reference_key == SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY:
             return category
         reference = db.get(ReferenceCategory, category.reference_category_id)
-        allowed_status = {"approved", "proposed"} if proposed_taxonomy_enabled() else {"approved"}
+        allowed_status = {"approved", "proposed"}
         if (
             reference is None
             or reference.approval_status not in allowed_status

@@ -17,6 +17,9 @@ import { useAuth } from "@/shared/auth/use-auth";
 import { useNavigate } from "@tanstack/react-router";
 import { notifyToast } from "@/shared/lib/notifications/toast";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
+import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-storage";
+import { getCategories } from "../../api/categories.api";
+import { categoryKeys } from "../../query/query-keys";
 import { ApiError } from "@/shared/api/api-error";
 
 type IndustryFormProps = {
@@ -87,9 +90,18 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
         accessState.saveUser(updatedUser);
         queryClient.setQueryData(authKeys.me, updatedUser);
       }
+      try {
+        const remoteCategories = await getCategories();
+        if (remoteCategories.length > 0) {
+          await categoryStorage.replaceAll(remoteCategories);
+        }
+      } catch {
+        // Categories will sync on next online pull
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["taxonomy"] }),
         queryClient.invalidateQueries({ queryKey: authKeys.me }),
+        queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       ]);
       notifyToast.success("حوزه کاری فروشگاه ثبت شد.");
       void navigate({ to: "/dashboard", replace: true });
