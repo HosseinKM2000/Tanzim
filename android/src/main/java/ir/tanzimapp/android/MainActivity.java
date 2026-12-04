@@ -201,6 +201,13 @@ public class MainActivity extends AppCompatActivity {
         settings.setSupportZoom(false);
         settings.setCacheMode(isNetworkAvailable() ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
 
+        android.content.SharedPreferences prefs = getSharedPreferences("tanzim_shell_prefs", MODE_PRIVATE);
+        int lastVersion = prefs.getInt("last_webview_version_code", -1);
+        if (lastVersion != BuildConfig.VERSION_CODE) {
+            webView.clearCache(true);
+            prefs.edit().putInt("last_webview_version_code", BuildConfig.VERSION_CODE).apply();
+        }
+
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
