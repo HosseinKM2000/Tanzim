@@ -4,7 +4,11 @@ import type { BackupNotification, InventoryNotification, UpdateNotification } fr
 import type { AppUpdateSnapshot } from "@/features/app-update/types";
 import { backupErrorMessage } from "@/features/backup/services/backup-error";
 import type { User } from "@/features/auth/types";
-import type { ProfileNotification, PermissionNotification } from "../types";
+import type {
+  ProfileNotification,
+  PermissionNotification,
+  ShagerdRecommendationNotification,
+} from "../types";
 import type { PermissionSnapshot } from "@/shared/permissions/permission-manager";
 
 function productName(product: Product): string {
@@ -88,6 +92,46 @@ export const notificationService = {
       });
     }
     return results;
+  },
+  deriveShagerdRecommendation(user: User | null | undefined): ShagerdRecommendationNotification[] {
+    if (!user || user.is_system_admin) return [];
+    const storeText = `${user.store_name ?? ""} ${user.username ?? ""}`
+      .replace(/ي/g, "ی")
+      .replace(/ك/g, "ک")
+      .toLocaleLowerCase("fa-IR");
+    const retailKeywords = [
+      "پت",
+      "شاپ",
+      "تنقلات",
+      "خواربار",
+      "سوپر",
+      "مارکت",
+      "غذایی",
+      "بقالی",
+      "شیرینی",
+      "پروتئین",
+      "آجیل",
+      "خشکبار",
+      "لبنیات",
+      "عطاری",
+      "پخش",
+      "میوه",
+    ];
+    const matchesKeyword = retailKeywords.some((kw) => storeText.includes(kw));
+    const matchesRetailIndustry = user.industry_id === 15;
+    if (!matchesKeyword && !matchesRetailIndustry) return [];
+    return [
+      {
+        id: "shagerd-recommendation",
+        kind: "shagerd_recommendation",
+        severity: "info",
+        title: "پیشنهاد ویژه برای فروشگاه شما: اپلیکیشن شاگرد",
+        description:
+          "برای مدیریت سریع‌تر فروش روزانه، صندوق، کالاهای پرفروش و مشتریان فروشگاه‌هایی مثل پت‌شاپ، خواربار و تنقلات، اپلیکیشن «شاگرد» مخصوص کسب‌وکار شما طراحی شده است.",
+        context: "مشاهده و شروع رایگان در shagerdapp.ir",
+        externalUrl: "https://shagerdapp.ir",
+      },
+    ];
   },
   deriveProfile(user: User | null | undefined): ProfileNotification[] {
     if (!user || user.is_system_admin || user.is_store_owner !== true) return [];

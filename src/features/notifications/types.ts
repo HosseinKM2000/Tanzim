@@ -62,9 +62,20 @@ export type PermissionNotification = {
   deniedGuide: string;
 };
 
+export type ShagerdRecommendationNotification = {
+  id: "shagerd-recommendation";
+  kind: "shagerd_recommendation";
+  severity: "info";
+  title: string;
+  description: string;
+  context: string;
+  externalUrl: string;
+};
+
 export type AppNotification =
   | InventoryNotification
   | BackupNotification
   | UpdateNotification
   | ProfileNotification
-  | PermissionNotification;
+  | PermissionNotification
+  | ShagerdRecommendationNotification;

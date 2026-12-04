@@ -42,8 +42,15 @@ const PersonalInformationFields = () => {
     initialValues: emptyValues,
 
     onSubmit(values) {
-      const { store_name, phone: _phone, ...personalValues } = values;
-      updateProfile.mutate(me?.is_store_owner ? { ...personalValues, store_name } : personalValues, {
+      const { store_name, phone: _phone, first_name, last_name, username, email } = values;
+      const payload = {
+        ...(first_name.trim() ? { first_name: first_name.trim() } : {}),
+        ...(last_name.trim() ? { last_name: last_name.trim() } : {}),
+        ...(username.trim() ? { username: username.trim() } : {}),
+        ...(email.trim() ? { email: email.trim() } : {}),
+        ...(me?.is_store_owner && store_name.trim() ? { store_name: store_name.trim() } : {}),
+      };
+      updateProfile.mutate(payload, {
         onSuccess() {
           notifyToast.success("اطلاعات کاربری ذخیره شد");
         },

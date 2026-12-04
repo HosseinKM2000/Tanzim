@@ -17,6 +17,7 @@ export function useNotifications() {
       ...notificationService.derivePermissions(permissionSnapshot),
       ...notificationService.deriveBackup(backupStatus),
       ...notificationService.deriveUpdate(appUpdate),
+      ...notificationService.deriveShagerdRecommendation(me.data),
       ...notificationService.deriveProfile(me.data),
       ...notificationService.derive(products.data ?? []),
     ],

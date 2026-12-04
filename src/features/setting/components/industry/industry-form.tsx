@@ -7,10 +7,12 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { Box, Button, Callout, Card, Flex, Heading, Text } from "@radix-ui/themes";
 import { CubeIcon, LockClosedIcon } from "@radix-ui/react-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adoptTaxonomy, getReferenceSectors, getTaxonomyState } from "../../api/taxonomy.api";
+import { getMe } from "@/features/auth/api/auth.api";
 import { authKeys } from "@/features/auth/query/query-keys";
+import { accessState } from "@/shared/access/access-state";
 import { useAuth } from "@/shared/auth/use-auth";
 import { useNavigate } from "@tanstack/react-router";
 import { notifyToast } from "@/shared/lib/notifications/toast";
@@ -48,6 +50,12 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
       stateQuery.data?.taxonomy_version != null,
   );
 
+  useEffect(() => {
+    if (!embedded && domainLocked) {
+      void navigate({ to: "/dashboard", replace: true });
+    }
+  }, [embedded, domainLocked, navigate]);
+
   const currentSector = sectors.find((s) => s.code === stateQuery.data?.sector_code);
   const currentIndustry = (industries.data ?? []).find((item) => item.id === user?.industry_id);
   const currentDomainLabel = currentSector
@@ -58,12 +66,14 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
     mutationFn: async () => {
       if (domainLocked) throw new Error("حوزه کاری این مجموعه تثبیت شده و قابل تغییر نیست.");
       if (legacy) {
-        await saveIndustry(Number(industry));
-        return null;
+        const updatedUser = await saveIndustry(Number(industry));
+        return { state: null, updatedUser };
       }
-      return adoptTaxonomy(industry, stateQuery.data?.taxonomy_policy_version ?? 0);
+      const state = await adoptTaxonomy(industry, stateQuery.data?.taxonomy_policy_version ?? 0);
+      const updatedUser = await getMe();
+      return { state, updatedUser };
     },
-    onSuccess: async (state) => {
+    onSuccess: async ({ state, updatedUser }) => {
       setConfirmOpen(false);
       if (state) {
         const selected = sectors.find((sector) => sector.code === state.sector_code);
@@ -73,12 +83,16 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
           syncMetadataStorage.set("taxonomy-custom-categories", selected?.custom_categories_allowed ? "1" : "0"),
         ]);
       }
+      if (updatedUser) {
+        accessState.saveUser(updatedUser);
+        queryClient.setQueryData(authKeys.me, updatedUser);
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["taxonomy"] }),
         queryClient.invalidateQueries({ queryKey: authKeys.me }),
       ]);
       notifyToast.success("حوزه کاری فروشگاه ثبت شد.");
-      void navigate({ to: "/dashboard" });
+      void navigate({ to: "/dashboard", replace: true });
     },
   });
 
@@ -128,6 +142,15 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
                 برای راه‌اندازی کسب‌وکار دیگری با حوزه کاری متفاوت، می‌توانید با حساب کاربری جدید وارد شوید؛ اطلاعات این مجموعه بدون تغییر باقی می‌ماند.
               </Callout.Text>
             </Callout.Root>
+
+            {!embedded ? (
+              <Button
+                type="button"
+                onClick={() => void navigate({ to: "/dashboard", replace: true })}
+              >
+                ورود به داشبورد
+              </Button>
+            ) : null}
 
             <Button
               type="button"

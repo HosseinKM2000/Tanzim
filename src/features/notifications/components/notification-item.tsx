@@ -78,6 +78,17 @@ export function NotificationItem({ item, onNavigate }: { item: AppNotification; 
                 </Button>
               )}
             </Box>
+          ) : item.kind === "shagerd_recommendation" ? (
+            <a
+              href={item.externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onNavigate}
+            >
+              <Button size="2" variant="soft" color="violet" mt="3" className="app-notification-action w-full sm:w-auto">
+                آشنایی با اپلیکیشن شاگرد (shagerdapp.ir)
+              </Button>
+            </a>
           ) : "productId" in item ? (
             <Link to="/inventory/edit" search={{ id: item.productId }} onClick={onNavigate}>
               <Button size="2" variant="soft" mt="3" className="app-notification-action w-full sm:w-auto">مشاهده و ویرایش محصول</Button>
