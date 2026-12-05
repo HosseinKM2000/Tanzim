@@ -128,7 +128,7 @@ select[aria-invalid="true"],
   box-shadow: 0 0 0 1px var(--red-9) !important;
 }
 
-.app-bottom-sheet-dialog {
+.rt-DialogContent.app-bottom-sheet-dialog {
   position: fixed !important;
   bottom: 0 !important;
   left: 0 !important;
