@@ -478,8 +478,8 @@ def current_release(db: Session, industry_id: int) -> CatalogRelease | None:
         raise HTTPException(status_code=503, detail="CATALOG_RELEASE_INVALID")
     try:
         content = reference_asset_storage.path_for(release.manifest_path).read_bytes()
-    except FileNotFoundError as error:
-        raise HTTPException(status_code=503, detail="CATALOG_RELEASE_BYTES_UNAVAILABLE") from error
+    except FileNotFoundError:
+        return None
     if hashlib.sha256(content).hexdigest() != release.manifest_hash:
         raise HTTPException(status_code=503, detail="CATALOG_MANIFEST_TAMPERED")
     return release
