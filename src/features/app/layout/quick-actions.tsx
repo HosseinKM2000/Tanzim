@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
+import { PlusIcon } from "@radix-ui/react-icons";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
@@ -52,23 +53,22 @@ export function QuickActions({
         className={
           desktop
             ? "desktop-sidebar-add active:scale-95 transition-transform duration-150"
-            : "app-bottom-navigation-add relative flex min-w-0 items-center justify-center"
+            : "app-bottom-navigation-add relative min-w-0"
         }
       >
         <span
           className={
             desktop
               ? "inline-flex items-center justify-center"
-              : "app-bottom-navigation-add-button inline-flex h-16 w-16 items-center justify-center rounded-full ring-4 ring-white dark:ring-zinc-950 transition-transform duration-150 active:scale-95"
+              : "app-bottom-navigation-add-button"
           }
           aria-hidden="true"
         >
-          <Plus
-            size={desktop ? 20 : 30}
-            strokeWidth={2.5}
-            className={`transition-transform duration-200 ${open && !desktop ? "rotate-45" : ""}`}
-            aria-hidden={true}
-          />
+          {desktop ? (
+            <Plus size={20} strokeWidth={2.5} className="transition-transform duration-200" aria-hidden={true} />
+          ) : (
+            <PlusIcon width={32} height={32} aria-hidden={true} />
+          )}
         </span>
         {desktop && <span className="desktop-sidebar-label">عملیات سریع</span>}
       </button>
