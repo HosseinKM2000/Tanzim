@@ -170,11 +170,12 @@ export async function apiFetch<T>(
         (message === "Session expired" ||
           message === "Invalid device session"));
 
-    if (response.status === 423 && message === "ACCOUNT_DISABLED") {
+    const sameSession = token === getToken();
+    if (sameSession && response.status === 423 && message === "ACCOUNT_DISABLED") {
       accessState.disableAccount();
     }
 
-    if (shouldLogout) {
+    if (sameSession && shouldLogout) {
       clearToken();
 
       if (!location.pathname.startsWith("/auth")) {

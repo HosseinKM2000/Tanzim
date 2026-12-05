@@ -196,16 +196,11 @@ export function useLogout() {
   const queryClient = useQueryClient();
 
   return async () => {
-    try {
-      await logout();
-    } finally {
-      clearToken();
-      accessState.clear();
-      queryClient.clear();
-
-      navigate({
-        to: "/auth/login",
-      });
-    }
+    // Start revocation with the current token, then end the local session immediately.
+    void logout().catch(() => undefined);
+    clearToken();
+    accessState.clear();
+    queryClient.clear();
+    await navigate({ to: "/auth/login", replace: true });
   };
 }
