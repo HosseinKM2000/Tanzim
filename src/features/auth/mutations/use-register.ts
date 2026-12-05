@@ -23,6 +23,7 @@ import { accessState } from "@/shared/access/access-state";
 import { entitlementService } from "@/shared/access/entitlement-service";
 import { transitionToAccount } from "@/shared/auth/account-transition";
 import { logAppOperation } from "@/shared/lib/diagnostics/remote-logger";
+import { captureSyncAccountContext, isSyncAccountCurrent } from "@/shared/lib/infrastructure/sync/sync-account-context";
 
 
 
@@ -109,21 +110,21 @@ export function useVerifyOtp() {
         return;
       }
 
-      await entitlementService.verify();
-      await syncMetadataStorage.set("product-sync-cursor", 0);
-      await syncMetadataStorage.set("product-sync-initialized", 0);
-      await syncService.sync();
-
       queryClient.setQueryData(authKeys.me, data.user);
-
-      await queryClient.invalidateQueries({
-        queryKey: authKeys.me,
-      });
-
+      const account = captureSyncAccountContext();
       toast.success("با موفقیت وارد شدید");
+      await navigate({ to: "/", replace: true });
 
-      navigate({
-        to: !data.user.industry_id && data.user.is_store_owner ? "/industry" : "/dashboard",
+      // Sync failures leave entitlement verification pending, without reopening the OTP form.
+      void (async () => {
+        if (!isSyncAccountCurrent(account) || !await entitlementService.verify()) return;
+        if (!isSyncAccountCurrent(account)) return;
+        await syncMetadataStorage.set("product-sync-cursor", 0);
+        if (!isSyncAccountCurrent(account)) return;
+        await syncMetadataStorage.set("product-sync-initialized", 0);
+        if (isSyncAccountCurrent(account)) await syncService.sync();
+      })().catch(() => {
+        // The existing sync listeners retry on reconnect and focus.
       });
     },
   });
