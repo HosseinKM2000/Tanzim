@@ -123,6 +123,7 @@ class OtpRequestResponse(BaseModel):
     success: bool = True
     cooldown: int = 60
     expires_in: int = 180
+    is_new_user: bool = False
     message: str = "کد ورود یکبار مصرف ارسال شد"
 
 
@@ -131,12 +132,32 @@ class OtpVerifyRequest(BaseModel):
     phone: str = Field(min_length=10, max_length=20)
     code: str = Field(min_length=4, max_length=10)
     device_fingerprint: str = Field(min_length=1, max_length=255)
+    full_name: str | None = Field(default=None, max_length=120)
+    store_name: str | None = Field(default=None, max_length=120)
     model_config = ConfigDict(extra="forbid")
 
     @field_validator("phone", "code", "device_fingerprint")
     @classmethod
     def clean_fields(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("full_name", "store_name")
+    @classmethod
+    def clean_optional_fields(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class PhoneChangeRequestIn(BaseModel):
+    new_phone: str = Field(min_length=10, max_length=20)
+    channel: Literal["sms", "bale"] = "sms"
+
+
+class PhoneChangeConfirmIn(BaseModel):
+    new_phone: str = Field(min_length=10, max_length=20)
+    code: str = Field(min_length=5, max_length=5)
 
 
 class UserUpdate(BaseModel):
@@ -1195,6 +1216,43 @@ class AdminLogItem(BaseModel):
 class AdminLogsResponse(BaseModel):
     total: int
     items: list[AdminLogItem]
+
+
+class AiUsageModelBreakdown(BaseModel):
+    model: str
+    count: int
+    success_count: int
+    failed_count: int
+    estimated_cost_usd: float
+    estimated_cost_toman: int
+
+
+class AiUsageStoreBreakdown(BaseModel):
+    store_id: int | None = None
+    store_name: str
+    count: int
+    success_count: int
+    failed_count: int
+    last_used_at: datetime | None = None
+
+
+class AdminAiUsageOut(BaseModel):
+    active_ocr_url: str
+    active_chat_url: str
+    active_vision_model: str
+    dongigpt_live: dict[str, Any] | None = None
+    available_vision_models: list[dict[str, Any]] = []
+    today_requests: int = 0
+    week_requests: int = 0
+    month_requests: int = 0
+    total_requests: int = 0
+    success_count: int = 0
+    failed_count: int = 0
+    total_estimated_cost_usd: float = 0.0
+    total_estimated_cost_toman: int = 0
+    by_model: list[AiUsageModelBreakdown] = []
+    by_store: list[AiUsageStoreBreakdown] = []
+    recent_logs: list[AdminLogItem] = []
 
 
 class AdminUserOut(UserOut):

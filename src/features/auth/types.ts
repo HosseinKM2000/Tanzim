@@ -70,6 +70,7 @@ export type OtpRequestResponse = {
   success: boolean;
   cooldown: number;
   expires_in: number;
+  is_new_user?: boolean;
   message: string;
 };
 
@@ -77,6 +78,8 @@ export type OtpVerifyPayload = {
   consent_version?: string;
   phone: string;
   code: string;
+  full_name?: string;
+  store_name?: string;
   remember?: boolean;
 };
 

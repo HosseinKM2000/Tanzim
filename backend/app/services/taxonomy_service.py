@@ -39,6 +39,12 @@ INTERNAL_TOKEN_BYTES = 16
 INTERNAL_TOKEN_LENGTH = 26
 INTERNAL_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 MAX_RECATEGORIZATION_TARGETS = 100
+SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY = "category:system:other"
+SYSTEM_DEFAULT_CATEGORY_NAME = "سایر دسته‌بندی‌ها"
+SYSTEM_DEFAULT_CATEGORY_CODE = "99"
+SYSTEM_DEFAULT_CATEGORY_DESCRIPTION = (
+    "دسته‌بندی پیش‌فرض برای محصولاتی که هنوز دسته‌بندی مشخصی برای آن‌ها انتخاب نشده است"
+)
 
 
 def active_taxonomy_version() -> str:
@@ -141,18 +147,17 @@ def list_reference_sectors(db: Session) -> list[ReferenceSector]:
 
 
 def list_reference_categories(db: Session, sector_code: str) -> list[ReferenceCategory]:
-    """Expose approved reference parents; QA-proposed only through the QA gate."""
+    """Expose reference parent categories for the sector (approved and proposed)."""
     statement = (
         select(ReferenceCategory)
         .join(ReferenceSector, ReferenceSector.id == ReferenceCategory.sector_id)
         .where(
             ReferenceSector.code == sector_code,
             ReferenceCategory.taxonomy_version == active_taxonomy_version(),
+            ReferenceCategory.approval_status.in_(("approved", "proposed")),
         )
         .order_by(ReferenceCategory.code)
     )
-    if not proposed_taxonomy_enabled():
-        statement = statement.where(ReferenceCategory.approval_status == "approved")
     return list(db.scalars(statement))
 
 
@@ -180,6 +185,7 @@ def seed_sector_categories(db: Session, store: Store, sector_code: str) -> None:
                 reference_category_id=reference.id,
                 taxonomy_version=active_taxonomy_version(),
             ))
+    ensure_system_default_category(db, store)
 
 
 def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy_version: int) -> Store:
@@ -199,6 +205,8 @@ def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy
 
     if store.taxonomy_version == active_taxonomy_version() and store.industry_id == industry.id:
         return store
+    if store.industry_id is not None or store.taxonomy_version is not None:
+        raise HTTPException(status_code=409, detail="BUSINESS_DOMAIN_LOCKED")
     if store_has_inventory_usage(db, store):
         raise HTTPException(status_code=409, detail="LEGACY_STORE_REVIEW_REQUIRED")
 
@@ -222,16 +230,53 @@ def _sector_for_store(db: Session, store: Store) -> ReferenceSector:
     return sector
 
 
-def validate_category_for_new_intent(db: Session, store: Store, category_id: int | None) -> Category | None:
+def ensure_system_default_category(db: Session, store: Store) -> Category:
+    existing = db.scalar(
+        select(Category).where(
+            Category.store_id == store.id,
+            Category.reference_key == SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
+        )
+    )
+    if existing is not None:
+        return existing
+
+    by_name = db.scalar(
+        select(Category).where(
+            Category.store_id == store.id,
+            Category.name == SYSTEM_DEFAULT_CATEGORY_NAME,
+        )
+    )
+    if by_name is not None:
+        return by_name
+
+    adopted = store.taxonomy_version == active_taxonomy_version()
+    sector_code = _sector_for_store(db, store).code if adopted else None
+    category = Category(
+        store_id=store.id,
+        user_id=store.owner_user_id,
+        name=SYSTEM_DEFAULT_CATEGORY_NAME,
+        description=SYSTEM_DEFAULT_CATEGORY_DESCRIPTION,
+        code=SYSTEM_DEFAULT_CATEGORY_CODE,
+        sector_code=sector_code,
+        origin="system",
+        approval_status="approved" if adopted else "legacy",
+        is_active=True,
+        reference_key=SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
+        taxonomy_version=active_taxonomy_version() if adopted else None,
+    )
+    db.add(category)
+    db.flush()
+    return category
+
+
+def validate_category_for_new_intent(db: Session, store: Store, category_id: int | None) -> Category:
+    if category_id is None:
+        return ensure_system_default_category(db, store)
     if store.taxonomy_version != active_taxonomy_version():
-        if category_id is None:
-            return None
         category = db.get(Category, category_id)
         if category is None or category.store_id != store.id:
             raise HTTPException(status_code=400, detail="CATEGORY_NOT_AVAILABLE")
         return category
-    if category_id is None:
-        raise HTTPException(status_code=422, detail="CATEGORY_REQUIRED_AFTER_ADOPTION")
     category = db.get(Category, category_id)
     if category is None or category.store_id != store.id or not category.is_active:
         raise HTTPException(status_code=400, detail="CATEGORY_NOT_AVAILABLE")
@@ -239,8 +284,10 @@ def validate_category_for_new_intent(db: Session, store: Store, category_id: int
     if category.sector_code != sector.code:
         raise HTTPException(status_code=400, detail="CATEGORY_SECTOR_MISMATCH")
     if category.origin == "system":
+        if category.reference_key == SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY:
+            return category
         reference = db.get(ReferenceCategory, category.reference_category_id)
-        allowed_status = {"approved", "proposed"} if proposed_taxonomy_enabled() else {"approved"}
+        allowed_status = {"approved", "proposed"}
         if (
             reference is None
             or reference.approval_status not in allowed_status

@@ -9,9 +9,12 @@ const protectedTools: Record<string, DomainToolId> = {
 };
 const toolPermissions: Record<string, string> = { import: "tools.import", labels: "labels.manage", categories: "categories.manage", export: "tools.export", catalog: "tools.catalog", scanner: "barcodes.lookup", invoices: "invoices.view", counterparties: "counterparties.view" };
 
+import { requiresIndustrySetup } from "@/shared/auth/onboarding-state";
+
 export const Route = createFileRoute("/tools")({
   beforeLoad: ({ location }) => {
     if (!isAuthenticated()) throw redirect({ to: "/auth/login" });
+    if (requiresIndustrySetup(accessState.user())) throw redirect({ to: "/industry" });
     const tool = protectedTools[location.pathname.split("/").filter(Boolean).at(-1) ?? ""];
     // The cached entitlement is the authoritative offline snapshot. Checking
     // the effective policy here prevents a copied URL from bypassing either

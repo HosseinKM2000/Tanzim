@@ -382,7 +382,7 @@ function GridInputs(props: {
           <Select.Trigger />
           <Select.Content>
             <Select.Item value="unit">یک واحد</Select.Item>
-            <Select.Item value="package" disabled={!props.packaged}>
+            <Select.Item value="package">
               بسته
             </Select.Item>
           </Select.Content>
@@ -400,6 +400,11 @@ function GridInputs(props: {
             value={props.scanQuantity}
             onChange={(event) => props.onQuantity(event.target.value)}
           />
+          {Number.isSafeInteger(Number(props.scanQuantity)) && Number(props.scanQuantity) >= 1 ? (
+            <Text as="div" size="1" color="gray" mt="1">
+              هر اسکن معادل {Number(props.scanQuantity).toLocaleString("fa-IR")} عدد از محصول است.
+            </Text>
+          ) : null}
         </label>
       ) : null}
     </Flex>

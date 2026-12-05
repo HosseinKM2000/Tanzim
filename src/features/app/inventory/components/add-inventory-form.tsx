@@ -30,8 +30,9 @@ const AddProductForm = ({ catalogId }: { catalogId?: number }) => {
       initial={initial}
       submitting={createProduct.isPending}
       errorMessage={createProduct.error instanceof ApiError ? userErrorMessage(createProduct.error, "ایجاد محصول انجام نشد.") : null}
-      onSubmit={(input, pendingBarcodes) => createProduct.mutate({ product: input as Product, pendingBarcodes }, {
+      onSubmit={(input, pendingBarcodes, clearDraft) => createProduct.mutate({ product: input as Product, pendingBarcodes }, {
         onSuccess: async () => {
+          await clearDraft?.();
           toast.success("محصول و بارکدهای آن ایجاد شد");
           void navigate({ to: "/inventory/list" });
         },

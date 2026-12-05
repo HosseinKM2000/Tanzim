@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import logging
 import secrets
 from typing import Any
+import urllib.request
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -64,6 +66,44 @@ def hash_otp_code(phone: str, code: str) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _send_bale_via_polmsg(phone: str, code: str) -> bool:
+    """Send Bale OTP directly from the configured PolMsg Bale account."""
+    if not (settings.POLMSG_BASE_URL and settings.POLMSG_SECRET):
+        return False
+    e164 = "+98" + phone[1:] if phone.startswith("09") else phone
+    url = f"{settings.POLMSG_BASE_URL}{settings.POLMSG_SEND_PATH}"
+    body = json.dumps(
+        {
+            "platform": "bale",
+            "phone": e164,
+            "text": f"کد تایید ورود به تنظیم: {code}\nاین کد تا ۳ دقیقه معتبر است.",
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {settings.POLMSG_SECRET}",
+            "Content-Type": "application/json",
+            "Idempotency-Key": f"tz-bale-{phone}-{uuid4().hex[:12]}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        res_bale = (data.get("results") or {}).get("bale")
+        if isinstance(res_bale, dict) and res_bale.get("ok") is True:
+            return True
+        if data.get("ok") is True and "bale" in (data.get("delivered") or []):
+            return True
+        logger.warning("PolMsg Bale OTP non-delivered response: %s", data)
+        return False
+    except Exception as exc:
+        logger.warning("PolMsg Bale OTP failed: %s", exc)
+        return False
+
+
 def request_otp(
     db: Session,
     phone_raw: str,
@@ -78,7 +118,8 @@ def request_otp(
             detail=str(err),
         ) from err
 
-    if channel == "bale" and not settings.BALE_BOT_TOKEN:
+    has_polmsg = bool(settings.POLMSG_BASE_URL and settings.POLMSG_SECRET)
+    if channel == "bale" and not has_polmsg and not settings.BALE_BOT_TOKEN:
         raise HTTPException(503, detail="درگاه بله هنوز فعال نشده است.")
     now = _now()
 
@@ -141,7 +182,8 @@ def request_otp(
     code_hash = hash_otp_code(phone, code)
     expires_at = now + timedelta(seconds=OTP_EXPIRY_SECONDS)
 
-    challenge = secrets.token_urlsafe(24) if channel == "bale" else None
+    use_bale_bot_fallback = channel == "bale" and not has_polmsg
+    challenge = secrets.token_urlsafe(24) if use_bale_bot_fallback else None
     record = LoginOtpCode(
         bale_challenge_hash=hashlib.sha256(challenge.encode()).hexdigest() if challenge else None,
         phone=phone,
@@ -156,8 +198,38 @@ def request_otp(
     db.add(record)
     db.commit()
 
+    if channel == "bale" and has_polmsg:
+        if _send_bale_via_polmsg(phone, code):
+            return {
+                "success": True,
+                "cooldown": OTP_COOLDOWN_SECONDS,
+                "expires_in": OTP_EXPIRY_SECONDS,
+                "channel": "bale",
+                "message": "کد تایید به حساب بله شما ارسال شد.",
+            }
+        if settings.BALE_BOT_TOKEN:
+            fallback_challenge = secrets.token_urlsafe(24)
+            record.bale_challenge_hash = hashlib.sha256(fallback_challenge.encode()).hexdigest()
+            db.commit()
+            return {
+                "success": True,
+                "cooldown": OTP_COOLDOWN_SECONDS,
+                "expires_in": OTP_EXPIRY_SECONDS,
+                "bot_url": f"https://ble.ir/{settings.BALE_BOT_USERNAME}?start={fallback_challenge}",
+                "message": "در گفت‌وگوی خصوصی بازو، شماره خود را تأیید کنید.",
+            }
+        record.consumed_at = _now()
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ارسال کد از طریق بله ناموفق بود. لطفاً گزینه پیامک را امتحان کنید.",
+        )
+
+    is_new_user = db.scalar(select(User.id).where(User.phone == phone)) is None
+
     if challenge:
         return {"success": True, "cooldown": OTP_COOLDOWN_SECONDS, "expires_in": OTP_EXPIRY_SECONDS,
+                "is_new_user": is_new_user,
                 "bot_url": f"https://ble.ir/{settings.BALE_BOT_USERNAME}?start={challenge}",
                 "message": "در گفت‌وگوی خصوصی بازو، شماره خود را تأیید کنید."}
     provider = get_sms_provider()
@@ -173,6 +245,7 @@ def request_otp(
         "success": True,
         "cooldown": OTP_COOLDOWN_SECONDS,
         "expires_in": OTP_EXPIRY_SECONDS,
+        "is_new_user": is_new_user,
         "message": "کد ورود یکبار مصرف ارسال شد",
     }
 
@@ -183,6 +256,8 @@ def verify_otp_and_login(
     code_raw: str,
     device_fingerprint: str,
     consent_version: str | None = None,
+    full_name: str | None = None,
+    store_name: str | None = None,
 ) -> TokenResponse:
     try:
         phone = normalize_iranian_mobile(phone_raw)
@@ -267,11 +342,20 @@ def verify_otp_and_login(
         if existing_username:
             generated_username = f"{phone}_{uuid4().hex[:4]}"
 
+        cleaned_full = (full_name or "").strip()
+        if cleaned_full:
+            parts = cleaned_full.split(None, 1)
+            first_name = parts[0][:60]
+            last_name = (parts[1] if len(parts) > 1 else "")[:60]
+        else:
+            first_name = "کاربر"
+            last_name = "تنظیم"
+
         user = User(
             consent_version=consent_version,
             consent_accepted_at=now,
-            first_name="کاربر",
-            last_name="تنظیم",
+            first_name=first_name,
+            last_name=last_name,
             username=generated_username,
             email=None,
             phone=phone,
@@ -283,7 +367,7 @@ def verify_otp_and_login(
         )
         db.add(user)
         db.flush()
-        create_owner_store(db, user)
+        create_owner_store(db, user, store_name=store_name)
 
     if consent_version and not user.consent_version:
         user.consent_version = consent_version
@@ -350,3 +434,116 @@ def verify_otp_and_login(
         token_type="bearer",
         user=UserOut.model_validate(user),
     )
+
+
+def _phone_change_hash_key(user_id: int, phone: str) -> str:
+    return f"phone_change:{user_id}:{phone}"
+
+
+def request_phone_change_otp(
+    db: Session,
+    user: User,
+    new_phone_raw: str,
+    source_ip: str | None = None,
+    channel: str = "sms",
+) -> dict[str, Any]:
+    try:
+        new_phone = normalize_iranian_mobile(new_phone_raw)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(err),
+        ) from err
+
+    if new_phone == user.phone:
+        raise HTTPException(status_code=400, detail="شماره جدید نباید با شماره فعلی یکسان باشد")
+
+    taken = db.scalar(select(User.id).where(User.phone == new_phone, User.id != user.id))
+    if taken is not None:
+        raise HTTPException(status_code=409, detail="امکان ثبت این شماره تلفن وجود ندارد")
+
+    has_polmsg = bool(settings.POLMSG_BASE_URL and settings.POLMSG_SECRET)
+    if channel == "bale" and not has_polmsg and not settings.BALE_BOT_TOKEN:
+        raise HTTPException(503, detail="درگاه بله هنوز فعال نشده است.")
+
+    now = _now()
+    latest_code = db.scalar(
+        select(LoginOtpCode)
+        .where(LoginOtpCode.phone == new_phone, LoginOtpCode.used_at.is_(None))
+        .order_by(LoginOtpCode.created_at.desc())
+    )
+    if latest_code is not None:
+        elapsed = (now - _to_utc(latest_code.created_at)).total_seconds()
+        if elapsed < OTP_COOLDOWN_SECONDS:
+            wait = int(OTP_COOLDOWN_SECONDS - elapsed)
+            raise HTTPException(status_code=429, detail=f"لطفاً {wait} ثانیه صبر کنید.")
+
+    one_hour_ago = now - timedelta(hours=1)
+    hourly_count = db.scalar(
+        select(func.count(LoginOtpCode.id)).where(
+            LoginOtpCode.phone == new_phone,
+            LoginOtpCode.created_at >= one_hour_ago,
+        )
+    ) or 0
+    if hourly_count >= OTP_HOURLY_LIMIT:
+        raise HTTPException(status_code=429, detail="تعداد درخواست کد بیش از حد مجاز است.")
+
+    code = f"{secrets.randbelow(90000) + 10000}"
+    record = LoginOtpCode(
+        phone=new_phone,
+        code_hash=hash_otp_code(_phone_change_hash_key(user.id, new_phone), code),
+        expires_at=now + timedelta(seconds=OTP_EXPIRY_SECONDS),
+        source_ip=source_ip,
+    )
+    db.add(record)
+    db.commit()
+
+    if channel == "bale" and has_polmsg:
+        _send_bale_via_polmsg(new_phone, code)
+    elif channel != "bale":
+        get_sms_provider().send_otp(new_phone, code)
+
+    return {"cooldown": OTP_COOLDOWN_SECONDS, "expires_in": OTP_EXPIRY_SECONDS}
+
+
+def confirm_phone_change_otp(
+    db: Session,
+    user: User,
+    new_phone_raw: str,
+    code_raw: str,
+) -> User:
+    try:
+        new_phone = normalize_iranian_mobile(new_phone_raw)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(err),
+        ) from err
+
+    now = _now()
+    latest = db.scalar(
+        select(LoginOtpCode)
+        .where(LoginOtpCode.phone == new_phone, LoginOtpCode.used_at.is_(None))
+        .order_by(LoginOtpCode.created_at.desc())
+    )
+    if latest is None or _to_utc(latest.expires_at) < now:
+        raise HTTPException(status_code=400, detail="کد تایید منقضی شده یا نامعتبر است")
+    if (latest.attempts or 0) >= OTP_MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="تعداد تلاش‌های ناموفق بیش از حد مجاز است")
+
+    expected_hash = hash_otp_code(_phone_change_hash_key(user.id, new_phone), code_raw.strip())
+    if not secrets.compare_digest(latest.code_hash, expected_hash):
+        latest.attempts = (latest.attempts or 0) + 1
+        db.commit()
+        raise HTTPException(status_code=400, detail="کد تایید صحیح نیست")
+
+    taken = db.scalar(select(User.id).where(User.phone == new_phone, User.id != user.id))
+    if taken is not None:
+        raise HTTPException(status_code=409, detail="امکان ثبت این شماره تلفن وجود ندارد")
+
+    latest.used_at = now
+    user.phone = new_phone
+    db.commit()
+    db.refresh(user)
+    attach_store_context(db, user)
+    return user

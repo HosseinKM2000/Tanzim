@@ -10,11 +10,20 @@ import { filterCategoriesByGuidance } from "../../services/category-guidance";
 import { useCategories, useReactivateCategory, useRefreshCategoriesFromServer } from "../../mutations/use-categories";
 import CategoryFormDialog from "./category-form-dialog";
 import DeleteCategoryDialog from "./delete-category-dialog";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  clearContextualReturn,
+  completeContextualReturn,
+  getContextualReturn,
+} from "@/shared/lib/navigation/contextual-return";
 import "./categories.css";
 
 type Scope = "all" | "system" | "custom";
 
 const CategoriesCards = () => {
+  const navigate = useNavigate();
+  const contextual = getContextualReturn();
+  const isContextualCategory = contextual?.entityType === "category";
   const { data: categories = [], isLoading, isError, error } = useCategories();
   const online = useOnline();
   const [refreshOpen, setRefreshOpen] = useState(false);
@@ -36,7 +45,29 @@ const CategoriesCards = () => {
   return <Box className="categories-page" dir="rtl">
     <PageGuide section="ابزارها" sectionTo="/tools" title="دسته‌بندی‌ها" description="ساختار اصلی محصولات را با دسته‌های روشن و ماندگار مرتب کنید و در صورت نیاز آخرین اطلاعات تأییدشده مجموعه را بگیرید." icon={LayersIcon} helpTopic="classification" />
     <Flex className="category-actions" gap="3" wrap="wrap" justify="end">
-      <CategoryFormDialog mode="create" trigger={<Button><PlusIcon />افزودن دسته‌بندی</Button>} />
+      {isContextualCategory && contextual && (
+        <Button
+          variant="soft"
+          color="gray"
+          onClick={() => {
+            clearContextualReturn();
+            void navigate({ to: contextual.returnTo });
+          }}
+        >
+          بازگشت به فرم قبلی
+        </Button>
+      )}
+      <CategoryFormDialog
+        mode="create"
+        defaultOpen={isContextualCategory}
+        onCreated={(created) => {
+          if (isContextualCategory) {
+            const returnTo = completeContextualReturn(created.id, created.name);
+            if (returnTo) void navigate({ to: returnTo });
+          }
+        }}
+        trigger={<Button><PlusIcon />افزودن دسته‌بندی</Button>}
+      />
       <Button variant="soft" disabled={!online} loading={refreshMutation.isPending} onClick={() => setRefreshOpen(true)}><ReloadIcon />تازه‌سازی از سرور</Button>
     </Flex>
     {!isLoading && !isError && categories.length > 0 && <Card size="3" className="category-toolbar">

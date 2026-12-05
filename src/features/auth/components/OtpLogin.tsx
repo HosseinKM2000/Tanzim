@@ -1,7 +1,7 @@
 import { ConsentField, POLICY_VERSION } from "./consent-field";
 import { useState, useEffect } from "react";
 import { MobileIcon, ReloadIcon, ArrowRightIcon, LockClosedIcon } from "@radix-ui/react-icons";
-import { Callout } from "@radix-ui/themes";
+import { notifyToast } from "@/shared/lib/notifications/toast";
 
 import { Button } from "@/shared/ui/button/button";
 import { TextInput } from "@/shared/ui/form/input/text-input";
@@ -28,6 +28,9 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  const [isNewUser, setIsNewUser] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [storeName, setStoreName] = useState("");
   const [remember, setRemember] = useState(true);
   const [botUrl, setBotUrl] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
@@ -55,11 +58,13 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
     e.preventDefault();
     if (!accepted || !phone || phone.length < 11) return;
 
+    setChannel("sms");
     requestOtpMutation.mutate(
-      { phone, channel },
+      { phone, channel: "sms" },
       {
         onSuccess: (data) => {
           setStep("code");
+          setIsNewUser(Boolean(data.is_new_user));
           setBotUrl(data.bot_url ?? null);
           setCountdown(data.cooldown || 60);
           setCode("");
@@ -71,11 +76,14 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
   const handleVerifyOtp = (e: React.FormEvent) => {
     e.preventDefault();
     if (!code || code.length !== 5) return;
+    if (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2)) return;
 
     verifyOtpMutation.mutate({
       phone,
       code,
       consent_version: accepted ? POLICY_VERSION : undefined,
+      full_name: isNewUser ? fullName.trim() : undefined,
+      store_name: isNewUser ? storeName.trim() : undefined,
       remember,
     });
   };
@@ -94,6 +102,26 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
     );
   };
 
+  const handleChannelFallback = (nextChannel: "sms" | "bale") => {
+    if (requestOtpMutation.isPending) return;
+    requestOtpMutation.mutate(
+      { phone, channel: nextChannel },
+      {
+        onSuccess: (data) => {
+          setChannel(nextChannel);
+          setBotUrl(data.bot_url ?? null);
+          setCountdown(data.cooldown || 60);
+          setCode("");
+          notifyToast.success(
+            nextChannel === "bale"
+              ? "درخواست دریافت کد از طریق بله ثبت شد"
+              : "کد تایید از طریق پیامک ارسال شد",
+          );
+        },
+      },
+    );
+  };
+
   const activeError =
     requestOtpMutation.error || verifyOtpMutation.error
       ? authErrorMessage(
@@ -102,16 +130,14 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
         )
       : null;
 
+  useEffect(() => {
+    if (activeError) notifyToast.error(activeError);
+  }, [activeError]);
+
   const isPending = requestOtpMutation.isPending || verifyOtpMutation.isPending;
 
   return (
     <div className="auth-otp-container" dir="rtl">
-      {activeError ? (
-        <Callout.Root color="red" dir="rtl" className="auth-server-error" role="alert" style={{ marginBottom: "1rem" }}>
-          <Callout.Text>{activeError}</Callout.Text>
-        </Callout.Root>
-      ) : null}
-
       {step === "phone" ? (
         <form onSubmit={handleSendOtp} className="auth-form" noValidate>
           <div className="auth-field">
@@ -132,13 +158,10 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
               autoFocus
             />
             <p className="auth-field-description">
-              کد پنج‌رقمی از مسیر انتخابی شما فرستاده می‌شود.
+              کد تایید ۵ رقمی از طریق پیامک برای شما ارسال می‌شود.
             </p>
           </div>
 
-          <label>روش دریافت کد <select aria-label="روش دریافت کد" value={channel} onChange={e => setChannel(e.target.value as "sms" | "bale")}>
-            <option value="sms">پیامک</option><option value="bale" disabled={!baleEnabled}>بله{baleEnabled ? "" : " (فعال نشده)"}</option>
-          </select></label>
           <ConsentField accepted={accepted} onChange={setAccepted} />
           <Button
             type="submit"
@@ -161,6 +184,8 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
               className="auth-otp-edit-btn"
               onClick={() => {
                 setStep("phone");
+                setChannel("sms");
+                setBotUrl(null);
                 setCode("");
               }}
             >
@@ -190,6 +215,39 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
             />
           </div>
 
+          {isNewUser ? (
+            <>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="otp-full-name">
+                  نام و نام خانوادگی
+                </label>
+                <TextInput
+                  id="otp-full-name"
+                  className="auth-input"
+                  name="full_name"
+                  size="3"
+                  placeholder="مثلاً علی محمدی"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
+              </div>
+              <div className="auth-field">
+                <label className="auth-field-label" htmlFor="otp-store-name">
+                  نام فروشگاه / کسب‌وکار
+                </label>
+                <TextInput
+                  id="otp-store-name"
+                  className="auth-input"
+                  name="store_name"
+                  size="3"
+                  placeholder="مثلاً فروشگاه قطعات یدکی محمدی"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                />
+              </div>
+            </>
+          ) : null}
+
           <div className="auth-otp-actions">
             {countdown > 0 ? (
               <span className="auth-otp-timer">
@@ -205,6 +263,25 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
                 <ReloadIcon /> ارسال مجدد کد
               </button>
             )}
+            {baleEnabled && channel === "sms" ? (
+              <button
+                type="button"
+                className="auth-otp-edit-btn"
+                disabled={requestOtpMutation.isPending}
+                onClick={() => handleChannelFallback("bale")}
+              >
+                کد پیامک نرسید؟ دریافت از طریق بله
+              </button>
+            ) : channel === "bale" && countdown === 0 ? (
+              <button
+                type="button"
+                className="auth-otp-edit-btn"
+                disabled={requestOtpMutation.isPending}
+                onClick={() => handleChannelFallback("sms")}
+              >
+                ارسال مجدد از طریق پیامک
+              </button>
+            ) : null}
           </div>
 
           <div className="auth-login-options">
@@ -223,9 +300,13 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
             type="submit"
             className="auth-submit"
             loading={verifyOtpMutation.isPending}
-            disabled={code.length !== 5 || isPending}
+            disabled={
+              code.length !== 5 ||
+              isPending ||
+              (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2))
+            }
           >
-            ورود به حساب
+            {isNewUser ? "ساخت حساب و ورود" : "ورود به حساب"}
           </Button>
         </form>
       )}

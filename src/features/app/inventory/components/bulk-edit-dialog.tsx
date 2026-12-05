@@ -1,18 +1,24 @@
-import { useRef, useState } from "react";
-import { Badge, Callout, Dialog, Flex, Grid, Select, Text, TextField } from "@radix-ui/themes";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Box, Callout, Dialog, Flex, Grid, Select, Text, TextField } from "@radix-ui/themes";
 import { Bell, Check, Coins, Layers3, TriangleAlert, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/shared/ui/button/button";
 import { useCategories } from "@/features/setting/mutations/use-categories";
 import { useBulkUpdateProducts } from "../mutations/use-products";
 import {
   buildBulkProductIntent,
+  calculatePercentagePrice,
   hasBulkProductChanges,
+  normalizeOptionalPercentage,
+  normalizePercentageInput,
   type BulkAlertChoice,
   type BulkCategoryChoice,
 } from "../services/bulk-edit-intent";
 import type { BulkProductIntent } from "../services/inventory-service";
-import { formatGroupedIntegerText, normalizeOptionalInteger } from "../services/localized-integer";
+import { inventoryRepository } from "../services/inventory.repository";
+import type { Product } from "../types";
+import { normalizeOptionalInteger } from "../services/localized-integer";
+import { notifyToast } from "@/shared/lib/notifications/toast";
+import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { LowStockThresholdField } from "./low-stock-threshold-field";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { confirmRecategorization, previewRecategorization, type RecategorizationPreview } from "@/features/setting/api/taxonomy.api";
@@ -38,6 +44,7 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
   const [price, setPrice] = useState("");
   const [alert, setAlert] = useState<BulkAlertChoice>("unchanged");
   const [threshold, setThreshold] = useState("");
+  const [selectedProducts, setSelectedProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pendingRecategorization, setPendingRecategorization] = useState<{
     preview: RecategorizationPreview;
@@ -45,11 +52,69 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
   } | null>(null);
   const [recategorizationBusy, setRecategorizationBusy] = useState(false);
 
-  const values = { category, priceIncrease: price, alert, threshold };
+  const values = { category, priceIncreasePercent: price, alert, threshold };
   const intent = buildBulkProductIntent(values);
   const effective = hasBulkProductChanges(intent);
-  const priceValue = normalizeOptionalInteger(price);
+  const percentValue = normalizeOptionalPercentage(price);
   const thresholdValue = normalizeOptionalInteger(threshold);
+
+  const draft = usePersistentDraft<{
+    category: BulkCategoryChoice;
+    price: string;
+    alert: BulkAlertChoice;
+    threshold: string;
+  }>({
+    formType: "bulk_edit",
+    recordId: "active",
+    schemaVersion: 1,
+    enabled: open,
+    isMeaningful: (p) => Boolean(p.category !== "unchanged" || p.price || p.alert !== "unchanged" || p.threshold),
+    onRestore: (p) => {
+      setCategory(p.category);
+      setPrice(p.price);
+      setAlert(p.alert);
+      setThreshold(p.threshold);
+    },
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void Promise.all(selectedIds.map((id) => inventoryRepository.get(id))).then((items) => {
+      if (active) setSelectedProducts(items.filter((item): item is Product => Boolean(item)));
+    });
+    return () => { active = false; };
+  }, [open, selectedIds]);
+
+  useEffect(() => {
+    if (!open) return;
+    draft.scheduleSave({ category, price, alert, threshold });
+  }, [open, category, price, alert, threshold, draft.scheduleSave]);
+
+  const pricePreview = useMemo(() => {
+    if (percentValue === undefined || !Number.isFinite(percentValue) || percentValue <= 0) return null;
+    const samples: Array<{ id: number; name: string; current: number; next: number }> = [];
+    let affected = 0;
+    let skipped = 0;
+    for (const item of selectedProducts) {
+      const current = item.sale_price ?? item.price;
+      const next = calculatePercentagePrice(current, percentValue, item.price_missing);
+      if (next == null) {
+        skipped += 1;
+      } else {
+        affected += 1;
+        if (samples.length < 3) {
+          samples.push({
+            id: item.id,
+            name: item.custom_label?.trim() || item.catalog_product?.name?.trim() || "محصول",
+            current,
+            next,
+          });
+        }
+      }
+    }
+    return { affected, skipped, samples };
+  }, [percentValue, selectedProducts]);
 
   const reset = () => {
     setCategory("unchanged");
@@ -67,9 +132,12 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
 
   const submit = async () => {
     if (submitting.current || !effective) return;
-    if ((priceValue !== undefined && !Number.isSafeInteger(priceValue)) ||
+    if ((percentValue !== undefined && (!Number.isFinite(percentValue) || percentValue <= 0 || percentValue > 10000)) ||
         (thresholdValue !== undefined && !Number.isSafeInteger(thresholdValue))) {
-      setError("مقادیر عددی باید صحیح، نامنفی و در محدوده مجاز باشند"); return;
+      const msg = "درصد افزایش باید عددی معتبر و بزرگ‌تر از صفر و حد هشدار عدد صحیح نامنفی باشد";
+      setError(msg);
+      notifyToast.error(msg);
+      return;
     }
     submitting.current = true; setError(null);
     const account = captureSyncAccountContext();
@@ -87,12 +155,15 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
       }
       const updated = await mutation.mutateAsync({ ids: selectedIds, intent });
       assertSyncAccountCurrent(account);
-      toast.success(`${updated.length.toLocaleString("fa-IR")} محصول به‌صورت محلی و پایدار ویرایش شد`);
+      await draft.clearDraft();
+      notifyToast.success(`${updated.length.toLocaleString("fa-IR")} محصول به‌صورت محلی و پایدار ویرایش شد`);
       onComplete(updated.map((product) => product.id));
       reset();
       onOpenChange(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "ویرایش گروهی انجام نشد");
+      const msg = cause instanceof Error ? cause.message : "ویرایش گروهی انجام نشد";
+      setError(msg);
+      notifyToast.error(msg);
     } finally { submitting.current = false; }
   };
 
@@ -124,10 +195,35 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
             </Select.Root>
           </Flex>
           <Flex direction="column" gap="2" className="bulk-edit-dialog__field">
-            <Text as="label" htmlFor="bulk-price" size="2" weight="bold" className="bulk-edit-dialog__label"><Coins aria-hidden="true" />افزایش قیمت</Text>
-            <TextField.Root id="bulk-price" value={price} inputMode="numeric" placeholder="بدون تغییر" className="bulk-edit-dialog__control" onChange={(event) => setPrice(formatGroupedIntegerText(event.target.value))}>
-              <TextField.Slot side="right">تومان</TextField.Slot>
+            <Text as="label" htmlFor="bulk-price" size="2" weight="bold" className="bulk-edit-dialog__label"><Coins aria-hidden="true" />درصد افزایش قیمت</Text>
+            <TextField.Root
+              id="bulk-price"
+              value={price}
+              inputMode="decimal"
+              dir="ltr"
+              placeholder="مثلاً ۱۰ یا ۲.۵"
+              className="bulk-edit-dialog__control"
+              onChange={(event) => setPrice(normalizePercentageInput(event.target.value))}
+            >
+              <TextField.Slot side="right">٪</TextField.Slot>
             </TextField.Root>
+            <Text size="1" color="gray">
+              درصد واردشده بر اساس قیمت فعلی هر محصول محاسبه می‌شود (محصولات بدون قیمت تغییر نمی‌کنند).
+            </Text>
+            {pricePreview ? (
+              <Box className="rounded-xl border border-violet-200/80 bg-violet-50/50 p-2.5 dark:border-violet-800/60 dark:bg-violet-950/20">
+                <Text as="div" size="1" weight="bold" color="violet">
+                  پیش‌نمایش: {pricePreview.affected.toLocaleString("fa-IR")} محصول مشمول تغییر
+                  {pricePreview.skipped > 0 ? ` (${pricePreview.skipped.toLocaleString("fa-IR")} مورد بدون قیمت بدون تغییر)` : ""}
+                </Text>
+                {pricePreview.samples.map((s) => (
+                  <Text as="div" size="1" color="gray" key={s.id} mt="1">
+                    {s.name}: {s.current.toLocaleString("fa-IR")} ←{" "}
+                    <strong className="text-emerald-700 dark:text-emerald-400">{s.next.toLocaleString("fa-IR")} تومان</strong>
+                  </Text>
+                ))}
+              </Box>
+            ) : null}
           </Flex>
           <Flex direction="column" gap="2" className="bulk-edit-dialog__field">
             <Text size="2" weight="bold" className="bulk-edit-dialog__label"><TriangleAlert aria-hidden="true" />وضعیت هشدار موجودی</Text>
@@ -181,7 +277,8 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
           }
           await syncService.sync();
           assertSyncAccountCurrent(account);
-          toast.success(`${selectedIds.length.toLocaleString("fa-IR")} محصول با ثبت سابقه تغییر دسته یافت`);
+          notifyToast.success(`${selectedIds.length.toLocaleString("fa-IR")} محصول با ثبت سابقه تغییر دسته یافت`);
+          await draft.clearDraft();
           onComplete(selectedIds);
           setPendingRecategorization(null);
           reset();

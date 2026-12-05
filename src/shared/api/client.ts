@@ -94,6 +94,9 @@ export async function apiFetch<T>(
     response = await fetch(`${API_BASE_URL}${path}`, { method, headers, body, signal });
     networkService.markOnline();
   } catch (error) {
+    if (!signal?.aborted) {
+      networkService.markOffline();
+    }
     recordDiagnostic({ kind: "network_error", summary: "NETWORK_UNAVAILABLE", requestId: headers["X-Request-ID"], path });
     throw error;
   }

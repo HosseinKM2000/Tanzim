@@ -1,6 +1,5 @@
-import Header from "@/features/app/layout/header";
-import NavMenu from "@/features/app/layout/nav-menu";
-
+import { accessState } from "@/shared/access/access-state";
+import { requiresIndustrySetup } from "@/shared/auth/onboarding-state";
 import { isAuthenticated } from "@/shared/api/token-store";
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
@@ -11,19 +10,21 @@ export const Route = createFileRoute("/(app)/industry")({
         to: "/auth/login",
       });
     }
+    const user = accessState.user();
+    if (user && !requiresIndustrySetup(user)) {
+      throw redirect({
+        to: "/dashboard",
+      });
+    }
   },
 
-  component: ProtectedLayout,
+  component: IndustryOnboardingLayout,
 });
 
-function ProtectedLayout() {
+function IndustryOnboardingLayout() {
   return (
-    <>
-      <Header />
-      <NavMenu />
-      <main className="app-responsive-page min-w-0 flex-1 overflow-x-hidden p-4 md:p-10">
-        <Outlet />
-      </main>
-    </>
+    <div className="app-responsive-page min-w-0 flex-1 overflow-x-hidden p-4 md:p-10">
+      <Outlet />
+    </div>
   );
 }

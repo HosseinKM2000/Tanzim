@@ -18,8 +18,24 @@ export function Button({
   leftIcon,
   rightIcon,
   intent,
+  asChild,
   ...props
 }: ButtonProps) {
+  if (asChild) {
+    return (
+      <RadixButton
+        size="3"
+        asChild
+        loading={loading}
+        disabled={disabled || loading}
+        data-intent={intent}
+        {...props}
+      >
+        {children}
+      </RadixButton>
+    );
+  }
+
   return (
     <RadixButton
       size="3"

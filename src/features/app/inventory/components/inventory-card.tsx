@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge, Card, Flex, IconButton, Text } from "@radix-ui/themes";
 import { Barcode, Check, Copy, Database, House, MapPin, Package, Pencil, ShoppingBag, ShoppingCart, Store, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/shared/ui/button/button";
@@ -87,10 +87,49 @@ export function ProductCard({
   const shelfMatch = (product.note ?? "").match(/(?:قفسه|راهرو|ردیف|باکس|انبار|shelf|bin)[\s:：-]+[^\n,،.]+/i);
   const shelfLocation = shelfMatch ? shelfMatch[0] : null;
   const longPress = useLongPress(() => onEnterSelection?.(product), 550);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const navigatingRef = useRef(false);
 
   const edit = () => {
+    if (!canEdit || navigatingRef.current) return;
+    navigatingRef.current = true;
+    window.setTimeout(() => { navigatingRef.current = false; }, 400);
     onEdit?.(product);
     void navigate({ to: "/inventory/edit", search: { id: product.id } });
+  };
+
+  const isCardInteractive = selectionMode || canEdit;
+
+  const handleCardPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    pointerStartRef.current = { x: event.clientX, y: event.clientY };
+    longPress.onPointerDown?.(event);
+  };
+
+  const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
+    if (!isCardInteractive) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-product-action], button, a, input, select, textarea')) {
+      return;
+    }
+    const start = pointerStartRef.current;
+    pointerStartRef.current = null;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) {
+      return;
+    }
+    if (selectionMode) {
+      onToggleSelection?.(product);
+    } else if (canEdit) {
+      edit();
+    }
+  };
+
+  const handleCardKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!isCardInteractive || event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (selectionMode) onToggleSelection?.(product);
+      else if (canEdit) edit();
+    }
   };
 
   const copy = async () => {
@@ -120,20 +159,11 @@ export function ProductCard({
     );
 
     return (
-      <button
-        type="button"
-        className={`${className} inventory-card-image-trigger relative block touch-pan-y overflow-hidden bg-[var(--gray-a3)] text-start focus-visible:outline-3 focus-visible:outline-offset-[-3px] focus-visible:outline-[var(--focus-8)]`}
-        aria-label={selectionMode ? `${selected ? "لغو انتخاب" : "انتخاب"} ${name} از تصویر` : `ویرایش ${name} از تصویر`}
-        title={selectionMode ? undefined : "ویرایش محصول"}
-        onClick={(event) => {
-          event.stopPropagation();
-          if (selectionMode) onToggleSelection?.(product);
-          else edit();
-        }}
-        data-product-action="true"
+      <div
+        className={`${className} inventory-card-image-trigger relative block touch-pan-y overflow-hidden bg-[var(--gray-a3)]`}
       >
         {content}
-      </button>
+      </div>
     );
   };
   const selectionOverlay = selected ? (
@@ -146,16 +176,25 @@ export function ProductCard({
     return (
       <Card
         size="1"
-        role={selectionMode ? "button" : undefined}
-        tabIndex={selectionMode ? 0 : undefined}
-        aria-label={selectionMode ? `${selected ? "لغو انتخاب" : "انتخاب"} ${name}` : undefined}
+        role={isCardInteractive ? "button" : undefined}
+        tabIndex={isCardInteractive ? 0 : undefined}
+        aria-label={
+          selectionMode
+            ? `${selected ? "لغو انتخاب" : "انتخاب"} ${name}`
+            : canEdit
+              ? `ویرایش ${name}`
+              : undefined
+        }
         aria-pressed={selectionMode ? selected : undefined}
-        className={`inventory-card inventory-card--compact relative overflow-hidden transition-shadow ${selectionMode ? "cursor-pointer hover:shadow-md" : ""} ${selected ? "inventory-card--selected" : ""}`}
-        onClick={selectionMode ? () => onToggleSelection?.(product) : undefined}
-        onKeyDown={(event) => {
-          if (selectionMode && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onToggleSelection?.(product); }
-        }}
+        className={`inventory-card inventory-card--compact relative overflow-hidden transition-all duration-150 ${
+          isCardInteractive
+            ? "cursor-pointer hover:shadow-md active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-8)]"
+            : ""
+        } ${selected ? "inventory-card--selected" : ""}`}
         {...longPress}
+        onPointerDown={handleCardPointerDown}
+        onClick={handleCardClick}
+        onKeyDown={handleCardKeyDown}
       >
         <Flex align="center" gap="3" className="inventory-compact-card min-w-0" dir="rtl">
           {image("inventory-compact-image h-20 w-20 shrink-0 rounded-xl")}
@@ -178,19 +217,25 @@ export function ProductCard({
   return (
     <Card
       size="2"
-      role={selectionMode ? "button" : undefined}
-      tabIndex={selectionMode ? 0 : undefined}
+      role={isCardInteractive ? "button" : undefined}
+      tabIndex={isCardInteractive ? 0 : undefined}
       aria-pressed={selectionMode ? selected : undefined}
-      aria-label={selectionMode ? `${selected ? "لغو انتخاب" : "انتخاب"} ${name}` : undefined}
-      className={`inventory-card inventory-card--${viewMode} relative h-auto overflow-hidden transition-all duration-200 ${selectionMode ? "cursor-pointer" : ""} ${showActions ? "" : "inventory-card--readonly"} ${selected ? "inventory-card--selected" : ""}`}
-      onClick={selectionMode ? () => onToggleSelection?.(product) : undefined}
-      onKeyDown={(event) => {
-        if (selectionMode && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault();
-          onToggleSelection?.(product);
-        }
-      }}
+      aria-label={
+        selectionMode
+          ? `${selected ? "لغو انتخاب" : "انتخاب"} ${name}`
+          : canEdit
+            ? `ویرایش ${name}`
+            : undefined
+      }
+      className={`inventory-card inventory-card--${viewMode} relative h-auto overflow-hidden transition-all duration-200 ${
+        isCardInteractive
+          ? "cursor-pointer hover:shadow-md active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-8)]"
+          : ""
+      } ${showActions ? "" : "inventory-card--readonly"} ${selected ? "inventory-card--selected" : ""}`}
       {...longPress}
+      onPointerDown={handleCardPointerDown}
+      onClick={handleCardClick}
+      onKeyDown={handleCardKeyDown}
     >
       <Flex className={`inventory-card-layout min-w-0 ${viewMode === "grid" ? "inventory-grid-card" : ""}`} dir="rtl">
         <div className="inventory-card-media">
@@ -242,7 +287,7 @@ export function ProductCard({
                 size="2" color="red" variant="soft" loading={deleting}
                 disabled={product.is_catalog_backed}
                 title={product.is_catalog_backed ? "محصولات کاتالوگی قابل حذف نیستند؛ آن‌ها را مخفی کنید." : undefined}
-                onClick={() => onDelete?.(product.id)} aria-label={`حذف ${name}`}
+                onClick={(event) => { event.stopPropagation(); onDelete?.(product.id); }} aria-label={`حذف ${name}`}
               ><Trash2 size={19} /></Button>}
             </Flex>}
           </Flex>
@@ -271,7 +316,7 @@ export function ProductCard({
               {canEdit && <Link to="/inventory/edit" search={{ id: product.id }} onClick={() => onEdit?.(product)}>
                 <Button size="2" variant="soft" color="amber" aria-label={`ویرایش ${name}`}><Pencil size={18} /></Button>
               </Link>}
-              {canDelete && <Button size="2" color="red" variant="soft" loading={deleting} disabled={product.is_catalog_backed} onClick={() => onDelete?.(product.id)} aria-label={`حذف ${name}`}><Trash2 size={19} /></Button>}
+              {canDelete && <Button size="2" color="red" variant="soft" loading={deleting} disabled={product.is_catalog_backed} onClick={(event) => { event.stopPropagation(); onDelete?.(product.id); }} aria-label={`حذف ${name}`}><Trash2 size={19} /></Button>}
             </Flex>
           </Flex>
         </div>}

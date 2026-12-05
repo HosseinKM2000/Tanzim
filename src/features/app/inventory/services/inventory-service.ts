@@ -20,10 +20,17 @@ import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-st
 import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-entity-id";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
 import { assertProductQuantity, productQuantityError } from "../domain/inventory-quantity";
+import { MAX_PRODUCT_PRICE, productNameError, productPriceError } from "../domain/product-validation";
+
+import { calculatePercentagePrice } from "./bulk-edit-intent";
+import {
+  ensureSystemDefaultCategory,
+  SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
+} from "@/features/setting/services/default-category.service";
 
 export type BulkProductIntent = {
   categoryId?: number | null;
-  priceIncrease?: number;
+  priceIncreasePercent?: number;
   lowStockAlert?: boolean;
   lowStockThreshold?: number;
 };
@@ -160,6 +167,25 @@ async function prepareCreationBarcodes(
   return { barcodes, commandFields };
 }
 
+async function resolveCreationCategory(
+  record: Product,
+): Promise<{ record: Product; commandCategoryFields: Record<string, unknown> }> {
+  if (record.category_id != null) {
+    return { record, commandCategoryFields: {} };
+  }
+  const defaultCategory = await ensureSystemDefaultCategory();
+  const nextRecord: Product = { ...record, category_id: defaultCategory.id };
+  const commandCategoryFields: Record<string, unknown> =
+    defaultCategory.version == null
+      ? {
+          category_id: null,
+          category_reference_key:
+            defaultCategory.reference_key ?? SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
+        }
+      : { category_id: defaultCategory.id };
+  return { record: nextRecord, commandCategoryFields };
+}
+
 class InventoryService {
   async getAll(params: ProductListParams = {}): Promise<Product[]> {
     let products = (await inventoryRepository.getAll())
@@ -265,7 +291,18 @@ class InventoryService {
     }
     accessState.requireInventoryCapacity(existingProducts.length);
     assertProductQuantity(Number(product.quantity));
-    const record = sanitize(product);
+    const salePriceError = productPriceError(product.sale_price, "قیمت فروش");
+    if (salePriceError) throw new Error(salePriceError);
+    const purchasePriceError = productPriceError(product.purchase_price, "قیمت خرید");
+    if (purchasePriceError) throw new Error(purchasePriceError);
+    if (!product.is_catalog_backed) {
+      const nameErr = productNameError(
+        product.custom_label?.trim() || product.catalog_product?.name?.trim(),
+        { required: true, label: "نام محصول" },
+      );
+      if (nameErr) throw new Error(nameErr);
+    }
+    const { record, commandCategoryFields } = await resolveCreationCategory(sanitize(product));
     const mediaJob = isLocalImage(record.image_url)
       ? await mediaTransferService.stage(record.image_url, record.id)
       : null;
@@ -273,8 +310,8 @@ class InventoryService {
     const { barcodes: creationBarcodes, commandFields: embeddedBarcodePayload } =
       await prepareCreationBarcodes(record, pendingBarcodes, occupiedValues);
     const commandPayload: Record<string, unknown> = mediaJob
-      ? { ...record, media_transfer_id: mediaJob.transferId }
-      : { ...record };
+      ? { ...record, ...commandCategoryFields, media_transfer_id: mediaJob.transferId }
+      : { ...record, ...commandCategoryFields };
     Object.assign(commandPayload, embeddedBarcodePayload);
     if (mediaJob) delete commandPayload.image_url;
 
@@ -323,13 +360,18 @@ class InventoryService {
     });
     if (pending.length === 0) return [];
     accessState.requireInventoryCapacity(existingProducts.length + pending.length);
-    const records = pending.map(({ product }) => sanitize(product));
-    const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
+    const records: Product[] = [];
     const prepared: Array<{ record: Product; barcodes: ProductBarcode[]; command: Record<string, unknown> }> = [];
-    for (let index = 0; index < records.length; index += 1) {
-      const record = records[index];
+    const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
+    for (let index = 0; index < pending.length; index += 1) {
+      const { record, commandCategoryFields } = await resolveCreationCategory(sanitize(pending[index].product));
+      records.push(record);
       const result = await prepareCreationBarcodes(record, pendingBarcodes[pending[index].index] ?? [], occupiedValues);
-      prepared.push({ record, barcodes: result.barcodes, command: { ...record, ...result.commandFields } });
+      prepared.push({
+        record,
+        barcodes: result.barcodes,
+        command: { ...record, ...commandCategoryFields, ...result.commandFields },
+      });
     }
     if (isTeamMode()) {
       const confirmed: Product[] = [];
@@ -391,21 +433,21 @@ class InventoryService {
   async bulkUpdate(ids: readonly number[], intent: BulkProductIntent): Promise<Product[]> {
     accessState.requireWrite();
     accessState.requireStorePermission?.("products.bulk");
-    if (intent.priceIncrease !== undefined) accessState.requireStorePermission?.("products.sale_price.change");
+    if (intent.priceIncreasePercent !== undefined) accessState.requireStorePermission?.("products.sale_price.change");
     if (intent.categoryId !== undefined) accessState.requireStorePermission?.("categories.manage");
     if (intent.lowStockAlert !== undefined || intent.lowStockThreshold !== undefined) accessState.requireStorePermission?.("products.edit");
     const uniqueIds = [...new Set(ids)];
     if (uniqueIds.length === 0) throw new Error("هیچ محصولی انتخاب نشده است");
-    if (intent.priceIncrease !== undefined &&
-        (!Number.isSafeInteger(intent.priceIncrease) || intent.priceIncrease < 0)) {
-      throw new Error("افزایش قیمت باید عدد صحیح و نامنفی باشد");
+    if (intent.priceIncreasePercent !== undefined &&
+        (!Number.isFinite(intent.priceIncreasePercent) || intent.priceIncreasePercent <= 0 || intent.priceIncreasePercent > 10000)) {
+      throw new Error("درصد افزایش قیمت باید عددی معتبر و بزرگ‌تر از صفر باشد");
     }
     if (intent.lowStockThreshold !== undefined &&
         (!Number.isSafeInteger(intent.lowStockThreshold) || intent.lowStockThreshold < 0)) {
       throw new Error("حد هشدار باید عدد صحیح و نامنفی باشد");
     }
     const hasEffectiveChange = intent.categoryId !== undefined ||
-      (intent.priceIncrease ?? 0) > 0 || intent.lowStockAlert !== undefined ||
+      (intent.priceIncreasePercent ?? 0) > 0 || intent.lowStockAlert !== undefined ||
       intent.lowStockThreshold !== undefined;
     if (!hasEffectiveChange) throw new Error("حداقل یک تغییر مؤثر انتخاب کنید");
     if (intent.categoryId !== undefined && await syncMetadataStorage.getString("taxonomy-version")) {
@@ -417,14 +459,16 @@ class InventoryService {
       for (const id of uniqueIds) {
         const current = await inventoryRepository.get(id);
         if (!current) continue;
-        const price = intent.priceIncrease ? current.price + intent.priceIncrease : current.price;
+        const computedPrice = intent.priceIncreasePercent
+          ? calculatePercentagePrice(current.sale_price ?? current.price, intent.priceIncreasePercent, current.price_missing)
+          : null;
         const payload = {
           id,
           version: current.version,
           ...(intent.categoryId !== undefined ? { category_id: intent.categoryId } : {}),
           ...(intent.lowStockAlert !== undefined ? { low_stock_alert: intent.lowStockAlert } : {}),
           ...(intent.lowStockThreshold !== undefined ? { low_stock_threshold: intent.lowStockThreshold } : {}),
-          ...(intent.priceIncrease ? { sale_price: price, price, price_missing: false } : {}),
+          ...(computedPrice != null ? { sale_price: computedPrice, price: computedPrice, price_missing: false } : {}),
         };
         await teamCommandService.submit(PRODUCT_ENTITY, id, productSyncAction(current), payload);
         const saved = await inventoryRepository.get(id);
@@ -439,22 +483,32 @@ class InventoryService {
       for (const id of uniqueIds) {
         const current = await inventoryRepository.get(id);
         if (!current) continue;
-        const price = intent.priceIncrease
-          ? current.price + intent.priceIncrease
-          : current.price;
-        if (!Number.isSafeInteger(price)) throw new Error("قیمت نهایی از محدوده مجاز خارج است");
+        const computedPrice = intent.priceIncreasePercent
+          ? calculatePercentagePrice(current.sale_price ?? current.price, intent.priceIncreasePercent, current.price_missing)
+          : null;
+        const price = computedPrice ?? current.price;
+        if (!Number.isSafeInteger(price) || price > MAX_PRODUCT_PRICE) throw new Error("قیمت نهایی از محدوده مجاز خارج است");
         const next = sanitize({
           ...current,
           ...(intent.categoryId !== undefined ? { category_id: intent.categoryId } : {}),
           ...(intent.lowStockAlert !== undefined ? { low_stock_alert: intent.lowStockAlert } : {}),
           ...(intent.lowStockThreshold !== undefined ? { low_stock_threshold: intent.lowStockThreshold } : {}),
-          price,
-          sale_price: price,
-          ...(intent.priceIncrease ? { price_missing: false } : {}),
+          ...(computedPrice != null ? { price: computedPrice, sale_price: computedPrice, price_missing: false } : {}),
           updated_at: new Date().toISOString(),
         });
         await inventoryRepository.save(next);
-        await queueService.enqueue(PRODUCT_ENTITY, id, productSyncAction(current), current.version == null ? next : { id, version: current.version, sale_price: price, price });
+        await queueService.enqueue(
+          PRODUCT_ENTITY,
+          id,
+          productSyncAction(current),
+          current.version == null
+            ? next
+            : {
+                id,
+                version: current.version,
+                ...(computedPrice != null ? { sale_price: computedPrice, price: computedPrice } : {}),
+              },
+        );
         updated.push(next);
       }
       if (updated.length === 0) throw new Error("محصول انتخاب‌شده دیگر در دسترس نیست");
@@ -465,6 +519,14 @@ class InventoryService {
   async update(id: number, input: ProductInput): Promise<Product> {
     accessState.requireWrite();
     if (input.quantity !== undefined) assertProductQuantity(Number(input.quantity));
+    if (input.sale_price !== undefined) {
+      const salePriceError = productPriceError(input.sale_price, "قیمت فروش");
+      if (salePriceError) throw new Error(salePriceError);
+    }
+    if (input.purchase_price !== undefined) {
+      const purchasePriceError = productPriceError(input.purchase_price, "قیمت خرید");
+      if (purchasePriceError) throw new Error(purchasePriceError);
+    }
     if (input.quantity !== undefined) accessState.requireStorePermission?.("products.quantity.change");
     if (input.price !== undefined || input.sale_price !== undefined) accessState.requireStorePermission?.("products.sale_price.change");
     if (input.purchase_price !== undefined) accessState.requireStorePermission?.("products.purchase_price.change");

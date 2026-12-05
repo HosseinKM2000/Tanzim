@@ -50,7 +50,7 @@ class Settings:
     ]
     SYSTEM_ADMIN_PASSWORD: str | None = os.getenv("SYSTEM_ADMIN_PASSWORD")
     APP_BUILD_ID: str = os.getenv("APP_BUILD_ID", "development").strip() or "development"
-    DATABASE_SCHEMA_VERSION: str = "20261129_0026"
+    DATABASE_SCHEMA_VERSION: str = "20261201_0027"
     PASSWORD_RECOVERY_WINDOW_MINUTES: int = int(
         os.getenv("PASSWORD_RECOVERY_WINDOW_MINUTES", "15")
     )
@@ -108,7 +108,7 @@ class Settings:
     DONGI_OCR_TOKEN: str = os.getenv("DONGI_OCR_TOKEN", "").strip()
     AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "netarz-openrouter-google-gemini-3.1-flash-lite-image").strip()
     DONGIPAY_BASE_URL: str = os.getenv(
-        "DONGIPAY_BASE_URL", "https://api.chat.dongigpt.ir/api/v1/dongipay"
+        "DONGIPAY_BASE_URL", "http://127.0.0.1:8031/api/v1/dongipay"
     ).strip().rstrip("/")
     DONGIPAY_TOKEN: str = os.getenv("DONGIPAY_TOKEN", "").strip()
     TELEWHAT_RELAY_URL: str = os.getenv(
@@ -129,10 +129,19 @@ class Settings:
             str(Path(tempfile.gettempdir()) / "tanzim-reference-assets"),
         )
     ).expanduser().resolve()
+    DONGI_OCR_TOKEN: str = os.getenv("DONGI_OCR_TOKEN", "")
+    DONGI_OCR_URL: str = os.getenv("DONGI_OCR_URL", "http://127.0.0.1:8031/api/v1/public/ocr")
+    DONGI_OCR_PUBLIC_URL: str = os.getenv("DONGI_OCR_PUBLIC_URL", "https://chat.dongi.ir/api/v1/public/ocr")
+    DONGI_CHAT_URL: str = os.getenv("DONGI_CHAT_URL", "http://127.0.0.1:8031/api/v1/public/chat")
+    DONGI_CHAT_PUBLIC_URL: str = os.getenv("DONGI_CHAT_PUBLIC_URL", "https://chat.dongi.ir/api/v1/public/chat")
+    AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "oc-mimo-v2.6-free")
     KAVENEGAR_API_KEY: str = os.getenv("KAVENEGAR_API_KEY", "")
     KAVENEGAR_OTP_TEMPLATE: str = os.getenv("KAVENEGAR_OTP_TEMPLATE", "tanzim-verify")
     BALE_BOT_TOKEN: str = os.getenv("BALE_BOT_TOKEN", "")
     BALE_BOT_USERNAME: str = os.getenv("BALE_BOT_USERNAME", "Tanzimapp_bot")
+    POLMSG_BASE_URL: str = os.getenv("POLMSG_BASE_URL", "https://polmsg.parsindade.com").strip().rstrip("/")
+    POLMSG_SEND_PATH: str = os.getenv("POLMSG_SEND_PATH", "/api/v1/messages").strip()
+    POLMSG_SECRET: str = os.getenv("POLMSG_SECRET", "").strip()
     SMSIR_API_KEY: str = os.getenv("SMSIR_API_KEY", "")
     SMSIR_TEMPLATE_ID: str = os.getenv("SMSIR_TEMPLATE_ID", "310684")
     OTP_DEMO_CODE: str = os.getenv("OTP_DEMO_CODE", "12345")

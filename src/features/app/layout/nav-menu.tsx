@@ -10,6 +10,7 @@ import { isAdmin } from "@/shared/access/authorization";
 import type { NavigationItem } from "./navigation-items";
 import { useNavigationLayout } from "./use-navigation-layout";
 import { useDraggableAdminShortcut } from "./use-draggable-admin-shortcut";
+import { isOperationalShellReady } from "@/shared/auth/onboarding-state";
 
 type Props = {
   hidden?: boolean;
@@ -42,12 +43,19 @@ const NavMenu = ({ hidden = false }: Props) => {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  const { user } = useAuth();
+  const { user, loading, isAuthenticated } = useAuth();
+  const showNavigation = !hidden && isOperationalShellReady({
+    isAuthenticated,
+    loading,
+    user,
+    pathname,
+  });
   const administrator = isAdmin(user);
   const adminShortcut = useDraggableAdminShortcut(navigationRef, administrator);
   const items = primaryNavigationItems(user);
   const beforeAction = items.slice(0, 2);
   const afterAction = items.slice(2);
+  if (!showNavigation) return null;
   return (
     <nav
       ref={navigationRef}

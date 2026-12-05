@@ -36,6 +36,7 @@ import { Route as SettingSubscriptionManagementRouteImport } from './routes/sett
 import { Route as SettingSubscriptionRouteImport } from './routes/setting/subscription'
 import { Route as SettingSecurityRouteImport } from './routes/setting/security'
 import { Route as SettingRolesRouteImport } from './routes/setting/roles'
+import { Route as SettingProfilesRouteImport } from './routes/setting/profiles'
 import { Route as SettingProfileRouteImport } from './routes/setting/profile'
 import { Route as SettingProductsRouteImport } from './routes/setting/products'
 import { Route as SettingPersonnelRouteImport } from './routes/setting/personnel'
@@ -53,6 +54,7 @@ import { Route as ManagementLogsRouteImport } from './routes/management/logs'
 import { Route as ManagementIndustriesRouteImport } from './routes/management/industries'
 import { Route as ManagementConfigRouteImport } from './routes/management/config'
 import { Route as ManagementCatalogsRouteImport } from './routes/management/catalogs'
+import { Route as ManagementAiUsageRouteImport } from './routes/management/ai-usage'
 import { Route as LegalTermsRouteImport } from './routes/legal/terms'
 import { Route as LegalPrivacyRouteImport } from './routes/legal/privacy'
 import { Route as AuthRegisterRouteImport } from './routes/auth/register'
@@ -216,6 +218,11 @@ const SettingRolesRoute = SettingRolesRouteImport.update({
   path: '/roles',
   getParentRoute: () => SettingRouteRoute,
 } as any)
+const SettingProfilesRoute = SettingProfilesRouteImport.update({
+  id: '/profiles',
+  path: '/profiles',
+  getParentRoute: () => SettingRouteRoute,
+} as any)
 const SettingProfileRoute = SettingProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -299,6 +306,11 @@ const ManagementConfigRoute = ManagementConfigRouteImport.update({
 const ManagementCatalogsRoute = ManagementCatalogsRouteImport.update({
   id: '/catalogs',
   path: '/catalogs',
+  getParentRoute: () => ManagementRouteRoute,
+} as any)
+const ManagementAiUsageRoute = ManagementAiUsageRouteImport.update({
+  id: '/ai-usage',
+  path: '/ai-usage',
   getParentRoute: () => ManagementRouteRoute,
 } as any)
 const LegalTermsRoute = LegalTermsRouteImport.update({
@@ -463,6 +475,7 @@ export interface FileRoutesByFullPath {
   '/auth/register': typeof AuthRegisterRoute
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
+  '/management/ai-usage': typeof ManagementAiUsageRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
   '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
@@ -480,6 +493,7 @@ export interface FileRoutesByFullPath {
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
+  '/setting/profiles': typeof SettingProfilesRoute
   '/setting/roles': typeof SettingRolesRoute
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
@@ -530,6 +544,7 @@ export interface FileRoutesByTo {
   '/auth/register': typeof AuthRegisterRoute
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
+  '/management/ai-usage': typeof ManagementAiUsageRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
   '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
@@ -547,6 +562,7 @@ export interface FileRoutesByTo {
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
+  '/setting/profiles': typeof SettingProfilesRoute
   '/setting/roles': typeof SettingRolesRoute
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
@@ -604,6 +620,7 @@ export interface FileRoutesById {
   '/auth/register': typeof AuthRegisterRoute
   '/legal/privacy': typeof LegalPrivacyRoute
   '/legal/terms': typeof LegalTermsRoute
+  '/management/ai-usage': typeof ManagementAiUsageRoute
   '/management/catalogs': typeof ManagementCatalogsRoute
   '/management/config': typeof ManagementConfigRoute
   '/management/industries': typeof ManagementIndustriesRoute
@@ -621,6 +638,7 @@ export interface FileRoutesById {
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
+  '/setting/profiles': typeof SettingProfilesRoute
   '/setting/roles': typeof SettingRolesRoute
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
@@ -678,6 +696,7 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/legal/privacy'
     | '/legal/terms'
+    | '/management/ai-usage'
     | '/management/catalogs'
     | '/management/config'
     | '/management/industries'
@@ -695,6 +714,7 @@ export interface FileRouteTypes {
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
+    | '/setting/profiles'
     | '/setting/roles'
     | '/setting/security'
     | '/setting/subscription'
@@ -745,6 +765,7 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/legal/privacy'
     | '/legal/terms'
+    | '/management/ai-usage'
     | '/management/catalogs'
     | '/management/config'
     | '/management/industries'
@@ -762,6 +783,7 @@ export interface FileRouteTypes {
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
+    | '/setting/profiles'
     | '/setting/roles'
     | '/setting/security'
     | '/setting/subscription'
@@ -818,6 +840,7 @@ export interface FileRouteTypes {
     | '/auth/register'
     | '/legal/privacy'
     | '/legal/terms'
+    | '/management/ai-usage'
     | '/management/catalogs'
     | '/management/config'
     | '/management/industries'
@@ -835,6 +858,7 @@ export interface FileRouteTypes {
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
+    | '/setting/profiles'
     | '/setting/roles'
     | '/setting/security'
     | '/setting/subscription'
@@ -1080,6 +1104,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingRolesRouteImport
       parentRoute: typeof SettingRouteRoute
     }
+    '/setting/profiles': {
+      id: '/setting/profiles'
+      path: '/profiles'
+      fullPath: '/setting/profiles'
+      preLoaderRoute: typeof SettingProfilesRouteImport
+      parentRoute: typeof SettingRouteRoute
+    }
     '/setting/profile': {
       id: '/setting/profile'
       path: '/profile'
@@ -1197,6 +1228,13 @@ declare module '@tanstack/react-router' {
       path: '/catalogs'
       fullPath: '/management/catalogs'
       preLoaderRoute: typeof ManagementCatalogsRouteImport
+      parentRoute: typeof ManagementRouteRoute
+    }
+    '/management/ai-usage': {
+      id: '/management/ai-usage'
+      path: '/ai-usage'
+      fullPath: '/management/ai-usage'
+      preLoaderRoute: typeof ManagementAiUsageRouteImport
       parentRoute: typeof ManagementRouteRoute
     }
     '/legal/terms': {
@@ -1501,6 +1539,7 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
 )
 
 interface ManagementRouteRouteChildren {
+  ManagementAiUsageRoute: typeof ManagementAiUsageRoute
   ManagementCatalogsRoute: typeof ManagementCatalogsRoute
   ManagementConfigRoute: typeof ManagementConfigRoute
   ManagementIndustriesRoute: typeof ManagementIndustriesRoute
@@ -1512,6 +1551,7 @@ interface ManagementRouteRouteChildren {
 }
 
 const ManagementRouteRouteChildren: ManagementRouteRouteChildren = {
+  ManagementAiUsageRoute: ManagementAiUsageRoute,
   ManagementCatalogsRoute: ManagementCatalogsRoute,
   ManagementConfigRoute: ManagementConfigRoute,
   ManagementIndustriesRoute: ManagementIndustriesRoute,
@@ -1537,6 +1577,7 @@ interface SettingRouteRouteChildren {
   SettingPersonnelRoute: typeof SettingPersonnelRoute
   SettingProductsRoute: typeof SettingProductsRoute
   SettingProfileRoute: typeof SettingProfileRoute
+  SettingProfilesRoute: typeof SettingProfilesRoute
   SettingRolesRoute: typeof SettingRolesRoute
   SettingSecurityRoute: typeof SettingSecurityRoute
   SettingSubscriptionRoute: typeof SettingSubscriptionRoute
@@ -1558,6 +1599,7 @@ const SettingRouteRouteChildren: SettingRouteRouteChildren = {
   SettingPersonnelRoute: SettingPersonnelRoute,
   SettingProductsRoute: SettingProductsRoute,
   SettingProfileRoute: SettingProfileRoute,
+  SettingProfilesRoute: SettingProfilesRoute,
   SettingRolesRoute: SettingRolesRoute,
   SettingSecurityRoute: SettingSecurityRoute,
   SettingSubscriptionRoute: SettingSubscriptionRoute,

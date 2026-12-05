@@ -27,6 +27,8 @@ export async function verifyOtp(payload: OtpVerifyPayload): Promise<AuthResponse
       phone: payload.phone,
       code: payload.code,
       consent_version: payload.consent_version,
+      full_name: payload.full_name,
+      store_name: payload.store_name,
       device_fingerprint: getDeviceFingerprint(),
     },
   });
@@ -114,6 +116,26 @@ export async function getAuthConfig(): Promise<AuthConfig> {
     otp_enabled: false,
     registration_enabled: true,
   }));
+}
+
+export function requestPhoneChangeOtp(
+  new_phone: string,
+  channel: "sms" | "bale" = "sms",
+): Promise<{ cooldown: number; expires_in: number }> {
+  return apiFetch<{ cooldown: number; expires_in: number }>("/auth/me/phone/request", {
+    method: "POST",
+    json: { new_phone, channel },
+  });
+}
+
+export function confirmPhoneChangeOtp(
+  new_phone: string,
+  code: string,
+): Promise<User> {
+  return apiFetch<User>("/auth/me/phone/confirm", {
+    method: "POST",
+    json: { new_phone, code },
+  });
 }
 
 export type IndustryOption = {

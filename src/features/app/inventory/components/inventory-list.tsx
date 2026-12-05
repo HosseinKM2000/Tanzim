@@ -7,6 +7,7 @@ import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { useCategories } from "@/features/setting/mutations/use-categories";
 import FilterPanel from "./filter-panel";
+import { AddProductMenu } from "./add-product-menu";
 import { ProductCard } from "./inventory-card";
 import { BulkEditDialog } from "./bulk-edit-dialog";
 import { BulkSelectionActions } from "./bulk-selection-actions";
@@ -276,6 +277,8 @@ const InventoryList = () => {
             setViewMode(value);
             parentRef.current?.scrollTo({ top: 0 });
           }}
+          products={products}
+          categoryNames={categoryNames}
         />
         </aside>
         <Box className="inventory-list-results min-h-0 min-w-0">
@@ -291,7 +294,12 @@ const InventoryList = () => {
           {barcodeMatchHidden ? <Callout.Root color="amber" mb="3"><Callout.Text>بارکد دقیق پیدا شد، اما فیلترهای فعال محصول را پنهان کرده‌اند. برای نمایش، فیلتر دسته/برچسب یا محصولات کاتالوگی را پاک کنید.</Callout.Text></Callout.Root> : null}
           {isLoading && <Flex justify="center" align="center" className="h-full"><Spinner /></Flex>}
           {isError && <Callout.Root color="red"><Callout.Text>خطا در دریافت محصولات</Callout.Text></Callout.Root>}
-          {!isLoading && !isError && products.length === 0 && <Flex justify="center" align="center" className="h-full"><Text color="gray">محصولی یافت نشد</Text></Flex>}
+          {!isLoading && !isError && products.length === 0 && (
+            <Flex direction="column" justify="center" align="center" gap="3" className="h-full">
+              <Text color="gray">محصولی یافت نشد</Text>
+              <AddProductMenu capacityFull={inventoryNotice?.level === "full"} />
+            </Flex>
+          )}
           {products.length > 0 && (
             <div ref={parentRef} className="h-full overflow-y-auto overscroll-contain scrollbar-thin">
               {viewMode === "grid" ? (

@@ -1,3 +1,5 @@
+import type { DevicePermissionId, DevicePermissionStatus } from "@/shared/permissions/permission-manager";
+
 export type NotificationSeverity = "critical" | "warning" | "info";
 export type InventoryNotificationKind = "out_of_stock" | "urgent_purchase" | "low_stock";
 
@@ -48,4 +50,32 @@ export type ProfileNotification = {
   route: "/setting/profile";
 };
 
-export type AppNotification = InventoryNotification | BackupNotification | UpdateNotification | ProfileNotification;
+export type PermissionNotification = {
+  id: `permission-${DevicePermissionId}`;
+  kind: "permission_required";
+  severity: "warning" | "info";
+  permissionId: DevicePermissionId;
+  permissionStatus: DevicePermissionStatus;
+  title: string;
+  description: string;
+  context: string;
+  deniedGuide: string;
+};
+
+export type ShagerdRecommendationNotification = {
+  id: "shagerd-recommendation";
+  kind: "shagerd_recommendation";
+  severity: "info";
+  title: string;
+  description: string;
+  context: string;
+  externalUrl: string;
+};
+
+export type AppNotification =
+  | InventoryNotification
+  | BackupNotification
+  | UpdateNotification
+  | ProfileNotification
+  | PermissionNotification
+  | ShagerdRecommendationNotification;

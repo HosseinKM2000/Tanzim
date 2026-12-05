@@ -6,7 +6,7 @@ import { ActivityLogIcon, ArchiveIcon, BookmarkIcon, ClipboardIcon, CubeIcon, Da
 import type { ComponentType } from "react";
 
 export type NavigationGroup = "primary" | "settings" | "tools" | "management";
-export type NavigationRoute = "/dashboard" | "/inventory/list" | "/setting" | "/setting/sync" | "/setting/update" | "/setting/profile" | "/setting/security" | "/setting/appearance" | "/setting/backup" | "/setting/catalog-images" | "/setting/industry" | "/setting/subscription" | "/setting/personnel" | "/setting/roles" | "/tools" | "/tools/invoices" | "/tools/counterparties" | "/tools/scanner" | "/tools/categories" | "/tools/export" | "/tools/catalog" | "/tools/recovery" | "/tools/import" | "/tools/labels" | "/tools/help" | "/tools/activity" | "/management" | "/management/subscriptions" | "/management/users" | "/management/stores" | "/management/config" | "/management/logs" | "/management/catalogs" | "/management/industries";
+export type NavigationRoute = "/dashboard" | "/inventory/list" | "/setting" | "/setting/sync" | "/setting/update" | "/setting/profile" | "/setting/profiles" | "/setting/security" | "/setting/appearance" | "/setting/backup" | "/setting/catalog-images" | "/setting/industry" | "/setting/subscription" | "/setting/personnel" | "/setting/roles" | "/tools" | "/tools/invoices" | "/tools/counterparties" | "/tools/scanner" | "/tools/categories" | "/tools/export" | "/tools/catalog" | "/tools/recovery" | "/tools/import" | "/tools/labels" | "/tools/help" | "/tools/activity" | "/management" | "/management/subscriptions" | "/management/users" | "/management/stores" | "/management/config" | "/management/logs" | "/management/ai-usage" | "/management/catalogs" | "/management/industries";
 type NavigationIcon = ComponentType<{ width?: number | string; height?: number | string }>;
 
 export type NavigationItem = { id: string; label: string; description?: string; to: NavigationRoute; icon: NavigationIcon; group: NavigationGroup; adminOnly?: boolean; ownerOnly?: boolean; storePermission?: string; capabilities?: string[]; requiresOnline?: boolean; toolId?: DomainToolId };
@@ -20,6 +20,7 @@ const basePrimaryNavigationItems = [
 
 export const settingsNavigationItems = [
   { id: "profile", label: "پروفایل", description: "اطلاعات حساب و نام مجموعه", to: "/setting/profile", icon: PersonIcon, group: "settings", requiresOnline: true },
+  { id: "profiles", label: "پروفایل‌ها و کسب‌وکارها", description: "ایجاد و جابه‌جایی بین حداکثر ۳ پروفایل", to: "/setting/profiles", icon: LayersIcon, group: "settings", requiresOnline: true },
   { id: "appearance", label: "ظاهر", description: "رنگ و حالت نمایش برنامه", to: "/setting/appearance", icon: MixerHorizontalIcon, group: "settings" },
   { id: "security", label: "امنیت", description: "تغییر رمز عبور و تنظیمات امنیتی", to: "/setting/security", icon: LockClosedIcon, group: "settings", requiresOnline: true },
   { id: "industry", label: "حوزه کاری", description: "انتخاب حوزه فعالیت حساب", to: "/setting/industry", icon: CubeIcon, group: "settings", requiresOnline: true },
@@ -48,6 +49,7 @@ export const managementNavigationItems = [
   { id: "platform-config", label: "تنظیمات کل و OTP", description: "کنترل ورود با پیامک، ثبت‌نام و اتصال تلگرام", to: "/management/config", icon: GearIcon, group: "management", adminOnly: true, requiresOnline: true },
   { id: "stores", label: "فروشگاه‌ها و کسب‌وکارها", description: "فهرست فروشگاه‌ها، آمار کالاها و ارزش موجودی", to: "/management/stores", icon: MixIcon, group: "management", adminOnly: true, requiresOnline: true },
   { id: "platform-logs", label: "لاگ‌های سیستم و تلگرام", description: "مشاهده لاگ‌های زنده سرور و گزارش‌های لحظه‌ای", to: "/management/logs", icon: ActivityLogIcon, group: "management", adminOnly: true, requiresOnline: true },
+  { id: "ai-usage", label: "مصرف و هزینه AI / OCR", description: "گزارش مصرف ۲۴ ساعته DongiGPT، سهمیه و هزینه", to: "/management/ai-usage", icon: CubeIcon, group: "management", adminOnly: true, requiresOnline: true },
   { id: "users", label: "کاربران", description: "حساب‌ها، نقش‌ها و وضعیت دسترسی", to: "/management/users", icon: LockClosedIcon, group: "management", adminOnly: true, requiresOnline: true },
   { id: "subscription-management", label: "مدیریت اشتراک‌ها", description: "طرح‌ها، قابلیت‌ها و مشترکان", to: "/management/subscriptions", icon: StarIcon, group: "management", adminOnly: true, requiresOnline: true },
   { id: "catalog-management", label: "مدیریت کاتالوگ", description: "محصولات مشترک حوزه‌های کاری", to: "/management/catalogs", icon: ClipboardIcon, group: "management", adminOnly: true, requiresOnline: true },

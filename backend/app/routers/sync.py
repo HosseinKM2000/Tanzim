@@ -42,8 +42,11 @@ from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
 from ..services.invoice_service import cancel_invoice, post_invoice
 from ..services.taxonomy_service import (
+    SYSTEM_DEFAULT_CATEGORY_NAME,
+    SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
     active_taxonomy_version,
     custom_category_code,
+    ensure_system_default_category,
     issue_internal_barcode,
     reserve_external_barcode,
     validate_category_for_new_intent,
@@ -565,6 +568,8 @@ def _apply_category(db: DbSession, user: User, operation: SyncOperationIn) -> Sy
     name = payload.get("name")
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
         raise ValueError("CATEGORY_NAME_INVALID")
+    if created and name.strip() == SYSTEM_DEFAULT_CATEGORY_NAME:
+        raise ValueError("CATEGORY_NAME_EXISTS")
     duplicate = db.scalar(select(Category).where(
         Category.store_id == user.store_id, Category.name == name.strip(), Category.id != operation.entity_id
     ))
@@ -1129,7 +1134,13 @@ async def _apply_product_operation(
             )
     requested_category_id = payload.get("category_id")
     if created:
-        category = validate_category_for_new_intent(db, store, requested_category_id)
+        if (
+            requested_category_id is None
+            or payload.get("category_reference_key") == SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY
+        ):
+            category = ensure_system_default_category(db, store)
+        else:
+            category = validate_category_for_new_intent(db, store, requested_category_id)
     else:
         category = None
         if (
@@ -1161,6 +1172,8 @@ async def _apply_product_operation(
         db.add(item)
     before_quantity = item.quantity or 0
     _apply_fields(db, current_user.store_id, item, payload)
+    if created and category is not None:
+        item.category_id = category.id
     _record_quantity_change(db, current_user, item, before_quantity)
     if (
         operation.operation == "UPDATE"
@@ -1471,6 +1484,62 @@ async def push_batch(
             result.record = _project_record(raw_record, permissions, projection_schema)
         elif isinstance(raw_record.get("product"), dict):
             result.record = {**raw_record, "product": _project_record(raw_record["product"], permissions, projection_schema)}
+    try:
+        applied_ops = [
+            (operations_by_id.get(res.operation_id), res)
+            for res in results
+            if res.status == "applied" and operations_by_id.get(res.operation_id) is not None
+        ]
+        if applied_ops:
+            from ..services.logging_service import send_shagerd_telegram_alert
+            invoice_ops = [(op, res) for op, res in applied_ops if op.entity == "invoice"]
+            other_ops = [(op, res) for op, res in applied_ops if op.entity != "invoice"]
+            if invoice_ops:
+                first_op, first_res = invoice_ops[0]
+                rec = first_res.record if isinstance(first_res.record, dict) else {}
+                inv_action = "لغو فاکتور" if first_op.operation == "CANCEL" else "ثبت فاکتور"
+                send_shagerd_telegram_alert(
+                    event_type="payment" if first_op.operation != "CANCEL" else "admin",
+                    title=f"{inv_action} ({len(invoice_ops)} مورد)",
+                    fields={
+                        "کاربر": current_user.username,
+                        "فروشگاه": f"#{current_user.store_id}",
+                        "عنوان/نوع": rec.get("title") or rec.get("invoice_type") or "-",
+                        "مبلغ کل": f"{int(rec.get('total_amount') or 0):,} تومان" if rec.get("total_amount") is not None else "-",
+                    },
+                    db=db,
+                    user_id=current_user.id,
+                    store_id=current_user.store_id,
+                    path="/api/sync/batch",
+                    status_code=200,
+                )
+            if other_ops:
+                entities_summary = ", ".join(sorted({op.entity for op, _ in other_ops}))
+                sample_names: list[str] = []
+                for op, _ in other_ops[:3]:
+                    p = op.payload or {}
+                    nm = p.get("custom_label") or p.get("name")
+                    if nm:
+                        sample_names.append(str(nm)[:40])
+                send_shagerd_telegram_alert(
+                    event_type="inventory",
+                    title="تغییر موجودی / همگام‌سازی کالا",
+                    fields={
+                        "کاربر": current_user.username,
+                        "فروشگاه": f"#{current_user.store_id}",
+                        "تعداد عملیات": len(other_ops),
+                        "بخش‌ها": entities_summary,
+                        "نمونه اقلام": "، ".join(sample_names) if sample_names else "-",
+                    },
+                    db=db,
+                    user_id=current_user.id,
+                    store_id=current_user.store_id,
+                    path="/api/sync/batch",
+                    status_code=200,
+                )
+    except Exception:
+        pass
+
     return SyncBatchResponse(results=results, cursor=cursor)
 
 

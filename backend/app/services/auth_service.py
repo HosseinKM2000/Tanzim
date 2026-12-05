@@ -267,6 +267,13 @@ def update_user(
     data = payload.model_dump(
         exclude_unset=True,
     )
+    if "phone" in data:
+        if data["phone"] != user.phone:
+            raise HTTPException(
+                status_code=403,
+                detail="PHONE_CHANGE_REQUIRES_OTP_VERIFICATION",
+            )
+        data.pop("phone", None)
     store_name_supplied = "store_name" in data
     store_name = data.pop("store_name", None)
 

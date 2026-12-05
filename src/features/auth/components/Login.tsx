@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { LockClosedIcon, PersonIcon, MobileIcon } from "@radix-ui/react-icons";
-import { Callout } from "@radix-ui/themes";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { notifyToast } from "@/shared/lib/notifications/toast";
 
 import { useAppForm } from "@/shared/lib/form/use-app-form";
 import { preventEventHandler } from "@/shared/lib/prevent-event";
@@ -48,6 +48,10 @@ function LoginComponent() {
     ? authErrorMessage(loginMutation.error, "خطای پیش‌بینی‌نشده‌ای هنگام ورود رخ داد. دوباره تلاش کنید.")
     : null;
 
+  useEffect(() => {
+    if (serverError) notifyToast.error(serverError);
+  }, [serverError]);
+
   return (
     <AuthPageShell
       title="ورود به تنظیم"
@@ -91,11 +95,6 @@ function LoginComponent() {
           <OtpLogin baleEnabled={authConfig?.bale_enabled} />
         ) : (
           <>
-            {serverError ? (
-              <Callout.Root color="red" dir="rtl" className="auth-server-error" role="alert">
-                <Callout.Text>{serverError}</Callout.Text>
-              </Callout.Root>
-            ) : null}
             <Form
               isDirty={form.isDirty}
               isSubmitting={loginMutation.isPending}

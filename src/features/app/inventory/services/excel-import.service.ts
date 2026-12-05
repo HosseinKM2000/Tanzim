@@ -5,6 +5,12 @@ import type { Product } from "../types";
 import { createProductInitialValues } from "../form/product-form.initial";
 import { inventoryService } from "./inventory-service";
 import { MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE } from "../domain/inventory-quantity";
+import {
+  MAX_PRODUCT_NAME_LENGTH,
+  MAX_PRODUCT_NOTE_LENGTH,
+  MAX_PRODUCT_PRICE,
+  MAX_PRODUCT_PRICE_LABEL,
+} from "../domain/product-validation";
 
 export const IMPORT_HEADERS = ["نام محصول", "تعداد", "قیمت فروش", "قیمت خرید", "توضیحات", "یادداشت", "بارکد اصلی"] as const;
 const LEGACY_PRICE_HEADER = "قیمت";
@@ -23,6 +29,9 @@ function integer(value: unknown, field: string, errors: string[]) {
   const number = Number(normalizeDigits(String(value)).replace(/[,٬]/g, ""));
   if (!Number.isSafeInteger(number) || number < 0) errors.push(`${field} باید عدد صحیح و نامنفی باشد`);
   else if (field === "تعداد" && number > MAX_PRODUCT_QUANTITY) errors.push(PRODUCT_QUANTITY_LIMIT_MESSAGE);
+  else if (field !== "تعداد" && number > MAX_PRODUCT_PRICE) {
+    errors.push(`${field} نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} تومان باشد`);
+  }
   return number;
 }
 
@@ -66,7 +75,11 @@ export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
     const value = (header: string) => values[positions.get(header) ?? -1] ?? "";
     const name = value(IMPORT_HEADERS[0]).normalize("NFC").trim();
     if (!name) errors.push("نام محصول الزامی است");
-    if (name.length > 200) errors.push("نام محصول بیش از ۲۰۰ نویسه است");
+    if (name.length > MAX_PRODUCT_NAME_LENGTH) errors.push("نام محصول بیش از ۲۰۰ نویسه است");
+    const description = value(IMPORT_HEADERS[4]);
+    const note = value(IMPORT_HEADERS[5]);
+    if (description.length > MAX_PRODUCT_NOTE_LENGTH) errors.push("توضیحات بیش از ۵٬۰۰۰ کاراکتر است");
+    if (note.length > MAX_PRODUCT_NOTE_LENGTH) errors.push("یادداشت بیش از ۵٬۰۰۰ کاراکتر است");
     const barcode = value(IMPORT_HEADERS[6]);
     if (barcode) {
       const validation = validateBarcode(barcode, inferSymbology(barcode));
@@ -74,7 +87,7 @@ export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
     }
     const salePrice = optionalInteger(saleHeader ? value(saleHeader) : "", "قیمت فروش", errors);
     const purchasePrice = optionalInteger(value(IMPORT_HEADERS[3]), "قیمت خرید", errors);
-    rows.push({ row, name, quantity: integer(value(IMPORT_HEADERS[1]), "تعداد", errors), price: salePrice ?? 0, salePrice, purchasePrice, description: value(IMPORT_HEADERS[4]), note: value(IMPORT_HEADERS[5]), barcode, errors });
+    rows.push({ row, name, quantity: integer(value(IMPORT_HEADERS[1]), "تعداد", errors), price: salePrice ?? 0, salePrice, purchasePrice, description, note, barcode, errors });
   }
   return rows;
 }

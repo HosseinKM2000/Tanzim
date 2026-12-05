@@ -8,6 +8,7 @@ import type { Counterparty, CounterpartyInput } from "./api";
 
 type Props = {
   item: Counterparty | null;
+  initialName?: string;
   loading: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (input: CounterpartyInput) => void;
@@ -15,10 +16,10 @@ type Props = {
 
 const EMPTY_FORM: CounterpartyInput = { kind: "person", name: "", phone: null, address: null };
 
-export function CounterpartyFormDialog({ item, loading, onOpenChange, onSubmit }: Props) {
+export function CounterpartyFormDialog({ item, initialName, loading, onOpenChange, onSubmit }: Props) {
   const [form, setForm] = useState<CounterpartyInput>(() => item
     ? { kind: item.kind, name: item.name, phone: item.phone, address: item.address }
-    : EMPTY_FORM);
+    : { ...EMPTY_FORM, name: initialName ?? "" });
   const editing = item !== null;
   const isDirty = item
     ? form.kind !== item.kind || form.name !== item.name || form.phone !== item.phone || form.address !== item.address

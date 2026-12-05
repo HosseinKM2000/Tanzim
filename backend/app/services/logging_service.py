@@ -151,14 +151,16 @@ def send_shagerd_telegram_alert(
     path: str | None = None,
     status_code: int | None = None,
     request_id: str | None = None,
+    source: str | None = None,
 ) -> None:
     """Send beautiful Shagerd-style formatted Telegram cards and persist an AppLog row."""
+    resolved_source = (source or ("telegram" if event_type == "test" else "backend")).strip()
     if db is not None:
         summary_parts = [f"{k}: {v}" for k, v in fields.items() if v is not None and str(v).strip()]
         record_app_log(
             db,
             level=level,
-            source="telegram" if event_type == "test" else "backend",
+            source=resolved_source,
             event=event_type,
             message=f"{title} — {' | '.join(summary_parts[:4])}"[:4000],
             user_id=user_id,
@@ -208,6 +210,8 @@ def send_shagerd_telegram_alert(
         f"{icon} {title} | سامانه تنظیم",
         "━━━━━━━━━━━━━━━━━━━━━",
     ]
+    if "سورس" not in fields:
+        lines.append(f"▫️ سورس: {resolved_source}")
     for label, val in fields.items():
         if val is not None and str(val).strip():
             lines.append(f"▫️ {label}: {val}")

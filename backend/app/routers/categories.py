@@ -9,7 +9,11 @@ from ..schemas import (
     CategoryUpdate,
     CategoryWithStats,
 )
-from ..services.taxonomy_service import active_taxonomy_version, custom_category_code
+from ..services.taxonomy_service import (
+    SYSTEM_DEFAULT_CATEGORY_NAME,
+    active_taxonomy_version,
+    custom_category_code,
+)
 
 router = APIRouter(prefix="/categories", tags=["categories"])
 
@@ -78,7 +82,7 @@ def create_category(
                 return existing
             raise HTTPException(status_code=409, detail="CATEGORY_ID_CONFLICT")
 
-    if _category_exists(db, payload.name, current_user.store_id):
+    if payload.name.strip() == SYSTEM_DEFAULT_CATEGORY_NAME or _category_exists(db, payload.name, current_user.store_id):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="این دسته بندی قبلا ثبت شده است",

@@ -18,7 +18,13 @@ import {
 import DataScope from "./data-scope";
 import FormatCads from "./file-format";
 
-const ExportTools = () => {
+const ExportTools = ({
+  initialScope = "all",
+  initialCategoryId = null,
+}: {
+  initialScope?: ExportScope;
+  initialCategoryId?: number | null;
+}) => {
   const online = useOnline();
   useEntitlementAccess();
   const { user } = useAuth();
@@ -29,9 +35,9 @@ const ExportTools = () => {
 
   const [format, setFormat] = useState<ExportFormat>("xlsx");
 
-  const [scope, setScope] = useState<ExportScope>("all");
+  const [scope, setScope] = useState<ExportScope>(initialScope);
 
-  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [categoryId, setCategoryId] = useState<number | null>(initialCategoryId);
 
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
