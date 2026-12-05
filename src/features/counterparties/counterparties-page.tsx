@@ -6,20 +6,21 @@ import { userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { PersonIcon } from "@radix-ui/react-icons";
-import { Box, Callout, Card, Flex, IconButton, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Box, Callout, Card, Flex, IconButton, Spinner, Tabs, Text, TextField } from "@radix-ui/themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Ellipsis, MapPin, Pencil, Phone, Plus, Search, UserRound, UsersRound } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { counterpartiesApi, counterpartyKeys, type Counterparty, type CounterpartyInput } from "./api";
-import { CounterpartyFormDialog } from "./counterparty-form-dialog";
+import { CounterpartyForm, CounterpartyFormDialog } from "./counterparty-form-dialog";
 import { useNavigate } from "@tanstack/react-router";
 import {
   clearContextualReturn,
   completeContextualReturn,
   getContextualReturn,
 } from "@/shared/lib/navigation/contextual-return";
+import "./counterparty-tabs.css";
 
 type KindFilter = "all" | Counterparty["kind"];
 
@@ -58,7 +59,9 @@ function CounterpartiesContent() {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim().toLocaleLowerCase("fa-IR"));
   const [kind, setKind] = useState<KindFilter>("all");
-  const [formOpen, setFormOpen] = useState(isContextualCounterparty && canManage);
+  const [tab, setTab] = useState(isContextualCounterparty && canManage ? "add" : "list");
+  const [formRevision, setFormRevision] = useState(0);
+  const activeTab = canManage ? tab : "list";
   const [editing, setEditing] = useState<Counterparty | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Counterparty | null>(null);
 
@@ -69,7 +72,10 @@ function CounterpartiesContent() {
       : counterpartiesApi.update(editing.id, input),
     onSuccess: (created) => {
       toast.success(editing == null ? "طرف‌حساب اضافه شد" : "تغییرات ذخیره شد");
-      setFormOpen(false);
+      if (editing == null) {
+        setFormRevision(value => value + 1);
+        setTab("list");
+      }
       setEditing(null);
       void refresh();
       if (editing == null && isContextualCounterparty) {
@@ -101,13 +107,16 @@ function CounterpartiesContent() {
   }
 
   const openCreate = () => {
-    setEditing(null);
-    setFormOpen(true);
+    setTab("add");
   };
 
-  const openEdit = (item: Counterparty) => {
-    setEditing(item);
-    setFormOpen(true);
+  const cancelCreate = () => {
+    setFormRevision(value => value + 1);
+    setTab("list");
+    if (isContextualCounterparty && contextual) {
+      clearContextualReturn();
+      void navigate({ to: contextual.returnTo });
+    }
   };
 
   return (
@@ -118,15 +127,14 @@ function CounterpartiesContent() {
         </Callout.Root>
       ) : null}
 
+      <Tabs.Root value={activeTab} onValueChange={setTab} dir="rtl">
+        <Tabs.List className="counterparty-tabs" aria-label="بخش‌های طرف‌حساب">
+          <Tabs.Trigger value="list"><UsersRound aria-hidden="true" /> طرف‌حساب‌ها</Tabs.Trigger>
+          <Tabs.Trigger value="add" disabled={!canManage}><Plus aria-hidden="true" /> افزودن</Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="list">
       <section className="counterparty-directory" aria-label="فهرست طرف‌حساب‌ها">
         <div className="counterparty-toolbar">
-          {canManage ? (
-            <Button className="counterparty-add-button" onClick={openCreate}>
-              <Plus aria-hidden="true" />
-              افزودن طرف‌حساب
-            </Button>
-          ) : null}
-
           <TextField.Root
             className="counterparty-search"
             size="3"
@@ -180,7 +188,7 @@ function CounterpartiesContent() {
                     {item.kind === "organization" ? <Building2 /> : <UserRound />}
                   </span>
                   <div className="counterparty-card-title">
-                    <Text as="div" size="4" weight="bold">{item.name}</Text>
+                    <Text as="div" dir="auto" size="4" weight="bold">{item.name}</Text>
                     <span className="counterparty-kind-badge">
                       {item.kind === "organization" ? <Building2 /> : <UserRound />}
                       {item.kind === "organization" ? "مجموعه" : "فرد"}
@@ -195,13 +203,13 @@ function CounterpartiesContent() {
                   </span>
                   <span className="counterparty-card-detail" data-empty={!item.address || undefined}>
                     <MapPin aria-hidden="true" />
-                    <span>{item.address || "نشانی ثبت نشده"}</span>
+                    <span dir="auto">{item.address || "نشانی ثبت نشده"}</span>
                   </span>
                 </div>
 
                 {canManage ? (
                   <div className="counterparty-card-actions">
-                    <IconButton variant="soft" aria-label={`ویرایش ${item.name}`} onClick={() => openEdit(item)}>
+                    <IconButton variant="soft" aria-label={`ویرایش ${item.name}`} onClick={() => setEditing(item)}>
                       <Pencil aria-hidden="true" />
                     </IconButton>
                     <IconButton variant="soft" color="gray" aria-label={`حذف ${item.name}`} onClick={() => setDeleteTarget(item)}>
@@ -214,22 +222,23 @@ function CounterpartiesContent() {
           </div>
         )}
       </section>
+        </Tabs.Content>
+        {canManage && (
+          <Tabs.Content value="add" forceMount hidden={activeTab !== "add"} className="counterparty-create-tab">
+            <Card className="counterparty-create-card">
+              <Text as="div" size="5" weight="bold" mb="4">افزودن طرف‌حساب</Text>
+              <CounterpartyForm key={formRevision} item={null} initialName={isContextualCounterparty ? contextual?.prefillName : undefined}
+                loading={save.isPending} onCancel={cancelCreate} onSubmit={(input) => save.mutate(input)} />
+            </Card>
+          </Tabs.Content>
+        )}
+      </Tabs.Root>
 
-      {formOpen ? (
+      {canManage && editing ? (
         <CounterpartyFormDialog
           item={editing}
-          initialName={isContextualCounterparty && editing == null ? contextual?.prefillName : undefined}
           loading={save.isPending}
-          onOpenChange={(open) => {
-            setFormOpen(open);
-            if (!open) {
-              setEditing(null);
-              if (isContextualCounterparty && contextual) {
-                clearContextualReturn();
-                void navigate({ to: contextual.returnTo });
-              }
-            }
-          }}
+          onOpenChange={(open) => { if (!open) setEditing(null); }}
           onSubmit={(input) => save.mutate(input)}
         />
       ) : null}
