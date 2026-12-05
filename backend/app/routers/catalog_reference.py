@@ -26,9 +26,12 @@ assets_router = APIRouter(prefix="/catalog-reference-assets", tags=["catalog-ref
 
 def _authorized_industry(db: DbSession, user, requested: int | None) -> int:
     if is_admin(user):
-        if requested is None:
-            raise HTTPException(status_code=422, detail="INDUSTRY_REQUIRED")
-        return requested
+        if requested is not None:
+            return requested
+        fallback = getattr(user, "industry_id", None)
+        if fallback is not None:
+            return fallback
+        raise HTTPException(status_code=422, detail="INDUSTRY_REQUIRED")
     context = active_store_context(db, user)
     store_industry_id = context.store.industry_id
     if store_industry_id is None:
@@ -94,7 +97,13 @@ def get_current_release(
     db: DbSession,
     industry_id: int | None = Query(default=None, gt=0),
 ):
-    return service.current_release(db, _authorized_industry(db, current_user, industry_id))
+    try:
+        resolved_industry_id = _authorized_industry(db, current_user, industry_id)
+    except HTTPException as exc:
+        if exc.status_code in (409, 422) and exc.detail in ("INDUSTRY_REQUIRED", "INDUSTRY_NOT_SELECTED"):
+            return None
+        raise
+    return service.current_release(db, resolved_industry_id)
 
 
 @router.get("/releases/current/manifest")

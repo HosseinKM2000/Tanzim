@@ -1,3 +1,4 @@
+import { accessState } from "@/shared/access/access-state";
 import { apiFetch } from "@/shared/api/client";
 
 import type {
@@ -67,7 +68,13 @@ export function getCatalogFamilies() {
 }
 
 export function getCurrentCatalogRelease() {
-  return apiFetch<CatalogReleaseSummary | null>("/catalog-reference/releases/current");
+  const user = accessState.user();
+  if (!user?.industry_id) {
+    return Promise.resolve(null);
+  }
+  return apiFetch<CatalogReleaseSummary | null>(
+    `/catalog-reference/releases/current?industry_id=${encodeURIComponent(String(user.industry_id))}`,
+  );
 }
 
 export async function getCatalogFamilyManifest(
