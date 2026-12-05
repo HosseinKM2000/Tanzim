@@ -15,7 +15,7 @@ export async function extractProductRowsFromImage(file: File, currency: "auto" |
     sourceId: `dongi-${index + 1}`,
     name: line.name_raw,
     quantity: String(line.quantity),
-    salePrice: line.unit_price == null ? "" : String(line.unit_price),
+    salePrice: "",
     purchasePrice: line.unit_price == null ? "" : String(line.unit_price),
     productId: line.matched_product_id ?? undefined,
   }));

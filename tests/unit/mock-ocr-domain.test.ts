@@ -29,6 +29,17 @@ describe("mock OCR import domain", () => {
     expect(summarizeReview(duplicate).INVALID).toBe(1);
   });
 
+  it("rejects unsafe quantities and detects duplicate mutations against the same product", () => {
+    const inventory = [product(1, "فیلتر")];
+    const source = [
+      { sourceId: "a", productId: 1, name: "فیلتر", quantity: "2", salePrice: "", purchasePrice: "" },
+      { sourceId: "b", productId: 1, name: "نام دوم", quantity: "1", salePrice: "", purchasePrice: "" },
+      { sourceId: "c", name: "کالا", quantity: "1e3", salePrice: "", purchasePrice: "" },
+    ];
+    expect(buildReviewRows(source, inventory).map(row => row.state)).toEqual(["MATCHED", "INVALID", "INVALID"]);
+    expect(buildReviewRows(source, inventory, new Set(["a"]))[1].state).toBe("MATCHED");
+  });
+
   it("offers deterministic scenarios and an explicit failure", async () => {
     await expect(extractMockRows("multiple")).resolves.toHaveLength(3);
     await expect(extractMockRows("failure")).rejects.toThrow("استخراج آزمایشی");
