@@ -89,16 +89,47 @@ export async function apiFetch<T>(
     body = JSON.stringify(json);
   }
 
+  const executeFetch = () => fetch(`${API_BASE_URL}${path}`, { method, headers, body, signal });
+
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { method, headers, body, signal });
+    response = await executeFetch();
     networkService.markOnline();
-  } catch (error) {
-    if (!signal?.aborted) {
-      networkService.markOffline();
+  } catch (firstError) {
+    const canRetryGet =
+      method === "GET"
+      && !signal?.aborted
+      && (typeof navigator === "undefined" || navigator.onLine !== false);
+
+    if (canRetryGet) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      try {
+        response = await executeFetch();
+        networkService.markOnline();
+      } catch (retryError) {
+        if (!signal?.aborted) {
+          networkService.markOffline();
+          recordDiagnostic({
+            kind: "network_error",
+            summary: "NETWORK_UNAVAILABLE",
+            requestId: headers["X-Request-ID"],
+            path,
+          });
+        }
+        throw retryError;
+      }
+    } else {
+      if (!signal?.aborted) {
+        networkService.markOffline();
+        recordDiagnostic({
+          kind: "network_error",
+          summary: "NETWORK_UNAVAILABLE",
+          requestId: headers["X-Request-ID"],
+          path,
+        });
+      }
+      throw firstError;
     }
-    recordDiagnostic({ kind: "network_error", summary: "NETWORK_UNAVAILABLE", requestId: headers["X-Request-ID"], path });
-    throw error;
   }
   const requestId = response.headers.get("X-Request-ID") ?? headers["X-Request-ID"];
   const serverBuild = response.headers.get("X-Tanzim-Build") ?? undefined;
