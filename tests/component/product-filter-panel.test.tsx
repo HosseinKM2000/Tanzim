@@ -42,7 +42,7 @@ describe("product filter panel", () => {
     );
 
     const toolbar = [
-      screen.getByRole("button", { name: "ثبت محصول", exact: true }),
+      screen.getByRole("button", { name: "ثبت محصول" }),
       screen.getByRole("button", { name: "فیلترها" }),
       screen.getByRole("group", { name: "انتخاب چیدمان محصولات" }),
       screen.getByRole("button", { name: "دانلود و اشتراک‌گذاری فهرست محصولات" }),
