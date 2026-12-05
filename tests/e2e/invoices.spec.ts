@@ -144,6 +144,13 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   expect(geometry.summaryTop).toBeGreaterThanOrEqual(geometry.productsBottom);
   expect(geometry.unitTop).toBeGreaterThan(geometry.quantityTop);
   expect(geometry.priceTop).toBeGreaterThan(geometry.unitTop);
+  for (const width of [661, 355]) {
+    await page.setViewportSize({ width, height: 941 });
+    const totals = await summary.locator("dl").boundingBox();
+    const submit = await summary.getByRole("button", { name: "بررسی و ثبت قطعی" }).boundingBox();
+    expect(totals).not.toBeNull();
+    expect(submit!.y).toBeGreaterThanOrEqual(totals!.y + totals!.height);
+  }
 });
 
 test("invoice history follows the redesigned responsive card hierarchy", async ({ page }, testInfo) => {
