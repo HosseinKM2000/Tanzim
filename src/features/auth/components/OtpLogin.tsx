@@ -42,25 +42,25 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
   }, [countdown]);
 
   const canSubmitNewUserFields =
-    !isNewUser || (fullName.trim().length >= 2 && storeName.trim().length >= 2);
+    !isNewUser || (accepted && fullName.trim().length >= 2 && storeName.trim().length >= 2);
 
   const submitOtp = useCallback(
     (codeToSubmit: string) => {
       if (codeToSubmit.length !== OTP_LENGTH) return;
-      if (isNewUser && (fullName.trim().length < 2 || storeName.trim().length < 2)) return;
+      if (!canSubmitNewUserFields) return;
       if (verifyOtpMutation.isPending) return;
 
       lastAutoSubmittedCodeRef.current = codeToSubmit;
       verifyOtpMutation.mutate({
         phone,
         code: codeToSubmit,
-        consent_version: accepted ? POLICY_VERSION : undefined,
+        consent_version: isNewUser ? POLICY_VERSION : undefined,
         full_name: isNewUser ? fullName.trim() : undefined,
         store_name: isNewUser ? storeName.trim() : undefined,
         remember,
       });
     },
-    [accepted, fullName, isNewUser, phone, remember, storeName, verifyOtpMutation],
+    [canSubmitNewUserFields, fullName, isNewUser, phone, remember, storeName, verifyOtpMutation],
   );
 
   // Auto-receive SMS OTP on Android Chrome, TWA, Samsung Internet, and Edge via WebOTP API
@@ -73,16 +73,16 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
     },
   });
 
-  // Auto-verify and log in as soon as all 5 digits are filled (via SMS autofill, paste, or typing)
+  // Returning users can sign in as soon as the code is complete.
   useEffect(() => {
     if (step !== "code") return;
     if (code.length !== OTP_LENGTH) return;
-    if (!canSubmitNewUserFields) return;
+    if (isNewUser) return;
     if (verifyOtpMutation.isPending) return;
     if (lastAutoSubmittedCodeRef.current === code) return;
 
     submitOtp(code);
-  }, [canSubmitNewUserFields, code, step, submitOtp, verifyOtpMutation.isPending]);
+  }, [code, isNewUser, step, submitOtp, verifyOtpMutation.isPending]);
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
@@ -114,7 +114,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accepted || !phone || phone.length < 11) return;
+    if (phone.length < 11 || requestOtpMutation.isPending) return;
 
     setChannel("sms");
     requestOtpMutation.mutate(
@@ -214,12 +214,11 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
             </p>
           </div>
 
-          <ConsentField accepted={accepted} onChange={setAccepted} />
           <Button
             type="submit"
             className="auth-submit"
             loading={requestOtpMutation.isPending}
-            disabled={!accepted || phone.length < 11 || isPending}
+            disabled={phone.length < 11 || isPending}
           >
             دریافت کد تایید
           </Button>
@@ -240,6 +239,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
                 setChannel("sms");
                 setBotUrl(null);
                 setCode("");
+                setAccepted(false);
               }}
             >
               <ArrowRightIcon /> تغییر شماره
@@ -272,7 +272,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
             />
             <p className="auth-field-description">
               {isNewUser
-                ? "پس از تکمیل کد و مشخصات، ورود به‌صورت خودکار انجام می‌شود."
+                ? "کد و مشخصات را وارد کنید و پس از پذیرش قوانین، حساب خود را بسازید."
                 : "به‌محض ورود کد ۵ رقمی (یا خواندن خودکار از پیامک)، ورود به‌صورت خودکار انجام می‌شود."}
             </p>
           </div>
@@ -309,6 +309,7 @@ export function OtpLogin({ baleEnabled = false }: { baleEnabled?: boolean }) {
                   onChange={(e) => setStoreName(e.target.value)}
                 />
               </div>
+              <ConsentField accepted={accepted} onChange={setAccepted} />
             </>
           ) : null}
 

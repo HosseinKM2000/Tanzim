@@ -50,7 +50,6 @@ function advanceToCodeStep(isNewUser = false) {
   fireEvent.change(screen.getByLabelText(/شماره موبایل/), {
     target: { value: "09123456789" },
   });
-  fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "دریافت کد تایید" }));
 }
 
@@ -99,6 +98,7 @@ describe("OtpLogin SMS autofill and auto-submit", () => {
       expect.objectContaining({
         phone: "09123456789",
         code: "12345",
+        consent_version: undefined,
       }),
     );
   });
@@ -163,7 +163,7 @@ describe("OtpLogin SMS autofill and auto-submit", () => {
     );
   });
 
-  it("waits for new-user name and store name before auto-submitting", async () => {
+  it("requires new users to accept the policy and submit the completed signup", async () => {
     advanceToCodeStep(true);
 
     const codeInput = screen.getByLabelText(/کد تایید ۵ رقمی/);
@@ -180,12 +180,20 @@ describe("OtpLogin SMS autofill and auto-submit", () => {
       target: { value: "فروشگاه رضایی" },
     });
 
+    const signup = screen.getByRole("button", { name: "ساخت حساب و ورود" });
+    expect(signup).toBeDisabled();
+    expect(mockVerifyMutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /می‌پذیرم/ }));
+    expect(signup).toBeEnabled();
+    fireEvent.click(signup);
+
     await waitFor(() => {
       expect(mockVerifyMutate).toHaveBeenCalledTimes(1);
     });
     expect(mockVerifyMutate).toHaveBeenCalledWith(
       expect.objectContaining({
         code: "11223",
+        consent_version: expect.any(String),
         full_name: "علی رضایی",
         store_name: "فروشگاه رضایی",
       }),

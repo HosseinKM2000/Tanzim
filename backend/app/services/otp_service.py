@@ -369,9 +369,6 @@ def verify_otp_and_login(
         db.flush()
         create_owner_store(db, user, store_name=store_name)
 
-    if consent_version and not user.consent_version:
-        user.consent_version = consent_version
-        user.consent_accepted_at = now
     if not user.is_active:
         raise HTTPException(status_code=423, detail="ACCOUNT_DISABLED")
 
