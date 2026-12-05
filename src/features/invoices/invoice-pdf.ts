@@ -56,6 +56,21 @@ function watermark(context: CanvasRenderingContext2D, document: InvoiceDocument)
   context.fillText("باطل‌شده", 0, 0); context.restore();
 }
 
+function footer(context: CanvasRenderingContext2D) {
+  context.save();
+  context.strokeStyle = "#e2e8f0";
+  context.beginPath();
+  context.moveTo(80, H - 72);
+  context.lineTo(W - 80, H - 72);
+  context.stroke();
+  context.fillStyle = "#64748b";
+  context.font = "500 20px Vazirmatn";
+  context.textAlign = "center";
+  context.direction = "rtl";
+  context.fillText("صادرشده با تنظیم — tanzimapp.ir", W / 2, H - 36);
+  context.restore();
+}
+
 export async function renderInvoicePages(document: InvoiceDocument): Promise<HTMLCanvasElement[]> {
   await documentFont();
   const pages: HTMLCanvasElement[] = [];
@@ -63,7 +78,7 @@ export async function renderInvoicePages(document: InvoiceDocument): Promise<HTM
   const nextPage = () => {
     canvas = window.document.createElement("canvas"); canvas.width = W; canvas.height = H;
     context = canvas.getContext("2d")!; context.fillStyle = "white"; context.fillRect(0, 0, W, H);
-    pages.push(canvas); header(context, document, pages.length); watermark(context, document); y = tableHeader(context, 310);
+    pages.push(canvas); header(context, document, pages.length); watermark(context, document); footer(context); y = tableHeader(context, 310);
   };
   nextPage();
   for (const line of document.lines) {
