@@ -126,7 +126,7 @@ export function ShareProductsMenu({
       size="2"
       variant="soft"
       color="gray"
-      className="h-10 w-10 shrink-0"
+      className="inventory-share-trigger h-10 w-10 shrink-0"
       aria-label="دانلود و اشتراک‌گذاری فهرست محصولات"
       title="دانلود و اشتراک‌گذاری فهرست محصولات"
     >

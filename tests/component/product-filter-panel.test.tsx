@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import FilterPanel from "@/features/app/inventory/components/filter-panel";
 
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("@/shared/auth/use-auth", () => ({ useAuth: () => ({ user: null }) }));
+
 describe("product filter panel", () => {
   it("keeps the required control order and updates the shared filter callbacks", () => {
     const setSearch = vi.fn();
@@ -32,9 +35,21 @@ describe("product filter panel", () => {
           onCatalogVisibilityChange={setCatalogHidden}
           viewMode="grid"
           onViewModeChange={setViewMode}
+          products={[]}
+          categoryNames={new Map()}
         />
       </Theme>,
     );
+
+    const toolbar = [
+      screen.getByRole("button", { name: "ثبت محصول", exact: true }),
+      screen.getByRole("button", { name: "فیلترها" }),
+      screen.getByRole("group", { name: "انتخاب چیدمان محصولات" }),
+      screen.getByRole("button", { name: "دانلود و اشتراک‌گذاری فهرست محصولات" }),
+    ];
+    for (let index = 1; index < toolbar.length; index += 1) {
+      expect(toolbar[index - 1].compareDocumentPosition(toolbar[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
 
     fireEvent.change(screen.getByRole("textbox", { name: "جستجوی محصول" }), { target: { value: "چای" } });
     fireEvent.click(screen.getByRole("button", { name: "نمای فشرده" }));

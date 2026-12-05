@@ -141,41 +141,21 @@ export default function FilterPanel({
           <h2>جستجو و فیلتر</h2>
         </div>
 
-        <div className="inventory-view-switcher" role="group" aria-label="انتخاب چیدمان محصولات">
-          {VIEW_MODES.map(({ value, label, Icon }) => (
-            <button
-              key={value}
-              type="button"
-              className="inventory-view-button"
-              data-active={viewMode === value}
-              aria-label={label}
-              aria-pressed={viewMode === value}
-              onClick={() => onViewModeChange(value)}
-            >
-              <Icon size={26} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          ))}
+        <div className="inventory-add-product-mobile">
+          <AddProductMenu label="ثبت محصول" />
         </div>
-
-        <div className="flex items-center gap-2">
-          <AddProductMenu />
-          <ShareProductsMenu
-            products={products}
-            categoryNames={categoryNames}
-            categoryId={categoryId}
-          />
-          <Dialog.Root open={dialogOpen} onOpenChange={handleDialogOpenChange}>
-            <Dialog.Trigger>
-              <Button type="button" variant="outline" className="inventory-mobile-filter-trigger">
-                <Filter size={23} strokeWidth={1.9} aria-hidden="true" />
-                <span>فیلترها</span>
-                {activeFilterCount > 0 ? (
-                  <span className="inventory-mobile-filter-count" aria-label={`${activeFilterCount.toLocaleString("fa-IR")} فیلتر فعال`}>
-                    {activeFilterCount.toLocaleString("fa-IR")}
-                  </span>
-                ) : null}
-              </Button>
-            </Dialog.Trigger>
+        <Dialog.Root open={dialogOpen} onOpenChange={handleDialogOpenChange}>
+          <Dialog.Trigger>
+            <Button type="button" variant="outline" className="inventory-mobile-filter-trigger">
+              <Filter size={23} strokeWidth={1.9} aria-hidden="true" />
+              <span className="max-[400px]:sr-only">فیلترها</span>
+              {activeFilterCount > 0 ? (
+                <span className="inventory-mobile-filter-count" aria-label={`${activeFilterCount.toLocaleString("fa-IR")} فیلتر فعال`}>
+                  {activeFilterCount.toLocaleString("fa-IR")}
+                </span>
+              ) : null}
+            </Button>
+          </Dialog.Trigger>
           <Dialog.Content dir="rtl" maxWidth="680px" className="inventory-filter-dialog">
             <div className="inventory-filter-dialog-header">
               <div className="inventory-filter-dialog-title-wrap">
@@ -271,7 +251,22 @@ export default function FilterPanel({
             </Button>
           </Dialog.Content>
         </Dialog.Root>
+        <div className="inventory-view-switcher" role="group" aria-label="انتخاب چیدمان محصولات">
+          {VIEW_MODES.map(({ value, label, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              className="inventory-view-button"
+              data-active={viewMode === value}
+              aria-label={label}
+              aria-pressed={viewMode === value}
+              onClick={() => onViewModeChange(value)}
+            >
+              <Icon size={26} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          ))}
         </div>
+        <ShareProductsMenu products={products} categoryNames={categoryNames} categoryId={categoryId} />
       </div>
 
       <label className="inventory-search-control">
