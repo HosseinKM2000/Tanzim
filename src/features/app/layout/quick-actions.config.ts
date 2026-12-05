@@ -1,12 +1,12 @@
 import type { ComponentType } from "react";
 import {
   AlertTriangle,
+  Camera,
   FileSpreadsheet,
   FolderTree,
   PackagePlus,
   ReceiptText,
-  ScanBarcode,
-  TrendingUp,
+  Tag,
   Users,
 } from "lucide-react";
 
@@ -36,7 +36,6 @@ export type QuickActionRoute =
   | "/inventory/add"
   | "/inventory/list"
   | "/tools/invoices"
-  | "/tools/scanner"
   | "/tools/import"
   | "/tools/counterparties"
   | "/tools/categories"
@@ -132,30 +131,25 @@ export const QUICK_ACTIONS: readonly QuickActionItem[] = [
     capabilities: ["invoices.purchase", "invoices.sale"],
   },
   {
-    id: "barcode-scanner",
-    label: "اسکن بارکد",
-    icon: ScanBarcode,
-    tone: "blue",
-    route: "/tools/scanner",
-    toolId: "scanner",
-  },
-  {
     id: "excel-import",
     label: "ورود اکسل",
     icon: FileSpreadsheet,
     tone: "purple",
     route: "/tools/import",
+    search: { method: undefined },
     permission: "tools.import",
     toolId: "import",
   },
   {
-    id: "counterparties",
-    label: "طرف‌حساب‌ها",
-    icon: Users,
-    tone: "rose",
-    route: "/tools/counterparties",
-    permission: "counterparties.view",
-    capabilities: ["invoices.purchase", "invoices.sale"],
+    id: "camera-import",
+    label: "ورود با دوربین",
+    icon: Camera,
+    tone: "teal",
+    route: "/tools/import",
+    search: { method: "camera" },
+    permission: "tools.import",
+    toolId: "import",
+    requiresWrite: true,
   },
   {
     id: "categories",
@@ -167,19 +161,30 @@ export const QUICK_ACTIONS: readonly QuickActionItem[] = [
     toolId: "categories",
   },
   {
+    id: "add-label",
+    label: "افزودن برچسب",
+    icon: Tag,
+    tone: "blue",
+    route: "/tools/labels",
+    permission: "labels.manage",
+    toolId: "labels",
+    requiresWrite: true,
+  },
+  {
+    id: "counterparties",
+    label: "طرف‌حساب‌ها",
+    icon: Users,
+    tone: "rose",
+    route: "/tools/counterparties",
+    permission: "counterparties.view",
+    capabilities: ["invoices.purchase", "invoices.sale"],
+  },
+  {
     id: "low-stock",
     label: "کمبود موجودی",
     icon: AlertTriangle,
     tone: "amber",
     route: "/dashboard/products/low-stock",
-    permission: "products.view",
-  },
-  {
-    id: "financial-report",
-    label: "گزارش مالی",
-    icon: TrendingUp,
-    tone: "teal",
-    route: "/dashboard/financial",
     permission: "products.view",
   },
 ] as const;

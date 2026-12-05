@@ -91,4 +91,7 @@ test("camera import uses the product OCR endpoint and applies stock without crea
   expect(ocrRequests).toBe(2);
   await page.getByRole("tab", { name: "فایل اکسل" }).click();
   await expect(page.getByRole("tab", { name: "فایل اکسل" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "عملیات سریع", exact: true }).click();
+  await page.getByRole("button", { name: "ورود با دوربین" }).click();
+  await expect(page.getByRole("tab", { name: "اسکن با دوربین" })).toHaveAttribute("aria-selected", "true");
 });
