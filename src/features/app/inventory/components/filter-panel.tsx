@@ -60,6 +60,7 @@ type Props = {
   onViewModeChange(value: ProductViewMode): void;
   products: readonly Product[];
   categoryNames: ReadonlyMap<number, string>;
+  selectedProductIds?: ReadonlySet<number>;
 };
 
 export default function FilterPanel({
@@ -81,6 +82,7 @@ export default function FilterPanel({
   onViewModeChange,
   products,
   categoryNames,
+  selectedProductIds,
 }: Props) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [draftSort, setDraftSort] = useState<ProductSort>(sort);
@@ -266,7 +268,7 @@ export default function FilterPanel({
             </button>
           ))}
         </div>
-        <ShareProductsMenu products={products} categoryNames={categoryNames} categoryId={categoryId} />
+        <ShareProductsMenu products={products} categoryNames={categoryNames} categoryId={categoryId} selectedProductIds={selectedProductIds} />
       </div>
 
       <label className="inventory-search-control">

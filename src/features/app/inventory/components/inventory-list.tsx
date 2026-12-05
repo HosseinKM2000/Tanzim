@@ -279,6 +279,7 @@ const InventoryList = () => {
           }}
           products={products}
           categoryNames={categoryNames}
+          selectedProductIds={selectionMode ? selectedIds : undefined}
         />
         </aside>
         <Box className="inventory-list-results min-h-0 min-w-0">
@@ -350,7 +351,7 @@ const InventoryList = () => {
         onOpenChange={setBulkDeleteOpen}
         title="محصولات انتخاب‌شده حذف شوند؟"
         description={`${selectedIds.size.toLocaleString("fa-IR")} محصول انتخاب‌شده از موجودی حذف می‌شود.`}
-        confirmLabel={`حذف ${selectedIds.size.toLocaleString("fa-IR")} محصول`}
+        confirmLabel="حذف"
         cancelLabel="لغو"
         variant="danger"
         loading={bulkDeleteProducts.isPending}
