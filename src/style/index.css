@@ -178,7 +178,12 @@ select[aria-invalid="true"],
   }
 
   .app-shell-body {
+    --app-desktop-sidebar-width: 17.75rem;
     flex-direction: row;
+  }
+
+  .app-shell-body:has(> .app-desktop-sidebar[data-collapsed="true"]) {
+    --app-desktop-sidebar-width: 5.4rem;
   }
 
   .app-shell-main {
@@ -203,10 +208,10 @@ select[aria-invalid="true"],
     isolation: isolate;
     contain: layout paint style;
     display: flex;
-    width: 17.75rem;
-    min-width: 17.75rem;
+    width: var(--app-desktop-sidebar-width);
+    min-width: var(--app-desktop-sidebar-width);
     height: 100%;
-    flex: 0 0 17.75rem;
+    flex: 0 0 var(--app-desktop-sidebar-width);
     flex-direction: column;
     gap: .8rem;
     overflow: hidden;
@@ -239,9 +244,6 @@ select[aria-invalid="true"],
   }
 
   .app-desktop-sidebar[data-collapsed="true"] {
-    width: 5.4rem;
-    min-width: 5.4rem;
-    flex-basis: 5.4rem;
     padding-inline: .65rem;
   }
 

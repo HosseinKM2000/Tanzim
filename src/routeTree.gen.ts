@@ -32,6 +32,7 @@ import { Route as ToolsActivityRouteImport } from './routes/tools/activity'
 import { Route as SettingUsersRouteImport } from './routes/setting/users'
 import { Route as SettingUpdateRouteImport } from './routes/setting/update'
 import { Route as SettingSyncRouteImport } from './routes/setting/sync'
+import { Route as SettingSupportRouteImport } from './routes/setting/support'
 import { Route as SettingSubscriptionManagementRouteImport } from './routes/setting/subscription-management'
 import { Route as SettingSubscriptionRouteImport } from './routes/setting/subscription'
 import { Route as SettingSecurityRouteImport } from './routes/setting/security'
@@ -195,6 +196,11 @@ const SettingUpdateRoute = SettingUpdateRouteImport.update({
 const SettingSyncRoute = SettingSyncRouteImport.update({
   id: '/sync',
   path: '/sync',
+  getParentRoute: () => SettingRouteRoute,
+} as any)
+const SettingSupportRoute = SettingSupportRouteImport.update({
+  id: '/support',
+  path: '/support',
   getParentRoute: () => SettingRouteRoute,
 } as any)
 const SettingSubscriptionManagementRoute =
@@ -498,6 +504,7 @@ export interface FileRoutesByFullPath {
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
   '/setting/subscription-management': typeof SettingSubscriptionManagementRoute
+  '/setting/support': typeof SettingSupportRoute
   '/setting/sync': typeof SettingSyncRoute
   '/setting/update': typeof SettingUpdateRoute
   '/setting/users': typeof SettingUsersRoute
@@ -567,6 +574,7 @@ export interface FileRoutesByTo {
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
   '/setting/subscription-management': typeof SettingSubscriptionManagementRoute
+  '/setting/support': typeof SettingSupportRoute
   '/setting/sync': typeof SettingSyncRoute
   '/setting/update': typeof SettingUpdateRoute
   '/setting/users': typeof SettingUsersRoute
@@ -643,6 +651,7 @@ export interface FileRoutesById {
   '/setting/security': typeof SettingSecurityRoute
   '/setting/subscription': typeof SettingSubscriptionRoute
   '/setting/subscription-management': typeof SettingSubscriptionManagementRoute
+  '/setting/support': typeof SettingSupportRoute
   '/setting/sync': typeof SettingSyncRoute
   '/setting/update': typeof SettingUpdateRoute
   '/setting/users': typeof SettingUsersRoute
@@ -719,6 +728,7 @@ export interface FileRouteTypes {
     | '/setting/security'
     | '/setting/subscription'
     | '/setting/subscription-management'
+    | '/setting/support'
     | '/setting/sync'
     | '/setting/update'
     | '/setting/users'
@@ -788,6 +798,7 @@ export interface FileRouteTypes {
     | '/setting/security'
     | '/setting/subscription'
     | '/setting/subscription-management'
+    | '/setting/support'
     | '/setting/sync'
     | '/setting/update'
     | '/setting/users'
@@ -863,6 +874,7 @@ export interface FileRouteTypes {
     | '/setting/security'
     | '/setting/subscription'
     | '/setting/subscription-management'
+    | '/setting/support'
     | '/setting/sync'
     | '/setting/update'
     | '/setting/users'
@@ -1074,6 +1086,13 @@ declare module '@tanstack/react-router' {
       path: '/sync'
       fullPath: '/setting/sync'
       preLoaderRoute: typeof SettingSyncRouteImport
+      parentRoute: typeof SettingRouteRoute
+    }
+    '/setting/support': {
+      id: '/setting/support'
+      path: '/support'
+      fullPath: '/setting/support'
+      preLoaderRoute: typeof SettingSupportRouteImport
       parentRoute: typeof SettingRouteRoute
     }
     '/setting/subscription-management': {
@@ -1582,6 +1601,7 @@ interface SettingRouteRouteChildren {
   SettingSecurityRoute: typeof SettingSecurityRoute
   SettingSubscriptionRoute: typeof SettingSubscriptionRoute
   SettingSubscriptionManagementRoute: typeof SettingSubscriptionManagementRoute
+  SettingSupportRoute: typeof SettingSupportRoute
   SettingSyncRoute: typeof SettingSyncRoute
   SettingUpdateRoute: typeof SettingUpdateRoute
   SettingUsersRoute: typeof SettingUsersRoute
@@ -1604,6 +1624,7 @@ const SettingRouteRouteChildren: SettingRouteRouteChildren = {
   SettingSecurityRoute: SettingSecurityRoute,
   SettingSubscriptionRoute: SettingSubscriptionRoute,
   SettingSubscriptionManagementRoute: SettingSubscriptionManagementRoute,
+  SettingSupportRoute: SettingSupportRoute,
   SettingSyncRoute: SettingSyncRoute,
   SettingUpdateRoute: SettingUpdateRoute,
   SettingUsersRoute: SettingUsersRoute,

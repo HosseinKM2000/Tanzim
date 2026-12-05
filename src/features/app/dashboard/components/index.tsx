@@ -1,7 +1,7 @@
 import { Callout, Skeleton } from "@radix-ui/themes";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, CalendarCheck, LayoutDashboard } from "lucide-react";
+import { ArrowLeft, CalendarCheck, Headset, LayoutDashboard } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
 import { personnelApi } from "@/features/personnel/api";
@@ -117,6 +117,9 @@ const DashboardComponent = () => {
       </div>
     </main>
   );
+      <Link to="/setting/support" className="dashboard-support-link" dir="rtl">
+        <Headset aria-hidden="true" /> پشتیبانی و تماس
+      </Link>
 };
 
 function DashboardSection({ title, action, className = "", children }: { title: string; action?: ReactNode; className?: string; children: ReactNode }) {
