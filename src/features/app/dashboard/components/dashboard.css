@@ -15,7 +15,7 @@
 .dashboard-support-link {
   position: fixed;
   z-index: 40;
-  right: max(1rem, env(safe-area-inset-right, 0px));
+  left: max(1rem, env(safe-area-inset-left, 0px));
   bottom: var(--app-content-bottom-inset);
   display: inline-flex;
   min-height: 2.85rem;
@@ -34,12 +34,8 @@
 .dashboard-support-link:hover { background: #0d5549; }
 .dashboard-support-link:focus-visible { outline: 2px solid var(--teal-9); outline-offset: 3px; }
 html[data-keyboard-open="true"] .dashboard-support-link { display: none; }
-@media (max-width: 1199px) {
-  .app-shell-frame:has(.app-admin-shortcut) .dashboard-support-link { bottom: calc(var(--app-content-bottom-inset) + 3.65rem); }
-}
 @media (min-width: 1200px) {
   .dashboard-support-link {
-    right: calc(var(--app-desktop-sidebar-width, 0px) + 1rem);
     bottom: max(1.15rem, env(safe-area-inset-bottom, 0px));
   }
 }
