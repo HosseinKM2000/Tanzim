@@ -115,6 +115,7 @@ test("downgraded Free account keeps historical read-only evidence without paid a
   }], false);
   await expect(page.getByRole("heading", { name: "فاکتورهای تاریخی" })).toBeVisible();
   await expect(page.getByText("فاکتور تاریخی")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "ایجاد و ثبت فاکتور" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "بررسی و ثبت قطعی" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "دریافت PDF" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "لغو کامل فاکتور" })).toHaveCount(0);
@@ -151,6 +152,14 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
     expect(totals).not.toBeNull();
     expect(submit!.y).toBeGreaterThanOrEqual(totals!.y + totals!.height);
   }
+  const title = page.getByLabel("عنوان فاکتور");
+  await title.fill("پیش‌نویس آزمایشی");
+  await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
+  await expect(summary).toBeHidden();
+  await expect(page.getByRole("heading", { name: "تاریخچه فاکتورها" })).toBeVisible();
+  await page.getByRole("tab", { name: "ایجاد و ثبت فاکتور" }).click();
+  await expect(title).toHaveValue("پیش‌نویس آزمایشی");
+  await expect(page.getByRole("heading", { name: "تاریخچه فاکتورها" })).toBeHidden();
 });
 
 test("invoice history follows the redesigned responsive card hierarchy", async ({ page }, testInfo) => {
@@ -162,6 +171,7 @@ test("invoice history follows the redesigned responsive card hierarchy", async (
   ]);
   await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
   await page.reload();
+  await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
   const history = page.locator(".invoice-history");
   await history.scrollIntoViewIfNeeded();
   await expect(history.getByRole("heading", { name: "تاریخچه فاکتورها" })).toBeVisible();
@@ -264,6 +274,7 @@ test("hardware scan selects without changing stock and exports a real offline Pe
 test("cancelled purchase snapshot produces a multipage PDF without current product data", async ({ page, context }) => {
   const lines = Array.from({ length: 44 }, (_, index) => ({ id: index + 1, product_id: 9000 + index, product_name: `نام تاریخی بسیار بلند کالای خریداری‌شده ردیف ${index + 1} که دیگر در فهرست جاری وجود ندارد`, quantity: index + 1, unit: "عدد", pack_size: null, base_quantity: index + 1, unit_price: 1234567, line_total: (index + 1) * 1234567, before_quantity: 0, after_quantity: index + 1 }));
   await seed(page, [{ id: 999, invoice_type: "purchase", title: "خرید چندصفحه‌ای باطل‌شده", counterparty: "تأمین‌کننده تاریخی", status: "cancelled", total_amount: lines.reduce((sum, line) => sum + line.line_total, 0), actor_user_id: owner.id, actor_membership_id: owner.membership_id, post_operation_id: "snapshot-reference", cancel_operation_id: "cancel-reference", posted_at: now, cancelled_at: now, lines }]);
+  await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
   await expect(page.getByText("خرید چندصفحه‌ای باطل‌شده", { exact: true })).toBeVisible(); await context.setOffline(true);
   const card = page.getByText("خرید چندصفحه‌ای باطل‌شده", { exact: true }).locator("xpath=ancestor::*[contains(@class,'invoice-history-card')]");
   const downloadPromise = page.waitForEvent("download"); await card.getByRole("button", { name: "دریافت PDF" }).click();

@@ -25,7 +25,7 @@ import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { Form } from "@/shared/ui/form/form";
 import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon, TrashIcon } from "@radix-ui/react-icons";
-import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Text } from "@radix-ui/themes";
+import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -43,6 +43,7 @@ import { invoiceOutput } from "./invoice-output";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
 import type { Invoice, InvoiceCommandLine } from "./types";
+import "./invoice-tabs.css";
 
 type DraftLine = { scannedName?: string; categoryId?: number; productId: string; quantity: string; price: string; unit: "unit" | "pack" };
 const emptyLine = (): DraftLine => ({ productId: "", quantity: "1", price: "", unit: "unit" });
@@ -78,6 +79,10 @@ export function InvoicesPage() {
   const canPost = accessState.hasStorePermission("invoices.post");
   const canPurchase = !access.requiresOnlineVerification && accessState.canUse("invoices.purchase") && canPost && accessState.hasStorePermission("products.purchase_price.view");
   const canSale = !access.requiresOnlineVerification && accessState.canUse("invoices.sale") && canPost;
+  const canEdit = canPurchase || canSale;
+  const [tab, setTab] = useState("create");
+  const activeTab = canEdit ? tab : "history";
+  const tabListRef = useRef<HTMLDivElement>(null);
   const parties = useQuery({
     queryKey: counterpartyKeys.all,
     queryFn: counterpartiesApi.list,
@@ -271,11 +276,12 @@ export function InvoicesPage() {
     } catch { toast.error("پیش‌نویس قابل بازکردن نیست."); }
   };
   const openQuote = (quote: Invoice) => {
+    setTab("create");
+    tabListRef.current?.scrollIntoView({ block: "start" });
     setQuoteId(quote.id); setTitle(quote.title); setSelectedType(quote.invoice_type);
     setCounterparty(quote.counterparty ?? ""); setCounterpartyId(quote.counterparty_id ?? null);
     setLines(quote.lines.map(row => ({ productId: String(row.product_id), quantity: String(row.quantity),
       price: String(row.unit_price ?? ""), unit: row.unit === "بسته" ? "pack" : "unit" })));
-    window.scrollTo({ top: 0 });
   };
 
   const navigate = useNavigate();
@@ -316,9 +322,17 @@ export function InvoicesPage() {
     void navigate({ to: "/tools/counterparties" });
   };
 
+  const errorNotice = error ? <Box className="invoice-form-error" role="alert"><Text as="p" color="red">{error}</Text>{errorCode ? <details className="sync-diagnostic"><summary>جزئیات برای پشتیبانی</summary><code dir="ltr">{errorCode}</code></details> : null}</Box> : null;
+
   return <Box dir="rtl" className="invoice-page mx-auto w-full">
     <Heading as="h1" className="invoice-page-title">فاکتورها</Heading>
-    {!canPurchase && !canSale ? <Card><Heading size="4">فاکتورهای تاریخی</Heading><Text as="p" mt="2">ثبت فاکتور در طرح یا نقش فعلی فعال نیست؛ سوابق قبلی برای مشاهده باقی می‌مانند.</Text></Card> : (
+    {!canPurchase && !canSale ? <Card><Heading size="4">فاکتورهای تاریخی</Heading><Text as="p" mt="2">ثبت فاکتور در طرح یا نقش فعلی فعال نیست؛ سوابق قبلی برای مشاهده باقی می‌مانند.</Text></Card> : null}
+    <Tabs.Root value={activeTab} onValueChange={setTab} dir="rtl">
+      <Tabs.List ref={tabListRef} className="invoice-tabs" aria-label="بخش‌های فاکتور">
+        <Tabs.Trigger value="create" disabled={!canEdit}><PlusIcon aria-hidden="true" /> ایجاد و ثبت فاکتور</Tabs.Trigger>
+        <Tabs.Trigger value="history"><ReaderIcon aria-hidden="true" /> فاکتورهای ثبت‌شده</Tabs.Trigger>
+      </Tabs.List>
+      {canEdit && <Tabs.Content value="create" forceMount hidden={activeTab !== "create"} className="invoice-editor-tab">
       <Form onSubmit={(event) => { event.preventDefault(); setReviewOpen(true); }} isSubmitting={busy} isDirty={dirty} className="invoice-create-layout">
         <main className="invoice-editor">
           <Card size="3" className="invoice-panel invoice-basics">
@@ -430,11 +444,15 @@ export function InvoicesPage() {
           <Button type="submit" className="invoice-submit" disabled={!title.trim() || completedLines !== lines.length}><CheckIcon /> بررسی و ثبت قطعی</Button>
           <div className="invoice-summary-actions"><Button type="button" variant="soft" onClick={saveDraft}><Save /> ذخیره برای ادامه بعداً</Button>{hasDraft && <Button type="button" variant="soft" onClick={restoreDraft}>بازکردن پیش‌نویس</Button>}<Button type="button" variant="soft" onClick={resetDraft}><X /> انصراف</Button></div>
         </Card></aside>
-        {error ? <Box className="invoice-form-error" role="alert"><Text as="p" color="red">{error}</Text>{errorCode ? <details className="sync-diagnostic"><summary>جزئیات برای پشتیبانی</summary><code dir="ltr">{errorCode}</code></details> : null}</Box> : null}
+        {errorNotice}
       </Form>
-    )}
+      </Tabs.Content>}
 
-    <InvoiceHistory onQuote={openQuote} invoices={invoices} canOutput={!access.requiresOnlineVerification && accessState.hasStorePermission("invoices.view")} outputBusy={outputBusy} onOutput={runOutput} onReload={load} onError={(cause) => { setError(userErrorMessage(cause, "لغو فاکتور انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }}/>
+      <Tabs.Content value="history">
+        {errorNotice}
+        <InvoiceHistory onQuote={openQuote} invoices={invoices} canOutput={!access.requiresOnlineVerification && accessState.hasStorePermission("invoices.view")} outputBusy={outputBusy} onOutput={runOutput} onReload={load} onError={(cause) => { setError(userErrorMessage(cause, "لغو فاکتور انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }}/>
+      </Tabs.Content>
+    </Tabs.Root>
     <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="تأیید ثبت فاکتور" description={type === "purchase" ? "با تأیید نهایی، تعداد اقلام خرید به موجودی اضافه می‌شود." : "با تأیید نهایی، تعداد اقلام فروش از موجودی کم می‌شود."} confirmLabel="تأیید و ثبت" variant="warning" loading={busy} disabled={!title.trim() || completedLines !== lines.length} details={<div className="invoice-confirm-summary"><span>نوع: <b>{type === "sale" ? "فروش" : "خرید"}</b></span><span>ردیف‌ها: <b>{number(lines.length)}</b></span><span>جمع: <b>{toman(total)}</b></span></div>} onConfirm={() => void commit()}/>
     <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "proforma" ? "پیش‌فاکتور ذخیره شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "proforma" ? "این پیش‌فاکتور روی دستگاه ذخیره شد. موجودی هنگام تبدیل و تأیید نهایی تغییر می‌کند." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center"><Button variant="soft" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="gray" className="w-full">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>
   </Box>;
