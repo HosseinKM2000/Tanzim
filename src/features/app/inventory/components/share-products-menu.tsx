@@ -184,7 +184,7 @@ export function ShareProductsMenu({
         onClick={handleAdvancedExport}
         className="flex w-full cursor-pointer items-start gap-3 rounded-xl border border-gray-200/80 p-3 text-right transition-colors hover:border-violet-400 hover:bg-violet-50/70 disabled:opacity-60 dark:border-gray-800 dark:hover:border-violet-700 dark:hover:bg-violet-950/30"
       >
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-500/10 text-gray-700 dark:text-gray-300">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300">
           <MixerHorizontalIcon width="18" height="18" />
         </span>
         <Box className="min-w-0 flex-1">
