@@ -102,9 +102,9 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
       <Flex direction="column" gap="3">
         <Flex align="start" justify="between" gap="3" wrap="wrap">
           <Flex align="center" gap="2" className="min-w-0 flex-1">
-            <Box className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300">
+            <Flex align="center" justify="center" className="h-9 w-9 shrink-0 rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300" aria-hidden="true">
               <RocketIcon width="18" height="18" />
-            </Box>
+            </Flex>
             <Box className="min-w-0 flex-1">
               <Flex align="center" gap="2" wrap="wrap">
                 <Text size="3" weight="bold">نقشه راه شروع فعالیت</Text>
