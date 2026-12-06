@@ -27,6 +27,7 @@ vi.mock("@/shared/access/entitlement-service", () => ({
   },
 }));
 vi.mock("@/shared/lib/infrastructure/sync/sync-service", () => ({
+  onSyncSettled: vi.fn(),
   syncService: {
     refreshPending: mocks.refreshPending,
     sync: mocks.sync,

@@ -1,4 +1,5 @@
-import { Callout, Card, Flex, Select, Spinner, Text } from "@radix-ui/themes";
+import { Callout, Card, Flex, Spinner, Text } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 

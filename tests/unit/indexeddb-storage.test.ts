@@ -129,7 +129,7 @@ describe("IndexedDB repositories", () => {
       is_hidden: false,
     }));
 
-    await inventoryService.bulkUpdate([707], { priceIncrease: 100, lowStockAlert: false });
+    await inventoryService.bulkUpdate([707], { priceIncreasePercent: 20, lowStockAlert: false });
     db.close();
     await db.open();
 
@@ -137,7 +137,7 @@ describe("IndexedDB repositories", () => {
       id: 707,
       category_id: 3,
       quantity: 12,
-      price: 1000,
+      price: 1080,
       label_ids: [4, 5],
       image_url: "local://durable.webp",
       is_hidden: false,
@@ -145,7 +145,7 @@ describe("IndexedDB repositories", () => {
     });
     expect((await queueService.getForEntity("product", 707))[0]).toMatchObject({
       action: "CREATE",
-      payload: expect.objectContaining({ id: 707, price: 1000, quantity: 12 }),
+      payload: expect.objectContaining({ id: 707, price: 1080, quantity: 12 }),
     });
   });
 

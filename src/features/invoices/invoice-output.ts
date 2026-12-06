@@ -21,6 +21,30 @@ async function pdf(invoice: Invoice, receipt: boolean) {
 }
 
 export const invoiceOutput = {
+  async spreadsheet(invoice: Invoice) {
+    const doc = customerDocument(invoice, false);
+    const [{ workbookToBytes }, { createWorkbook, addWorksheet }, { setCell }] = await Promise.all([
+      import("@office-kit/xlsx/io"), import("@office-kit/xlsx/workbook"), import("@office-kit/xlsx/worksheet"),
+    ]);
+    const workbook = createWorkbook();
+    const sheet = addWorksheet(workbook, "فاکتور");
+    const rows = [
+      [doc.typeLabel, doc.title, doc.reference, doc.postedAt, doc.counterparty ?? ""],
+      ["شرح کالا", "تعداد", "واحد", "قیمت واحد (تومان)", "جمع (تومان)"],
+      ...doc.lines.map(line => [line.product, line.quantity, line.unit, line.unitPrice, line.total]),
+      ["جمع کل (تومان)", doc.total],
+    ];
+    rows.forEach((row, i) => row.forEach((cell, j) => setCell(sheet, i + 1, j + 1, cell)));
+    const bytes = await workbookToBytes(workbook);
+    assertSyncAccountCurrent(doc.account);
+    const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = `invoice-${doc.id}.xlsx`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  },
   async link(invoice: Invoice, receipt = false) {
     const doc = customerDocument(invoice, receipt);
     const result = await apiFetch<{path: string}>(`/invoices/${invoice.id}/share`, { method: "POST" });

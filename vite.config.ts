@@ -47,8 +47,8 @@ export default defineConfig({
     },
   },
   server: {
-    port: Number(process.env.TANZIM_FRONTEND_PORT || "5173"),
-    strictPort: process.env.TANZIM_FRONTEND_STRICT_PORT === "true",
+    port: Number(process.env.TANZIM_FRONTEND_PORT || "5174"),
+    strictPort: process.env.TANZIM_FRONTEND_STRICT_PORT !== "false",
     host: true,
     watch: {
       usePolling: true,

@@ -364,7 +364,8 @@ test("scanner preserves a leading zero and blocks a retired code with guidance",
   await page.reload();
   await entitlementVerified;
   await page.goto("/tools");
-  await page.getByRole("link", { name: /^اسکنر/ }).click();
+  await expect(page.getByRole("link", { name: /^اسکنر/ })).toHaveCount(0);
+  await page.goto("/tools/scanner");
   const barcodeInput = page.getByRole("textbox", { name: "بارکد" });
   await barcodeInput.fill("TZ1-01-08-0123456789ABCDEFGHJKMNPQ");
   await page.getByRole("button", { name: "بررسی" }).click();

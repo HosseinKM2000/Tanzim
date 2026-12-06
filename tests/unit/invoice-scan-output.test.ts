@@ -5,6 +5,8 @@ import { db } from "@/shared/lib/infrastructure/storage/db";
 import { inventoryStorage } from "@/shared/lib/infrastructure/storage/inventory-storage";
 import { lookupInvoiceBarcode } from "@/features/invoices/invoice-barcode-selection";
 import { buildInvoiceDocument } from "@/features/invoices/invoice-document";
+import { archiveInvoice, standaloneInvoice } from "@/features/invoices/invoice-standalone";
+import { invoiceService } from "@/features/invoices/invoice-service";
 import { product } from "../helpers/product";
 import type { Invoice } from "@/features/invoices/types";
 
@@ -80,5 +82,41 @@ describe("invoice barcode selection and immutable output", () => {
     expect(buildInvoiceDocument(invoice("pending")).localOnly).toBe(true);
     expect(() => buildInvoiceDocument(invoice("conflict"))).toThrow("سند نهایی");
     expect(() => buildInvoiceDocument({ ...source, local_store_id: 999 })).toThrow("INVOICE_SCOPE_MISMATCH");
+  });
+
+  it("exports and archives a text-only invoice without creating stock or sync effects", async () => {
+    const source = invoice();
+    const input = {
+      invoice_type: source.invoice_type, title: source.title, counterparty: null,
+      lines: [{ ...source.lines[0], product_id: null }],
+    };
+    const draft = standaloneInvoice(input, "draft");
+    expect(buildInvoiceDocument(draft).typeLabel).toContain("پیش‌نویس");
+    expect(await db.invoices.count()).toBe(0);
+    const archived = await archiveInvoice(input);
+    expect(archived.status).toBe("archived");
+    expect(buildInvoiceDocument(archived).lines[0].product).toBe(source.lines[0].product_name);
+    expect(await db.invoices.count()).toBe(1);
+    expect(await db.inventoryMovements.count()).toBe(0);
+    expect(await db.syncQueue.count()).toBe(0);
+  });
+
+  it("only updates stock once when an archived document is applied to inventory", async () => {
+    const source = invoice();
+    const archived = await archiveInvoice({
+      invoice_type: "purchase", title: source.title, counterparty: null,
+      lines: [{ ...source.lines[0], product_id: null }],
+    });
+    const before = (await inventoryStorage.get(91))!.quantity;
+    const command = {
+      invoice_type: "purchase" as const, title: archived.title,
+      lines: [{ product_id: 91, product_name: source.lines[0].product_name, quantity: 2, unit: "unit" as const, pack_size: null, unit_price: 600 }],
+    };
+    const posted = await invoiceService.post(command, { quoteId: archived.id });
+    expect(posted.id).toBe(archived.id);
+    expect(posted.lines[0].product_name).toBe(source.lines[0].product_name);
+    await expect(invoiceService.post(command, { quoteId: archived.id })).rejects.toThrow();
+    expect((await inventoryStorage.get(91))!.quantity).toBe(before + 2);
+    expect(await db.syncQueue.count()).toBe(1);
   });
 });

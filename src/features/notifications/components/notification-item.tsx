@@ -89,6 +89,10 @@ export function NotificationItem({ item, onNavigate }: { item: AppNotification; 
                 آشنایی با اپلیکیشن شاگرد (shagerdapp.ir)
               </Button>
             </a>
+          ) : item.kind === "subscription_expiry" || item.kind === "subscription_capacity" ? (
+            <Button asChild size="2" variant="soft" mt="3" className="app-notification-action w-full sm:w-auto">
+              <Link to={item.route} search={{ renew: item.renew }} onClick={onNavigate}>{item.renew ? "تمدید اشتراک" : "مشاهدهٔ اشتراک"}</Link>
+            </Button>
           ) : "productId" in item ? (
             <Link to="/inventory/edit" search={{ id: item.productId }} onClick={onNavigate}>
               <Button size="2" variant="soft" mt="3" className="app-notification-action w-full sm:w-auto">مشاهده و ویرایش محصول</Button>

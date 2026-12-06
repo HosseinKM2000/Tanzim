@@ -14,11 +14,11 @@ import {
   Flex,
   Grid,
   Heading,
-  Select,
   Separator,
   Switch,
   Text,
 } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 

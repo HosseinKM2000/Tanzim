@@ -1,4 +1,6 @@
 import type { Product } from "@/features/app/inventory/types";
+import { MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE } from "@/features/app/inventory/domain/inventory-quantity";
+import { productNameError, productPriceError } from "@/features/app/inventory/domain/product-validation";
 
 export type MockOcrScenario = "valid" | "missing" | "persian-digits" | "ambiguous" | "duplicates" | "multiple" | "invalid-price" | "failure";
 export type ImportRowState = "MATCHED" | "AMBIGUOUS" | "NEW" | "INVALID" | "EXCLUDED";
@@ -44,11 +46,14 @@ function parseInteger(value: string, label: string, required: boolean, errors: s
     return null;
   }
   const number = Number(normalized);
-  if (!Number.isSafeInteger(number) || number < 0) errors.push(`${label} باید عدد صحیح و نامنفی باشد`);
-  return Number.isSafeInteger(number) && number >= 0 ? number : null;
+  if (!/^\d+$/.test(normalized) || !Number.isSafeInteger(number)) {
+    errors.push(`${label} باید عدد صحیح و نامنفی باشد`);
+    return null;
+  }
+  return number;
 }
 
-export function buildReviewRows(extracted: ExtractedRow[], products: Product[]): ReviewRow[] {
+export function buildReviewRows(extracted: ExtractedRow[], products: Product[], excludedIds: ReadonlySet<string> = new Set()): ReviewRow[] {
   const normalizedProducts = products.map((product) => ({
     id: product.id,
     name: normalizeImportText(product.custom_label || product.catalog_product?.name || "").toLocaleLowerCase("fa"),
@@ -57,17 +62,23 @@ export function buildReviewRows(extracted: ExtractedRow[], products: Product[]):
   return extracted.map((row) => {
     const errors: string[] = [];
     const name = normalizeImportText(row.name);
-    if (!name) errors.push("نام محصول الزامی است");
+    const nameError = productNameError(name);
+    if (nameError) errors.push(nameError);
     const quantityValue = parseInteger(row.quantity, "تعداد", true, errors);
     const salePriceValue = parseInteger(row.salePrice, "قیمت فروش", false, errors);
     const purchasePriceValue = parseInteger(row.purchasePrice, "قیمت خرید", false, errors);
+    if (quantityValue != null && quantityValue > MAX_PRODUCT_QUANTITY) errors.push(PRODUCT_QUANTITY_LIMIT_MESSAGE);
+    for (const priceError of [productPriceError(salePriceValue, "قیمت فروش"), productPriceError(purchasePriceValue, "قیمت خرید")]) {
+      if (priceError) errors.push(priceError);
+    }
     const exactId = row.productId && products.some((product) => product.id === row.productId) ? row.productId : null;
     const candidates = exactId ? [exactId] : normalizedProducts.filter((product) => product.name === name.toLocaleLowerCase("fa")).map((product) => product.id);
-    const duplicateKey = `${name.toLocaleLowerCase("fa")}:${row.productId ?? ""}`;
-    if (seen.has(duplicateKey)) errors.push("ردیف تکراری است؛ یکی را حذف یا اصلاح کنید");
-    seen.add(duplicateKey);
+    const duplicateKey = candidates.length === 1 ? `id:${candidates[0]}` : `name:${name.toLocaleLowerCase("fa")}`;
+    const excluded = excludedIds.has(row.sourceId);
+    if (!excluded && seen.has(duplicateKey)) errors.push("ردیف تکراری است؛ یکی را کنار بگذارید یا اصلاح کنید");
+    if (!excluded) seen.add(duplicateKey);
     const state: ImportRowState = errors.length ? "INVALID" : candidates.length === 1 ? "MATCHED" : candidates.length > 1 ? "AMBIGUOUS" : "NEW";
-    return { ...row, name, quantityValue, salePriceValue, purchasePriceValue, matchedProductId: candidates.length === 1 ? candidates[0] : null, candidateIds: candidates, errors, state, excluded: false };
+    return { ...row, name, quantityValue, salePriceValue, purchasePriceValue, matchedProductId: candidates.length === 1 ? candidates[0] : null, candidateIds: candidates, errors, state, excluded };
   });
 }
 

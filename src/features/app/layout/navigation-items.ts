@@ -2,11 +2,11 @@ import type { User } from "@/features/auth/types";
 import { isAdmin } from "@/shared/access/authorization";
 import { accessState, type EntitlementEvaluation } from "@/shared/access/access-state";
 import type { DomainToolId } from "@/shared/access/tools";
-import { ActivityLogIcon, ArchiveIcon, BookmarkIcon, ClipboardIcon, CubeIcon, DashboardIcon, DownloadIcon, FileTextIcon, GearIcon, LayersIcon, LockClosedIcon, MixIcon, MixerHorizontalIcon, PersonIcon, QuestionMarkCircledIcon, ReloadIcon, StarIcon, UploadIcon } from "@radix-ui/react-icons";
+import { ActivityLogIcon, ArchiveIcon, BookmarkIcon, ChatBubbleIcon, ClipboardIcon, CubeIcon, DashboardIcon, DownloadIcon, FileTextIcon, GearIcon, LayersIcon, LockClosedIcon, MixIcon, MixerHorizontalIcon, PersonIcon, QuestionMarkCircledIcon, ReloadIcon, StarIcon, UploadIcon } from "@radix-ui/react-icons";
 import type { ComponentType } from "react";
 
 export type NavigationGroup = "primary" | "settings" | "tools" | "management";
-export type NavigationRoute = "/dashboard" | "/inventory/list" | "/setting" | "/setting/sync" | "/setting/update" | "/setting/profile" | "/setting/profiles" | "/setting/security" | "/setting/appearance" | "/setting/backup" | "/setting/catalog-images" | "/setting/industry" | "/setting/subscription" | "/setting/personnel" | "/setting/roles" | "/tools" | "/tools/invoices" | "/tools/counterparties" | "/tools/scanner" | "/tools/categories" | "/tools/export" | "/tools/catalog" | "/tools/recovery" | "/tools/import" | "/tools/labels" | "/tools/help" | "/tools/activity" | "/management" | "/management/subscriptions" | "/management/users" | "/management/stores" | "/management/config" | "/management/logs" | "/management/ai-usage" | "/management/catalogs" | "/management/industries";
+export type NavigationRoute = "/dashboard" | "/inventory/list" | "/setting" | "/setting/sync" | "/setting/update" | "/setting/profile" | "/setting/profiles" | "/setting/security" | "/setting/appearance" | "/setting/backup" | "/setting/catalog-images" | "/setting/industry" | "/setting/subscription" | "/setting/personnel" | "/setting/roles" | "/setting/support" | "/tools" | "/tools/invoices" | "/tools/counterparties" | "/tools/scanner" | "/tools/categories" | "/tools/export" | "/tools/catalog" | "/tools/recovery" | "/tools/import" | "/tools/labels" | "/tools/help" | "/tools/activity" | "/management" | "/management/subscriptions" | "/management/users" | "/management/stores" | "/management/config" | "/management/logs" | "/management/ai-usage" | "/management/catalogs" | "/management/industries";
 type NavigationIcon = ComponentType<{ width?: number | string; height?: number | string }>;
 
 export type NavigationItem = { id: string; label: string; description?: string; to: NavigationRoute; icon: NavigationIcon; group: NavigationGroup; adminOnly?: boolean; ownerOnly?: boolean; storePermission?: string; capabilities?: string[]; requiresOnline?: boolean; toolId?: DomainToolId };
@@ -30,6 +30,7 @@ export const settingsNavigationItems = [
   { id: "local-backup", label: "فایل پشتیبان محلی", description: "ذخیره و بازیابی نسخه کامل داده‌ها روی همین دستگاه", to: "/setting/backup", icon: ArchiveIcon, group: "settings", ownerOnly: true },
   { id: "subscription", label: "اشتراک", description: "طرح، محدودیت‌ها و وضعیت اشتراک مجموعه", to: "/setting/subscription", icon: StarIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "app-update", label: "بروزرسانی", description: "بررسی و نصب آخرین نسخه برنامه و مشاهده امکانات تازه", to: "/setting/update", icon: DownloadIcon, group: "settings" },
+  { id: "support", label: "پشتیبانی و تماس", description: "تماس تلفنی، گزارش مشکل و پیشنهاد بهبود", to: "/setting/support", icon: ChatBubbleIcon, group: "settings" },
 ] as const satisfies readonly NavigationItem[];
 
 export const toolsNavigationItems = [
@@ -37,7 +38,7 @@ export const toolsNavigationItems = [
   { id: "counterparties", storePermission: "counterparties.view", capabilities: ["invoices.purchase", "invoices.sale"], label: "طرف‌حساب‌ها", description: "افراد و مجموعه‌های طرف معامله خرید و فروش", to: "/tools/counterparties", icon: PersonIcon, group: "tools", requiresOnline: true },
   { id: "activity", label: "فعالیت مجموعه", description: "تغییرات تأییدشده و ردشده با نام انجام‌دهنده", to: "/tools/activity", icon: ActivityLogIcon, group: "tools", ownerOnly: true, requiresOnline: true },
   { id: "help", label: "راهنمای برنامه", description: "راهنمای کوتاه و مرحله‌به‌مرحله همه بخش‌های برنامه", to: "/tools/help", icon: QuestionMarkCircledIcon, group: "tools" },
-  { id: "import", toolId: "import", storePermission: "tools.import", label: "ورودی", description: "ورود گروهی اطلاعات از فایل Excel یا جریان آزمایشی اسکن دوربین", to: "/tools/import", icon: UploadIcon, group: "tools" },
+  { id: "import", toolId: "import", storePermission: "tools.import", label: "ورودی", description: "ورود گروهی محصولات از اکسل، دوربین یا فایل تصویر", to: "/tools/import", icon: UploadIcon, group: "tools" },
   { id: "export", toolId: "export", storePermission: "tools.export", label: "خروجی", description: "تهیه فایل از داده‌های محلی یا خروجی سرور", to: "/tools/export", icon: DownloadIcon, group: "tools" },
   { id: "labels", toolId: "labels", storePermission: "labels.manage", label: "برچسب‌ها", description: "ساخت برچسب‌های شخصی و اختصاص چند برچسب به هر محصول", to: "/tools/labels", icon: BookmarkIcon, group: "tools" },
   { id: "categories", toolId: "categories", storePermission: "categories.manage", label: "دسته‌ها", description: "مدیریت دسته‌بندی‌های موجودی، با پشتیبانی آفلاین", to: "/tools/categories", icon: LayersIcon, group: "tools" },

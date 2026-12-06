@@ -109,6 +109,7 @@ def _validated_lines(payload: dict[str, Any]) -> list[dict[str, int | str | None
         else:
             consolidated[product_id] = {
                 "product_id": product_id,
+                "product_name": raw["product_name"].strip()[:200] if isinstance(raw.get("product_name"), str) else None,
                 "quantity": quantity,
                 "unit_price": unit_price,
                 "unit": unit,
@@ -238,7 +239,7 @@ def post_invoice(
             store_id=context.store.id,
             product_id=item.id,
             position=position,
-            product_name=item.custom_label or item.catalog_product.name,
+            product_name=value["product_name"] or item.custom_label or item.catalog_product.name,
             quantity=int(value["quantity"]),
             unit="بسته" if value["unit"] == "pack" else "عدد",
             pack_size=pack_size,

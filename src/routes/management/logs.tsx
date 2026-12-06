@@ -9,12 +9,12 @@ import {
   Card,
   Code,
   Flex,
-  Select,
   Switch,
   Table,
   Text,
   TextField,
 } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import {
   ActivityLogIcon,
   ExclamationTriangleIcon,

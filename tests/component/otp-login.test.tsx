@@ -36,8 +36,7 @@ describe("OtpLogin Component", () => {
 
     // Type 11 digits -> enabled
     fireEvent.change(input, { target: { value: "09123456789" } });
-    expect(submitBtn).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(submitBtn).not.toBeDisabled();
   });
 

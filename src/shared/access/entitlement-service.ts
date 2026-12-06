@@ -8,6 +8,8 @@ import type { User } from "@/features/auth/types";
 import { authKeys } from "@/features/auth/query/query-keys";
 
 let verification: Promise<boolean> | null = null;
+let refresh: Promise<void> | null = null;
+let verificationRevision = 0;
 let started = false;
 
 async function verifyCurrentEntitlement(): Promise<boolean> {
@@ -66,7 +68,26 @@ export const entitlementService = {
     if (started) return;
     started = true;
     window.setInterval(() => accessState.checkpointTime(), 60_000);
+    const refreshVisible = () => {
+      if (document.visibilityState === "visible") void this.refresh().catch(() => undefined);
+    };
+    window.setInterval(refreshVisible, 120_000);
     accessState.checkpointTime();
+  },
+  async refresh() {
+    if (refresh) return refresh;
+    if (verification || !isAuthenticated() || networkService.isOffline()) return;
+    const captured = accessState.user();
+    if (!captured || accessState.evaluate().requiresOnlineVerification) return;
+    const revision = verificationRevision;
+    refresh = (async () => {
+      const entitlement = await apiFetch<Entitlement>("/plans/current");
+      const user = accessState.user();
+      if (revision !== verificationRevision || user?.id !== captured.id || user.store_id !== captured.store_id
+        || entitlement.user_id !== captured.id || (entitlement.store_id ?? null) !== (captured.store_id ?? null)) return;
+      if (accessState.saveEntitlement(entitlement)) queryClient.setQueryData(planKeys.current, entitlement);
+    })().finally(() => { refresh = null; });
+    return refresh;
   },
   markOnline() {
     accessState.requireOnlineVerification();
@@ -76,6 +97,7 @@ export const entitlementService = {
   },
   async verify() {
     if (verification) return verification;
+    verificationRevision += 1;
     verification = verifyCurrentEntitlement().finally(() => {
       verification = null;
     });

@@ -8,10 +8,10 @@ import {
   Callout,
   Card,
   Flex,
-  Select,
   Spinner,
   Text,
 } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { PersonIcon } from "@radix-ui/react-icons";
 import { useState } from "react";
 import { toast } from "sonner";
