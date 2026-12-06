@@ -24,6 +24,7 @@ import { entitlementService } from "@/shared/access/entitlement-service";
 import { transitionToAccount } from "@/shared/auth/account-transition";
 import { logAppOperation } from "@/shared/lib/diagnostics/remote-logger";
 import { captureSyncAccountContext, isSyncAccountCurrent } from "@/shared/lib/infrastructure/sync/sync-account-context";
+import { recoverPhonePartitionIfNeeded } from "@/shared/lib/infrastructure/sync/phone-partition-recovery.service";
 
 
 
@@ -45,13 +46,18 @@ export function useLogin() {
 
     onSuccess: async (data: AuthResponse, variables) => {
       setToken(data.access_token, variables.remember ?? true);
-      transitionToAccount(queryClient, data.user);
+      const previousUser = transitionToAccount(queryClient, data.user);
 
       if (data.user.temporary_password_required) {
         queryClient.setQueryData(authKeys.me, data.user);
         toast.warning("برای ادامه رمز عبور موقت را تغییر دهید");
         await navigate({ to: "/setting/security" });
         return;
+      }
+
+      const recovered = await recoverPhonePartitionIfNeeded(data.user, previousUser).catch(() => null);
+      if (recovered?.recovered && recovered.counts.products > 0) {
+        toast.success(`کش محلی شما بازیابی شد (${recovered.counts.products} کالا در صف همگام‌سازی قرار گرفت)`);
       }
 
       await entitlementService.verify();
@@ -101,7 +107,7 @@ export function useVerifyOtp() {
 
     onSuccess: async (data: AuthResponse, variables) => {
       setToken(data.access_token, variables.remember ?? true);
-      transitionToAccount(queryClient, data.user);
+      const previousUser = transitionToAccount(queryClient, data.user);
 
       if (data.user.temporary_password_required) {
         queryClient.setQueryData(authKeys.me, data.user);
@@ -117,6 +123,11 @@ export function useVerifyOtp() {
 
       // Sync failures leave entitlement verification pending, without reopening the OTP form.
       void (async () => {
+        if (!isSyncAccountCurrent(account)) return;
+        const recovered = await recoverPhonePartitionIfNeeded(data.user, previousUser).catch(() => null);
+        if (recovered?.recovered && recovered.counts.products > 0) {
+          toast.success(`کش محلی شما بازیابی شد (${recovered.counts.products} کالا در صف همگام‌سازی قرار گرفت)`);
+        }
         if (!isSyncAccountCurrent(account) || !await entitlementService.verify()) return;
         if (!isSyncAccountCurrent(account)) return;
         await syncMetadataStorage.set("product-sync-cursor", 0);
@@ -139,7 +150,7 @@ export function useRegister() {
 
     onSuccess: async (data: AuthResponse) => {
       setToken(data.access_token);
-      transitionToAccount(queryClient, data.user);
+      const previousUser = transitionToAccount(queryClient, data.user);
 
       queryClient.setQueryData(authKeys.me, data.user);
       toast.success("ثبت نام با موفقیت انجام شد");
@@ -152,6 +163,11 @@ export function useRegister() {
         data.user.store_id ?? data.user.id,
         data.user.phone
       );
+
+      const recovered = await recoverPhonePartitionIfNeeded(data.user, previousUser).catch(() => null);
+      if (recovered?.recovered && recovered.counts.products > 0) {
+        toast.success(`کش محلی شما بازیابی شد (${recovered.counts.products} کالا در صف همگام‌سازی قرار گرفت)`);
+      }
 
       await navigate({ to: data.user.industry_id ? "/dashboard" : "/industry" });
       await entitlementService.verify();

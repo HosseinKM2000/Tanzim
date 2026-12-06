@@ -1,6 +1,7 @@
 import type { User } from "@/features/auth/types";
 import { normalizeUser } from "@/features/auth/normalize-user";
 import { storage } from "@/shared/lib/infrastructure/storage/local-storage";
+import { recordPhonePartition } from "@/shared/lib/infrastructure/sync/phone-partition-recovery.service";
 import { isAdmin } from "./authorization";
 import { SubscriptionRestrictionError } from "./subscription-limit";
 import type { DomainToolId } from "./tools";
@@ -323,7 +324,9 @@ export const accessState = {
     }
   },
   saveUser(user: User) {
-    storage.set(USER_KEY, normalizeUser(user));
+    const normalized = normalizeUser(user);
+    recordPhonePartition(normalized);
+    storage.set(USER_KEY, normalized);
     emit();
   },
   saveEntitlement(value: Entitlement) {
@@ -394,6 +397,7 @@ export const accessState = {
   },
   clear() {
     const user = this.user();
+    if (user) recordPhonePartition(user);
     storage.remove(USER_KEY);
     if (user) storage.remove(entitlementKey(user.id, user.store_id));
     storage.remove(LEGACY_ENTITLEMENT_KEY);
