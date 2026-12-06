@@ -8,6 +8,7 @@ type ButtonProps = ComponentPropsWithoutRef<typeof RadixButton> & {
   loading?: boolean;
   leftIcon?: ReactNode;
   rightIcon?: ReactNode;
+  intent?: "positive";
 };
 
 export function Button({
@@ -16,13 +17,31 @@ export function Button({
   disabled,
   leftIcon,
   rightIcon,
+  intent,
+  asChild,
   ...props
 }: ButtonProps) {
+  if (asChild) {
+    return (
+      <RadixButton
+        size="3"
+        asChild
+        loading={loading}
+        disabled={disabled || loading}
+        data-intent={intent}
+        {...props}
+      >
+        {children}
+      </RadixButton>
+    );
+  }
+
   return (
     <RadixButton
       size="3"
       loading={loading}
       disabled={disabled || loading}
+      data-intent={intent}
       {...props}
     >
       {!loading && leftIcon}
