@@ -1,0 +1,112 @@
+.getting-started {
+  margin-bottom: var(--dashboard-gap, 20px);
+  padding: 22px;
+  border: 1px solid #d5c1f5;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #fffdfd, #f8f3ff);
+  box-shadow: 0 10px 24px #4e267520;
+  color: #281944;
+}
+.getting-started__header { display: flex; align-items: flex-start; gap: 14px; }
+.getting-started__rocket, .getting-started__step-icon {
+  display: grid; flex: none; place-items: center;
+  border-radius: 13px; background: #e8d8ff; color: #7132d0;
+}
+.getting-started__rocket { width: 52px; height: 52px; }
+.getting-started__rocket svg { width: 29px; height: 29px; }
+.getting-started__intro { min-width: 0; flex: 1; }
+.getting-started__intro h2 { margin: 0; font-size: 23px; line-height: 1.4; font-weight: 800; }
+.getting-started__intro p, .getting-started__step-copy p { margin: 4px 0 0; color: #615875; line-height: 1.55; }
+.getting-started__header-actions { display: flex; align-items: center; gap: 12px; }
+.getting-started__guide, .getting-started__count, .getting-started__suggestion, .getting-started__done {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  white-space: nowrap; border-radius: 999px; font-weight: 700;
+}
+.getting-started__guide { padding: 9px 13px; border: 1px solid #f5d6c6; background: #fff3ea; color: #653315; cursor: pointer; }
+.getting-started__guide svg { color: #ea7300; }
+.getting-started__count { padding: 8px 13px; background: #eaddff; color: #4a248b; }
+.getting-started__progress { display: flex; align-items: center; gap: 20px; margin: 23px 0; }
+.getting-started__segments { display: flex; flex: 1; gap: 5px; }
+.getting-started__segments span { flex: 1; height: 15px; border-radius: 999px; background: #ded8e8; }
+.getting-started__segments span[data-completed="true"] { background: linear-gradient(90deg, #8135d8, #a15af0); }
+.getting-started__progress > span { flex: none; color: #635b79; font-size: 14px; font-weight: 700; }
+.getting-started__steps { display: grid; gap: 9px; }
+.getting-started__step {
+  display: flex; align-items: center; gap: 14px; min-width: 0;
+  padding: 10px 16px; border: 1px solid #d8d1e5; border-radius: 14px;
+  background: #faf8fd;
+}
+.getting-started__step[data-state="next"] { border-color: #9c4af4; background: linear-gradient(100deg, #f5eaff, #eee1ff); }
+.getting-started__step[data-state="done"] { border-color: #c8e3d3; background: #f0f8f3; }
+.getting-started__number { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #e9e5ee; font-weight: 800; }
+.getting-started__step[data-state="next"] .getting-started__number { background: #dfc5ff; color: #56239a; }
+.getting-started__step[data-state="done"] .getting-started__number { background: #dcefe4; color: #087339; }
+.getting-started__step-icon { width: 42px; height: 42px; }
+.getting-started__step-icon svg { width: 23px; height: 23px; }
+.getting-started__step[data-state="done"] .getting-started__step-icon { background: #dcf1e3; color: #09823e; }
+.getting-started__step[data-state="pending"] .getting-started__step-icon { background: #efedf4; color: #5e5a71; }
+.getting-started__step-copy { flex: 1; min-width: 0; }
+.getting-started__step-copy h3 { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 800; }
+.getting-started__step-copy p { font-size: 14px; }
+.getting-started__suggestion { padding: 7px 10px; background: #fff2e8; color: #863d16; font-size: 12px; }
+.getting-started__step-action { flex: none; }
+.getting-started__step-action .rt-Button { min-height: 38px; }
+.getting-started__done { padding: 8px 12px; background: #dcf1e3; color: #06753b; font-size: 13px; }
+.getting-started__footer { display: flex; justify-content: flex-end; gap: 0; margin-top: 20px; padding-top: 15px; border-top: 1px solid #dcd1eb; }
+.getting-started__footer button { display: inline-flex; align-items: center; gap: 9px; padding: 8px 18px; border: 0; border-inline-start: 1px solid #d1c6df; background: transparent; color: #49405f; cursor: pointer; font-weight: 700; }
+.getting-started__footer button:last-child { border-inline-start: 0; }
+.getting-started__footer .getting-started__help { border-radius: 10px; background: #fff4eb; color: #4b2b64; }
+.getting-started__help svg { color: #f07800; }
+.getting-started button:focus-visible, .getting-started a:focus-visible { outline: 2px solid #8035d2; outline-offset: 3px; }
+@media (max-width: 760px) {
+  .getting-started { padding: 17px; }
+  .getting-started__header { flex-wrap: wrap; }
+  .getting-started__intro h2 { font-size: 20px; }
+  .getting-started__header-actions { width: 100%; justify-content: flex-end; }
+  .getting-started__progress { flex-direction: column; align-items: stretch; gap: 10px; }
+  .getting-started__progress > span { order: -1; }
+  .getting-started__step { display: grid; grid-template-columns: 32px 42px minmax(0, 1fr); gap: 9px; padding: 12px; }
+  .getting-started__step-copy h3 { font-size: 16px; }
+  .getting-started__suggestion { grid-column: 1 / -1; justify-self: start; }
+  .getting-started__step-action { grid-column: 1 / -1; }
+  .getting-started__step[data-state="next"] .getting-started__step-action .rt-Button { width: 100%; }
+  .getting-started__footer { justify-content: space-between; }
+  .getting-started__footer button { padding: 8px 6px; font-size: 12px; }
+}
+.dashboard-page > .dashboard-hero {
+  margin-bottom: 20px;
+}
+.dashboard-page > .dashboard-hero .dashboard-hero__icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #e9dcff;
+  color: #7050a6;
+}
+.dashboard-page > .rt-Card[aria-label="وضعیت اشتراک"] {
+  padding: 18px 22px;
+  border: 1px solid #e8d9f3;
+  border-radius: 17px;
+  background: radial-gradient(ellipse at 18% 0%, #fff1e9, transparent 34%), #fcf8ff;
+  box-shadow: 0 7px 20px #4e26751c;
+}
+.dashboard-page > .rt-Card[aria-label="وضعیت اشتراک"] > .rt-Flex > .rt-Flex {
+  align-items: center;
+}
+.dashboard-page > .rt-Card[aria-label="وضعیت اشتراک"] .rt-Text.rt-r-weight-bold {
+  font-size: 19px;
+  color: #281944;
+}
+.dashboard-page > .rt-Card[aria-label="وضعیت اشتراک"] .rt-Badge[data-accent-color="violet"] {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #dff3e7;
+  color: #057434;
+}
+.dashboard-page > .rt-Card[aria-label="وضعیت اشتراک"] a[href^="/setting/subscription"] {
+  padding: 9px 13px;
+  border: 1px solid #e5d7f0;
+  border-radius: 11px;
+  background: #fffaff;
+  color: #3a245a;
+}
