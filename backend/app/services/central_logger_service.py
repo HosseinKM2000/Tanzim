@@ -3,19 +3,24 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import desc, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import CentralLog, LogApp, LogRule
+from ..models import CentralLog, LogApp, LogRule, Store
 
 logger = logging.getLogger("tanzim.central_logger")
+
+TEHRAN_TZ = ZoneInfo("Asia/Tehran")
+FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 LEVEL_ORDER = {
     "debug": 0,
@@ -26,32 +31,429 @@ LEVEL_ORDER = {
     "audit": 5,
 }
 
+# Anti-flood windows (per spec)
+VISIT_COOLDOWN_SECONDS = 3.0
+SERVER_ERROR_COOLDOWN_SECONDS = 180.0
+OPERATION_COOLDOWN_SECONDS = 3.0
+
 _DEDUPE_LOCK = threading.Lock()
-_RECENT_ALERTS: dict[str, float] = {}
-_DEDUPE_WINDOW_SECONDS = 120.0
+_RECENT_ALERTS: dict[str, tuple[float, int]] = {}
+
+_GEO_LOCK = threading.Lock()
+_GEO_CACHE: dict[str, tuple[float, str | None]] = {}
+_GEO_TTL_SECONDS = 86400.0
+_GEO_MAX_ENTRIES = 2000
 
 DEFAULT_BOT_TOKEN = "9110747025:AAEIAxnCKolCfFosAGsLkoCAMWgGC026SdQ"
 
+_PRIVATE_IP_RE = re.compile(
+    r"^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|localhost$)",
+    re.IGNORECASE,
+)
 
-def _should_send_alert(dedupe_key: str, cooldown_seconds: float = _DEDUPE_WINDOW_SECONDS) -> bool:
+
+def to_fa_digits(value: Any) -> str:
+    return str(value).translate(FA_DIGITS)
+
+
+def format_fa_number(value: Any) -> str:
+    if value is None or value == "":
+        return ""
+    try:
+        num = float(value)
+        if num.is_integer():
+            formatted = f"{int(num):,}".replace(",", "٬")
+        else:
+            formatted = f"{num:,.2f}".rstrip("0").rstrip(".").replace(",", "٬")
+        return to_fa_digits(formatted)
+    except (TypeError, ValueError):
+        return to_fa_digits(value)
+
+
+def format_tehran_time(dt: datetime | None = None) -> str:
+    base = dt or datetime.now(timezone.utc)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    tehran = base.astimezone(TEHRAN_TZ)
+    return to_fa_digits(tehran.strftime("%H:%M:%S"))
+
+
+def detect_device(ua: str | None, app_version: str | None = None) -> str | None:
+    if not ua and not app_version:
+        return None
+    raw = (ua or "").strip()
+    lower = raw.lower()
+
+    if "android" in lower:
+        is_webview = "; wv)" in lower or "tanzim" in lower or bool(app_version)
+        if is_webview:
+            ver = f" (نسخه {to_fa_digits(app_version)})" if app_version else ""
+            return f"اپلیکیشن اندروید{ver}"
+        return "مرورگر اندروید"
+    if "iphone" in lower or "ipad" in lower or "ipod" in lower or "ios" in lower:
+        ver = f" (نسخه {to_fa_digits(app_version)})" if app_version else ""
+        return f"آیفون / iOS{ver}"
+    if "windows" in lower:
+        return "ویندوز"
+    if "macintosh" in lower or "mac os x" in lower:
+        return "مک (macOS)"
+    if "linux" in lower:
+        return "لینوکس"
+    if app_version:
+        return f"اپلیکیشن (نسخه {to_fa_digits(app_version)})"
+    return raw[:60] if raw else None
+
+
+def resolve_ip_location(ip: str | None) -> str | None:
+    if not ip:
+        return None
+    clean_ip = ip.split(",")[0].strip()
+    if not clean_ip or _PRIVATE_IP_RE.match(clean_ip):
+        return None
+    if settings.ENVIRONMENT == "test":
+        return None
+
+    now = time.monotonic()
+    with _GEO_LOCK:
+        cached = _GEO_CACHE.get(clean_ip)
+        if cached and now - cached[0] < _GEO_TTL_SECONDS:
+            return cached[1]
+
+    location: str | None = None
+    try:
+        req = urllib.request.Request(
+            f"http://ip-api.com/json/{clean_ip}?fields=status,country,city",
+            headers={"User-Agent": "tanzim-activity-logger/1.0"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            if data.get("status") == "success":
+                parts = [p for p in (data.get("city"), data.get("country")) if p]
+                if parts:
+                    location = "، ".join(parts)
+    except Exception:
+        location = None
+
+    with _GEO_LOCK:
+        if len(_GEO_CACHE) >= _GEO_MAX_ENTRIES:
+            _GEO_CACHE.clear()
+        _GEO_CACHE[clean_ip] = (now, location)
+    return location
+
+
+def _should_send_alert(dedupe_key: str, cooldown_seconds: float) -> bool:
     now = time.monotonic()
     with _DEDUPE_LOCK:
-        expired = [k for k, ts in _RECENT_ALERTS.items() if now - ts > cooldown_seconds * 4]
+        expired = [k for k, (ts, _) in _RECENT_ALERTS.items() if now - ts > max(cooldown_seconds * 4, 300.0)]
         for k in expired:
             _RECENT_ALERTS.pop(k, None)
-        last = _RECENT_ALERTS.get(dedupe_key)
-        if last is not None and now - last < cooldown_seconds:
+        entry = _RECENT_ALERTS.get(dedupe_key)
+        if entry is not None and now - entry[0] < cooldown_seconds:
+            _RECENT_ALERTS[dedupe_key] = (entry[0], entry[1] + 1)
             return False
-        _RECENT_ALERTS[dedupe_key] = now
+        _RECENT_ALERTS[dedupe_key] = (now, 1)
         return True
+
+
+def _add_line(lines: list[str], prefix: str, value: Any) -> None:
+    if value is None:
+        return
+    text = str(value).strip()
+    if not text:
+        return
+    lines.append(f"{prefix}: {text}")
+
+
+def _clean_trace(trace: str | None, max_lines: int = 4) -> str | None:
+    if not trace:
+        return None
+    parts = [ln.strip() for ln in str(trace).splitlines() if ln.strip()]
+    if not parts:
+        return None
+    return "\n".join(parts[:max_lines])
+
+
+def _format_store_label(store_name: str | None, store_id: int | None, phone: str | None = None) -> str | None:
+    name = (store_name or "").strip()
+    if not name and store_id is not None:
+        name = f"فروشگاه #{to_fa_digits(store_id)}"
+    if not name:
+        return None
+    if phone:
+        return f"{name} ({phone})"
+    return name
+
+
+def format_activity_message(
+    *,
+    category: str,
+    action: str,
+    title: str,
+    message: str | None = None,
+    level: str = "info",
+    store_id: int | None = None,
+    store_name: str | None = None,
+    phone: str | None = None,
+    ip: str | None = None,
+    location: str | None = None,
+    device: str | None = None,
+    path: str | None = None,
+    metadata: dict[str, Any] | None = None,
+    context: dict[str, Any] | None = None,
+    created_at: datetime | None = None,
+) -> str:
+    """Format a Persian emoji-structured Telegram message matching the 12 activity categories."""
+    meta = metadata if isinstance(metadata, dict) else {}
+    ctx = context if isinstance(context, dict) else {}
+    lines: list[str] = []
+
+    resolved_path = path or ctx.get("path") or meta.get("path")
+    resolved_device = detect_device(
+        device or ctx.get("device") or ctx.get("ua"),
+        app_version=meta.get("app_version") or ctx.get("app_version"),
+    )
+    resolved_location = location or ctx.get("location") or meta.get("location")
+    resolved_store = _format_store_label(
+        store_name or meta.get("store_name") or ctx.get("store_name"),
+        store_id,
+    )
+    referrer = ctx.get("referrer") or meta.get("referrer")
+    utm = ctx.get("utm") or meta.get("utm") or meta.get("utm_source")
+
+    cat = (category or "").lower()
+    act = (action or "").lower()
+
+    # 1) Site visit / scroll / click
+    if cat in {"visit", "blog", "site"} or act in {"page_view", "view_article", "view_page", "site_visit", "scroll", "click"}:
+        if act == "scroll":
+            pct = meta.get("percent") or meta.get("scroll_percent")
+            pct_txt = f" ({to_fa_digits(pct)}٪)" if pct is not None else ""
+            lines.append(f"📜 اسکرول کاربر{pct_txt}")
+        elif act == "click":
+            btn = meta.get("label") or meta.get("button") or title
+            lines.append(f"🖱️ کلیک کاربر: {btn}")
+        else:
+            lines.append("👀 ورود / بازدید جدید کاربر")
+        _add_line(lines, "🌐 صفحه", resolved_path or "/")
+        _add_line(lines, "📍 موقعیت", resolved_location)
+        _add_line(lines, "📱 دستگاه", resolved_device)
+        _add_line(lines, "🔗 ارجاع‌دهنده", referrer)
+        _add_line(lines, "🎯 منبع کمپین", utm)
+        _add_line(lines, "🌍 آی‌پی", ip)
+
+    # 3) OTP request
+    elif act in {"otp_request", "request_otp"}:
+        lines.append("📲 درخواست کد تأیید ورود (OTP)")
+        _add_line(lines, "📞 شماره", phone or meta.get("phone"))
+        _add_line(lines, "📡 کانال ارسال", meta.get("channel") or "sms")
+        is_new = meta.get("is_new_user")
+        if is_new is not None:
+            _add_line(lines, "👤 وضعیت", "🆕 کاربر جدید" if is_new else "کاربر قبلی")
+        _add_line(lines, "📍 موقعیت", resolved_location)
+        _add_line(lines, "🌐 آی‌پی", ip)
+
+    # 4) Successful login
+    elif act in {"login", "login_success", "otp_login"}:
+        lines.append("🔑 ورود موفق کاربر به سیستم")
+        _add_line(lines, "📞 شماره موبایل", phone or meta.get("phone"))
+        _add_line(lines, "🏪 فروشگاه", resolved_store)
+        _add_line(lines, "🏷️ نقش", meta.get("role_label") or meta.get("role"))
+        _add_line(lines, "📱 دستگاه", resolved_device)
+        _add_line(lines, "📍 موقعیت", resolved_location)
+        _add_line(lines, "🌐 آی‌پی", ip)
+
+    # 5) New registration
+    elif act in {"register", "signup", "user_register"}:
+        lines.append("🎉 ثبت‌نام کاربر جدید!")
+        _add_line(lines, "🏪 نام فروشگاه", resolved_store)
+        _add_line(lines, "👤 نام مدیر", meta.get("manager_name") or meta.get("full_name"))
+        _add_line(lines, "📞 شماره موبایل", phone or meta.get("phone"))
+        _add_line(lines, "🏷️ نقش ثبت‌شده", meta.get("role_label") or meta.get("role"))
+        _add_line(lines, "📍 موقعیت", resolved_location)
+        ref_code = meta.get("referral_code")
+        if ref_code:
+            inviter = meta.get("invited_by")
+            ref_txt = f"{ref_code} (دعوت‌شده توسط: {inviter})" if inviter else str(ref_code)
+            _add_line(lines, "🎁 کد معرف", ref_txt)
+        _add_line(lines, "🌐 آی‌پی", ip)
+
+    # 6) New sale
+    elif act in {"sale", "sale_create", "invoice_sale"} or (cat == "invoice" and meta.get("invoice_type") == "sale"):
+        lines.append("🛒 فروش جدید ثبت شد")
+        _add_line(lines, "🏪 فروشگاه", resolved_store)
+        if meta.get("total_amount") is not None:
+            _add_line(lines, "💰 مبلغ کل", f"{format_fa_number(meta.get('total_amount'))} تومان")
+        if meta.get("items_count") is not None:
+            _add_line(lines, "📦 تعداد اقلام", f"{format_fa_number(meta.get('items_count'))} قلم")
+        _add_line(lines, "💳 نحوه پرداخت", meta.get("payment_method"))
+        _add_line(lines, "👤 مشتری", meta.get("customer_name") or meta.get("counterparty"))
+
+    # 7) Purchase invoice in inventory
+    elif act in {"purchase", "invoice_purchase", "purchase_create"} or (
+        cat == "invoice" and meta.get("invoice_type") == "purchase"
+    ):
+        lines.append("📥 فاکتور خرید جدید در انبار ثبت شد")
+        _add_line(lines, "🏪 فروشگاه", resolved_store)
+        _add_line(lines, "🏢 شرکت پخش", meta.get("supplier_name") or meta.get("counterparty"))
+        _add_line(lines, "📋 شماره فاکتور", to_fa_digits(meta["invoice_number"]) if meta.get("invoice_number") else None)
+        if meta.get("items_count") is not None:
+            amt = meta.get("gross_amount") or meta.get("total_amount")
+            amt_part = f" ({format_fa_number(amt)} تومان)" if amt is not None else ""
+            _add_line(lines, "📦 اقلام خرید", f"{format_fa_number(meta.get('items_count'))} قلم{amt_part}")
+        _add_line(lines, "↩️ اقلام مرجوعی به پخش", meta.get("returned_summary"))
+        net_amount = meta.get("net_amount") if meta.get("net_amount") is not None else meta.get("total_amount")
+        if net_amount is not None:
+            _add_line(lines, "💵 مبلغ خالص پرداختی", f"{format_fa_number(net_amount)} تومان")
+
+    # 8) AI / OCR processing (start, success, error)
+    elif cat == "ocr" or act.startswith("ocr_"):
+        if act in {"ocr_start", "ocr_started"}:
+            lines.append("📷 شروع پردازش هوشمند فاکتور (OCR)")
+            _add_line(lines, "🏪 فروشگاه", resolved_store)
+            if meta.get("pages") is not None:
+                _add_line(lines, "📄 تعداد صفحات", format_fa_number(meta.get("pages")))
+            _add_line(lines, "💱 واحد", meta.get("currency_unit"))
+        elif act in {"ocr_error", "ocr_failed"} or level in {"error", "critical"}:
+            lines.append("❌ خطای تشخیص هوشمند فاکتور (OCR)!")
+            _add_line(lines, "🏪 فروشگاه", resolved_store)
+            if meta.get("pages") is not None:
+                _add_line(lines, "📄 تعداد صفحات", format_fa_number(meta.get("pages")))
+            _add_line(lines, "⚠️ علت خطا", message or meta.get("error"))
+            if meta.get("duration_seconds") is not None:
+                _add_line(lines, "⏱️ زمان پردازش", f"{format_fa_number(meta.get('duration_seconds'))} ثانیه")
+        else:
+            lines.append("📋 پیش‌نویس فاکتور آمادهٔ بازبینی است")
+            _add_line(lines, "🏪 فروشگاه", resolved_store)
+            _add_line(lines, "🏢 شرکت پخش", meta.get("supplier_name"))
+            if meta.get("items_count") is not None:
+                _add_line(lines, "📦 تعداد اقلام", f"{format_fa_number(meta.get('items_count'))} قلم")
+            if meta.get("review_count") is not None:
+                _add_line(lines, "🧐 نیازمند بررسی", f"{format_fa_number(meta.get('review_count'))} قلم")
+            if meta.get("returned_count"):
+                _add_line(lines, "↩️ مرجوعی", f"{format_fa_number(meta.get('returned_count'))} قلم")
+            if meta.get("total_amount") is not None:
+                _add_line(lines, "💰 جمع مبلغ", f"{format_fa_number(meta.get('total_amount'))} تومان")
+            if meta.get("duration_seconds") is not None:
+                _add_line(lines, "⏱️ زمان پردازش", f"{format_fa_number(meta.get('duration_seconds'))} ثانیه")
+
+    # 9) AI Assistant chat
+    elif cat in {"ai_chat", "assistant"} or act in {"ai_chat", "assistant_reply"}:
+        lines.append("🤖 گفت‌وگو با دستیار هوش مصنوعی")
+        _add_line(lines, "🏪 فروشگاه", resolved_store)
+        question = meta.get("question")
+        if question:
+            _add_line(lines, "❓ پرسش کاربر", f"«{str(question).strip()}»")
+        answer = meta.get("answer") or message
+        if answer:
+            ans_txt = str(answer).strip()
+            if len(ans_txt) > 200:
+                ans_txt = ans_txt[:197] + "..."
+            _add_line(lines, "💡 خلاصه پاسخ", ans_txt)
+        _add_line(lines, "⚡ عملیات", meta.get("action_type") or meta.get("actionType"))
+
+    # 10) Server error (HTTP 500 / Exception)
+    elif cat == "server_error" or act in {"http_500", "unhandled_exception"}:
+        lines.append("🚨 خطای سرور (HTTP 500)")
+        method = meta.get("method")
+        route_txt = f"{method} {resolved_path}" if method and resolved_path else resolved_path
+        _add_line(lines, "⚠️ مسیر", route_txt)
+        _add_line(lines, "❌ پیام خطا", message or title)
+        _add_line(lines, "🏪 فروشگاه", _format_store_label(store_name or meta.get("store_name"), store_id, phone))
+        _add_line(lines, "🌐 آی‌پی", ip)
+        _add_line(lines, "🔍 تریس", _clean_trace(meta.get("traceback") or meta.get("stack"), max_lines=4))
+
+    # 11) Client error (Web / Mobile)
+    elif cat in {"frontend", "client_error"} and (level in {"error", "critical"} or act in {"window.error", "window.unhandledrejection", "client_error"}):
+        lines.append("⚠️ خطای برنامه سمت کاربر (کلاینت)")
+        _add_line(lines, "❌ پیام خطا", message or title)
+        app_ver = meta.get("app_version") or ctx.get("app_version")
+        app_code = meta.get("version_code") or ctx.get("version_code")
+        if app_ver:
+            ver_txt = f"نسخهٔ {to_fa_digits(app_ver)}" + (f" (کد {to_fa_digits(app_code)})" if app_code else "")
+            _add_line(lines, "📦 نسخه اپلیکیشن", ver_txt)
+        _add_line(lines, "📍 آدرس/صفحه", resolved_path)
+        _add_line(lines, "📱 دستگاه", resolved_device)
+        _add_line(lines, "🏪 فروشگاه", resolved_store)
+        _add_line(lines, "🌐 آی‌پی", ip)
+        stack = meta.get("stack")
+        if stack:
+            _add_line(lines, "🥞 استک", str(stack).strip()[:300])
+
+    # 12) Payment & subscription
+    elif cat in {"payment", "subscription"} or act in {"card_to_card_pending", "plan_purchased", "subscription_activated"}:
+        if act in {"card_to_card_pending", "payment_pending"}:
+            lines.append("💳 پرداخت کارت‌به‌کارت برای تأیید")
+        else:
+            lines.append("✅ خرید پلن")
+        _add_line(lines, "📋 شماره سفارش", to_fa_digits(meta["order_ref"]) if meta.get("order_ref") else None)
+        _add_line(lines, "🏪 فروشگاه", resolved_store)
+        _add_line(lines, "💎 پلن", meta.get("plan_name") or meta.get("plan_id"))
+        if meta.get("amount") is not None:
+            _add_line(lines, "💰 مبلغ", f"{format_fa_number(meta.get('amount'))} تومان")
+        _add_line(lines, "🔎 پیگیری", to_fa_digits(meta["tracking_code"]) if meta.get("tracking_code") else None)
+        _add_line(lines, "👤 تأییدکننده", meta.get("approved_by"))
+
+    # Generic fallback adhering to all general formatting rules
+    else:
+        icon = "🚨" if level in {"error", "critical"} else "⚠️" if level == "warn" else "⚡"
+        lines.append(f"{icon} {title}")
+        _add_line(lines, "🏪 فروشگاه", _format_store_label(store_name or meta.get("store_name"), store_id, phone))
+        _add_line(lines, "📝 جزئیات", message[:400] if message else None)
+        _add_line(lines, "🌐 صفحه", resolved_path)
+        _add_line(lines, "📱 دستگاه", resolved_device)
+        _add_line(lines, "📍 موقعیت", resolved_location)
+        _add_line(lines, "🌍 آی‌پی", ip)
+
+    lines.append(f"⏰ ساعت: {format_tehran_time(created_at)}")
+    return "\n".join(lines)
+
+
+def format_app_events_batch(
+    events: list[dict[str, Any]],
+    *,
+    store_name: str | None = None,
+    store_id: int | None = None,
+    phone: str | None = None,
+    device: str | None = None,
+    app_version: str | None = None,
+    location: str | None = None,
+    ip: str | None = None,
+    created_at: datetime | None = None,
+) -> str:
+    """Format category 2: batched in-app events (up to 20 events)."""
+    batch = events[:20]
+    lines = [f"📲 رویداد داخل اپلیکیشن ({format_fa_number(len(batch))})"]
+    store_label = _format_store_label(store_name, store_id, phone)
+    if store_label:
+        lines.append(f"🏪 فروشگاه: {store_label}")
+    else:
+        lines.append("👤 کاربر مهمان / بدون ورود")
+
+    for ev in batch:
+        ev_label = (ev.get("title") or ev.get("label") or ev.get("action") or "رویداد").strip()
+        ev_name = (ev.get("action") or ev.get("event_name") or "").strip()
+        meta = ev.get("metadata") if isinstance(ev.get("metadata"), dict) else {}
+        summary_pairs: list[str] = []
+        for k, v in list(meta.items())[:4]:
+            if v is not None and str(v).strip() != "":
+                summary_pairs.append(f"{k}: {to_fa_digits(str(v).strip()[:40])}")
+        tag = f" [{ev_name}]" if ev_name and ev_name != ev_label else ""
+        details = f" ({'، '.join(summary_pairs)})" if summary_pairs else ""
+        lines.append(f"• {ev_label}{tag}{details}")
+
+    resolved_device = detect_device(device, app_version=app_version)
+    _add_line(lines, "📱 دستگاه", resolved_device)
+    _add_line(lines, "📍 موقعیت", location)
+    _add_line(lines, "🌍 آی‌پی", ip)
+    lines.append(f"⏰ ساعت: {format_tehran_time(created_at)}")
+    return "\n".join(lines)
 
 
 def verify_app_credentials(db: Session, app_id: str, api_key: str) -> LogApp | None:
     """Validate app_id and api_key against registered log_apps."""
     app = db.scalar(select(LogApp).where(LogApp.id == app_id, LogApp.is_active.is_(True)))
-    if not app:
-        return None
-    if app.api_key != api_key:
+    if not app or app.api_key != api_key:
         return None
     return app
 
@@ -74,121 +476,11 @@ def get_rule_for_event(db: Session, app_id: str, category: str) -> LogRule | Non
     return rule
 
 
-def _dispatch_telegram_alert(
-    *,
-    log_id: int,
-    app_id: str,
-    level: str,
-    category: str,
-    action: str,
-    title: str,
-    message: str | None,
-    store_id: int | None,
-    phone: str | None,
-    ip: str | None,
-    location: str | None,
-    path: str | None,
-    created_at_iso: str,
-    thread_id: int | None = None,
-) -> None:
-    """Send formatted alert with inline buttons to Telegram."""
+def _send_telegram_text(body_text: str, thread_id: int | None = None) -> None:
+    """Fire-and-forget HTTP POST to Telewhat relay (with direct Telegram Bot API fallback)."""
     if settings.ENVIRONMENT == "test":
         return
 
-    is_visit = category in {"visit", "blog"} or action in {"page_view", "view_article", "view_page", "site_visit"}
-    is_operation = category in {"operation", "pos", "inventory", "sync", "invoice", "auth", "backup"} or action in {
-        "invoice_create", "sale", "sync", "product_upsert", "backup", "login", "register"
-    }
-
-    if is_visit:
-        icon = "👁️"
-        lines = [
-            f"👁️ <b>بازدید از سایت و بلاگ</b>: {title}",
-            f"📌 سورس: <code>{app_id}</code>",
-            f"🌐 مسیر: <code>{path or '/'}</code>",
-        ]
-        if message:
-            clean_msg = message[:400] + ("..." if len(message) > 400 else "")
-            lines.append(f"📄 جزئیات: <code>{clean_msg}</code>")
-        if ip or location:
-            geo = f"({location})" if location else ""
-            lines.append(f"🌍 آی‌پی: <code>{ip or 'نامشخص'}</code> {geo}".strip())
-        lines.append(f"⏱️ ساعت: {created_at_iso}")
-        inline_keyboard = [
-            [
-                {"text": "🌐 مشاهده سایت", "url": "https://tanzimapp.ir"},
-                {"text": "🔍 پنل مدیریت لاگ‌ها", "url": "https://app.tanzimapp.ir/admin/logs"},
-            ]
-        ]
-    elif is_operation:
-        icon = "⚡"
-        if action in {"invoice_create", "sale"}:
-            icon = "🧾"
-        elif action in {"sync"}:
-            icon = "🔄"
-        elif action in {"backup"}:
-            icon = "💾"
-        elif action in {"login", "register"}:
-            icon = "🔑"
-        elif action in {"product_upsert"}:
-            icon = "📦"
-
-        lines = [
-            f"{icon} <b>عملیات نرم‌افزار تنظیم</b>: {title}",
-            f"📌 سورس: <code>{app_id}</code> | ماژول: <code>{category}</code>",
-            f"⚡ اقدام: <code>{action}</code>",
-        ]
-        if store_id or phone:
-            store_txt = f"فروشگاه #{store_id}" if store_id else ""
-            phone_txt = f"({phone})" if phone else ""
-            lines.append(f"🏪 {store_txt} {phone_txt}".strip())
-        if message:
-            clean_msg = message[:500] + ("..." if len(message) > 500 else "")
-            lines.append(f"📝 شرح: <code>{clean_msg}</code>")
-        if path:
-            lines.append(f"🔗 مسیر: <code>{path}</code>")
-        if ip or location:
-            geo = f"({location})" if location else ""
-            lines.append(f"🌍 آی‌پی: <code>{ip or 'نامشخص'}</code> {geo}".strip())
-        lines.append(f"⏱️ ساعت: {created_at_iso}")
-        inline_keyboard = [
-            [
-                {"text": "🔍 بررسی در پنل لاگ", "url": "https://app.tanzimapp.ir/admin/logs"},
-            ]
-        ]
-    else:
-        icon = "🚨" if level in {"error", "critical"} else "⚠️" if level == "warn" else "ℹ️"
-        lines = [
-            f"{icon} <b>هشدار سیستمی ({level.upper()})</b>: {title}",
-            f"📌 سورس: <code>{app_id}</code> | دسته: <code>{category}</code>",
-            f"⚡ اقدام: <code>{action}</code> | سطح: <b>{level.upper()}</b>",
-        ]
-        if path:
-            lines.append(f"⚠️ مسیر: <code>{path}</code>")
-        if message:
-            clean_msg = message[:600] + ("..." if len(message) > 600 else "")
-            lines.append(f"❌ شرح: <code>{clean_msg}</code>")
-        if store_id or phone:
-            store_txt = f"فروشگاه #{store_id}" if store_id else ""
-            phone_txt = f"({phone})" if phone else ""
-            lines.append(f"🏪 {store_txt} {phone_txt}".strip())
-        if ip or location:
-            geo = f"📍 {location}" if location else ""
-            lines.append(f"🌍 آی‌پی: {ip or 'نامشخص'} {geo}".strip())
-        lines.append(f"⏱️ ساعت: {created_at_iso}")
-        inline_keyboard = [
-            [
-                {"text": "✅ تأیید دیده‌شدن (Ack)", "callback_data": f"log_ack:{log_id}"},
-                {"text": "🔕 بی‌صدا ۱ ساعته", "callback_data": f"log_mute:{app_id}:{category}"},
-            ],
-            [
-                {"text": "🔍 پنل مدیریت لاگ‌ها", "url": "https://app.tanzimapp.ir/admin/logs"},
-            ],
-        ]
-
-    body_text = "\n".join(lines)
-
-    # Attempt 1: Via telewhat relay
     if settings.TELEWHAT_ENABLED and settings.TELEWHAT_RELAY_URL:
         try:
             payload = json.dumps({
@@ -196,7 +488,6 @@ def _dispatch_telegram_alert(
                 "platform": "tg",
                 "direct": True,
                 "text": body_text,
-                "reply_markup": {"inline_keyboard": inline_keyboard},
                 "message_thread_id": thread_id,
             }).encode("utf-8")
             req = urllib.request.Request(
@@ -211,7 +502,6 @@ def _dispatch_telegram_alert(
         except Exception as exc:
             logger.debug("Telewhat relay failed: %s; trying direct telegram API", exc)
 
-    # Attempt 2: Direct Telegram Bot API
     bot_token = settings.TELEGRAM_BOT_TOKEN or DEFAULT_BOT_TOKEN
     chat_id = settings.TELEGRAM_ADMIN_CHAT_ID or settings.TELEWHAT_TG_TARGET
     if bot_token and chat_id:
@@ -219,8 +509,6 @@ def _dispatch_telegram_alert(
             tg_payload: dict[str, Any] = {
                 "chat_id": chat_id,
                 "text": body_text,
-                "parse_mode": "HTML",
-                "reply_markup": {"inline_keyboard": inline_keyboard},
             }
             if thread_id:
                 tg_payload["message_thread_id"] = thread_id
@@ -232,8 +520,136 @@ def _dispatch_telegram_alert(
             )
             with urllib.request.urlopen(tg_req, timeout=5) as resp:
                 resp.read()
-        except Exception as e:
-            logger.warning("Direct telegram alert failed: %s", e)
+        except Exception as exc:
+            logger.warning("Direct telegram alert failed: %s", exc)
+
+
+def _dispatch_formatted_alert(
+    *,
+    formatter_kwargs: dict[str, Any],
+    ip: str | None,
+    thread_id: int | None = None,
+) -> None:
+    if not formatter_kwargs.get("location") and ip:
+        formatter_kwargs["location"] = resolve_ip_location(ip)
+    body_text = format_activity_message(**formatter_kwargs)
+    _send_telegram_text(body_text, thread_id=thread_id)
+
+
+def _dispatch_batch_alert(
+    *,
+    events: list[dict[str, Any]],
+    store_name: str | None,
+    store_id: int | None,
+    phone: str | None,
+    device: str | None,
+    app_version: str | None,
+    location: str | None,
+    ip: str | None,
+    created_at: datetime,
+    thread_id: int | None = None,
+) -> None:
+    resolved_loc = location or resolve_ip_location(ip)
+    body_text = format_app_events_batch(
+        events,
+        store_name=store_name,
+        store_id=store_id,
+        phone=phone,
+        device=device,
+        app_version=app_version,
+        location=resolved_loc,
+        ip=ip,
+        created_at=created_at,
+    )
+    _send_telegram_text(body_text, thread_id=thread_id)
+
+
+def log_activity(
+    db: Session,
+    *,
+    category: str,
+    action: str,
+    title: str,
+    message: str | None = None,
+    level: str = "info",
+    app_id: str = "tanzim-backend",
+    store_id: int | None = None,
+    store_name: str | None = None,
+    user_id: int | None = None,
+    phone: str | None = None,
+    ip: str | None = None,
+    ua: str | None = None,
+    path: str | None = None,
+    metadata: dict[str, Any] | None = None,
+    send_telegram: bool = True,
+) -> CentralLog:
+    """Save an activity log to DB and dispatch a non-blocking Persian Telegram notification."""
+    now_utc = datetime.now(timezone.utc)
+    if store_id and not store_name:
+        st = db.get(Store, store_id)
+        if st:
+            store_name = st.name
+
+    ctx: dict[str, Any] = {}
+    if ip:
+        ctx["ip"] = ip
+    if ua:
+        ctx["ua"] = ua
+    if path:
+        ctx["path"] = path
+    if store_name:
+        ctx["store_name"] = store_name
+
+    log_row = CentralLog(
+        app_id=app_id,
+        level=level if level in LEVEL_ORDER else "info",
+        category=category[:64],
+        action=action[:64],
+        title=title[:255],
+        message=message,
+        store_id=store_id,
+        user_id=user_id,
+        phone=str(phone)[:32] if phone else None,
+        metadata_json=json.dumps(metadata, ensure_ascii=False) if metadata else None,
+        context_json=json.dumps(ctx, ensure_ascii=False) if ctx else None,
+        ip=str(ip)[:64] if ip else None,
+        device=(detect_device(ua) or "")[:128] or None,
+        created_at=now_utc,
+    )
+    db.add(log_row)
+    db.flush()
+
+    if send_telegram and settings.ENVIRONMENT != "test":
+        is_server_err = category == "server_error" or level in {"error", "critical"}
+        cooldown = SERVER_ERROR_COOLDOWN_SECONDS if is_server_err else OPERATION_COOLDOWN_SECONDS
+        dedupe_raw = f"{category}:{action}:{path or ''}:{(message or title)[:80]}"
+        dedupe_key = hashlib.sha256(dedupe_raw.encode("utf-8")).hexdigest()[:24]
+        if _should_send_alert(dedupe_key, cooldown_seconds=cooldown):
+            threading.Thread(
+                target=_dispatch_formatted_alert,
+                kwargs={
+                    "formatter_kwargs": {
+                        "category": category,
+                        "action": action,
+                        "title": title,
+                        "message": message,
+                        "level": level,
+                        "store_id": store_id,
+                        "store_name": store_name,
+                        "phone": phone,
+                        "ip": ip,
+                        "device": ua,
+                        "path": path,
+                        "metadata": metadata,
+                        "context": ctx,
+                        "created_at": now_utc,
+                    },
+                    "ip": ip,
+                },
+                daemon=True,
+            ).start()
+
+    return log_row
 
 
 def ingest_log_events(
@@ -244,9 +660,11 @@ def ingest_log_events(
     client_ip: str | None = None,
     client_ua: str | None = None,
 ) -> int:
-    """Ingest a batch of standardized log events adhering to dynamic app rules."""
+    """Ingest a batch of standardized log events, persist to DB, and notify Telegram with anti-flood."""
     accepted_count = 0
     now_utc = datetime.now(timezone.utc)
+    in_app_batch: list[dict[str, Any]] = []
+    batch_meta: dict[str, Any] = {}
 
     for item in events[:50]:
         level = (item.get("level") or "info").lower().strip()
@@ -261,43 +679,39 @@ def ingest_log_events(
             message = str(message).strip()
 
         rule = get_rule_for_event(db, app_id, category)
-
-        # Check mute window
-        is_muted = False
-        if rule and rule.mute_until and rule.mute_until > now_utc:
-            is_muted = True
-
-        # Check minimum level
+        is_muted = bool(rule and rule.mute_until and rule.mute_until > now_utc)
         min_lvl = (rule.min_level if rule else "info").lower()
         if LEVEL_ORDER.get(level, 0) < LEVEL_ORDER.get(min_lvl, 0):
             continue
 
-        metadata = item.get("metadata")
-        context = item.get("context") or {}
-        if isinstance(context, dict):
-            if client_ip and "ip" not in context:
-                context["ip"] = client_ip
-            if client_ua and "ua" not in context:
-                context["ua"] = client_ua
+        metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        context = dict(item.get("context") or {}) if isinstance(item.get("context"), dict) else {}
+        if client_ip and "ip" not in context:
+            context["ip"] = client_ip
+        if client_ua and "ua" not in context:
+            context["ua"] = client_ua
 
         store_id = item.get("storeId") or item.get("store_id")
         user_id = item.get("userId") or item.get("user_id")
         phone = item.get("phone")
-        ip = context.get("ip") if isinstance(context, dict) else client_ip
-        device = context.get("device") if isinstance(context, dict) else None
-        location = context.get("location") if isinstance(context, dict) else None
-        path = context.get("path") if isinstance(context, dict) else None
+        ip = context.get("ip") or client_ip
+        raw_device = context.get("device") or context.get("ua") or client_ua
+        location = context.get("location")
+        path = context.get("path")
+        store_name = context.get("store_name") or metadata.get("store_name")
+        if store_id and not store_name:
+            st = db.get(Store, int(store_id))
+            if st:
+                store_name = st.name
 
         save_to_db = rule.save_to_db if rule else True
-        log_row: CentralLog | None = None
-
         if save_to_db:
             log_row = CentralLog(
                 app_id=app_id,
                 level=level,
                 category=category,
                 action=action,
-                title=title[:255] if len(title) > 255 else title,
+                title=title[:255],
                 message=message,
                 store_id=int(store_id) if store_id is not None else None,
                 user_id=int(user_id) if user_id is not None else None,
@@ -305,7 +719,7 @@ def ingest_log_events(
                 metadata_json=json.dumps(metadata, ensure_ascii=False) if metadata else None,
                 context_json=json.dumps(context, ensure_ascii=False) if context else None,
                 ip=str(ip)[:64] if ip else None,
-                device=str(device)[:128] if device else None,
+                device=(detect_device(raw_device) or str(raw_device or ""))[:128] or None,
                 location=str(location)[:128] if location else None,
                 created_at=now_utc,
             )
@@ -314,53 +728,101 @@ def ingest_log_events(
 
         accepted_count += 1
 
-        # Evaluate Telegram alerting
         send_telegram = (rule.send_telegram if rule else True) and not is_muted
-        is_visit = category in {"visit", "blog"} or action in {"page_view", "view_article", "view_page", "site_visit"}
-        is_operation = category in {"operation", "pos", "inventory", "sync", "invoice", "auth", "backup"} or action in {
-            "invoice_create", "sale", "sync", "product_upsert", "backup", "login", "register"
+        if not send_telegram:
+            continue
+
+        is_visit = category in {"visit", "blog", "site"} or action in {
+            "page_view", "view_article", "view_page", "site_visit", "scroll", "click"
         }
-        is_alert_level = level in {"error", "critical", "audit"}
+        is_dedicated = (
+            is_visit
+            or level in {"error", "critical", "audit"}
+            or category in {"ocr", "ai_chat", "assistant", "payment", "subscription", "server_error"}
+            or action in {
+                "otp_request", "request_otp", "login", "login_success", "register", "signup",
+                "sale", "sale_create", "purchase", "purchase_create", "invoice_sale", "invoice_purchase",
+            }
+        )
 
-        if send_telegram and (is_alert_level or is_visit or is_operation):
-            # Dynamic cooldown:
-            # - For visits: 15s cooldown per ip+path so refreshing doesn't spam, but every new article is alerted
-            # - For operations: 5s cooldown per store+action
-            # - For errors: _DEDUPE_WINDOW_SECONDS (120s)
-            if is_visit:
-                dedupe_raw = f"visit:{ip or ''}:{path or ''}"
-                cooldown = 15.0
-            elif is_operation:
-                dedupe_raw = f"op:{store_id or phone or ''}:{action}:{path or ''}"
-                cooldown = 5.0
-            else:
-                dedupe_raw = f"{app_id}:{category}:{action}:{path or ''}:{title[:60]}"
-                cooldown = _DEDUPE_WINDOW_SECONDS
+        # Category 2: Batch general in-app events (up to 20) into one concise Telegram message
+        if not is_dedicated and app_id != "tanzim-landing":
+            if len(in_app_batch) < 20:
+                in_app_batch.append({
+                    "title": title,
+                    "action": action,
+                    "metadata": metadata,
+                })
+                batch_meta = {
+                    "store_name": store_name,
+                    "store_id": int(store_id) if store_id else None,
+                    "phone": str(phone) if phone else None,
+                    "device": raw_device,
+                    "app_version": metadata.get("app_version") or context.get("app_version"),
+                    "location": location,
+                    "ip": str(ip) if ip else None,
+                    "thread_id": rule.telegram_thread_id if rule else None,
+                }
+            continue
 
-            dedupe_key = hashlib.sha256(dedupe_raw.encode("utf-8")).hexdigest()[:24]
+        if is_visit:
+            dedupe_raw = f"visit:{ip or ''}:{path or ''}:{action}"
+            cooldown = VISIT_COOLDOWN_SECONDS
+        elif level in {"error", "critical"}:
+            dedupe_raw = f"err:{app_id}:{category}:{action}:{path or ''}:{(message or title)[:80]}"
+            cooldown = SERVER_ERROR_COOLDOWN_SECONDS
+        else:
+            dedupe_raw = f"op:{store_id or phone or ip or ''}:{category}:{action}:{path or ''}"
+            cooldown = OPERATION_COOLDOWN_SECONDS
 
-            if _should_send_alert(dedupe_key, cooldown_seconds=cooldown):
-                thread = threading.Thread(
-                    target=_dispatch_telegram_alert,
-                    kwargs={
-                        "log_id": log_row.id if log_row else 0,
-                        "app_id": app_id,
-                        "level": level,
+        dedupe_key = hashlib.sha256(dedupe_raw.encode("utf-8")).hexdigest()[:24]
+        if _should_send_alert(dedupe_key, cooldown_seconds=cooldown):
+            threading.Thread(
+                target=_dispatch_formatted_alert,
+                kwargs={
+                    "formatter_kwargs": {
                         "category": category,
                         "action": action,
                         "title": title,
                         "message": message,
+                        "level": level,
                         "store_id": int(store_id) if store_id else None,
+                        "store_name": store_name,
                         "phone": str(phone) if phone else None,
                         "ip": str(ip) if ip else None,
                         "location": str(location) if location else None,
+                        "device": raw_device,
                         "path": str(path) if path else None,
-                        "created_at_iso": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
-                        "thread_id": rule.telegram_thread_id if rule else None,
+                        "metadata": metadata,
+                        "context": context,
+                        "created_at": now_utc,
                     },
-                    daemon=True,
-                )
-                thread.start()
+                    "ip": str(ip) if ip else None,
+                    "thread_id": rule.telegram_thread_id if rule else None,
+                },
+                daemon=True,
+            ).start()
+
+    if in_app_batch:
+        dedupe_raw = f"batch:{batch_meta.get('store_id') or batch_meta.get('ip')}:{len(in_app_batch)}:{in_app_batch[0].get('action')}"
+        dedupe_key = hashlib.sha256(dedupe_raw.encode("utf-8")).hexdigest()[:24]
+        if _should_send_alert(dedupe_key, cooldown_seconds=OPERATION_COOLDOWN_SECONDS):
+            threading.Thread(
+                target=_dispatch_batch_alert,
+                kwargs={
+                    "events": in_app_batch,
+                    "store_name": batch_meta.get("store_name"),
+                    "store_id": batch_meta.get("store_id"),
+                    "phone": batch_meta.get("phone"),
+                    "device": batch_meta.get("device"),
+                    "app_version": batch_meta.get("app_version"),
+                    "location": batch_meta.get("location"),
+                    "ip": batch_meta.get("ip"),
+                    "created_at": now_utc,
+                    "thread_id": batch_meta.get("thread_id"),
+                },
+                daemon=True,
+            ).start()
 
     db.commit()
     return accepted_count
