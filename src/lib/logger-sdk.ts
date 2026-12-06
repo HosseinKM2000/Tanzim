@@ -25,6 +25,15 @@ export interface LoggerConfig {
   flushIntervalMs?: number;
 }
 
+const BOT_UA_PATTERN =
+  /bot|crawler|spider|slurp|googlebot|bingbot|yandex|duckduckbot|baiduspider|facebookexternalhit|twitterbot|gptbot|oai-searchbot|chatgpt-user|claudebot|perplexitybot|applebot|bytespider|ccbot|headlesschrome|lighthouse/i;
+
+function isBotTraffic(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (navigator.webdriver) return true;
+  return BOT_UA_PATTERN.test(navigator.userAgent || '');
+}
+
 export class AppLogger {
   private config: LoggerConfig;
   private queue: LogEvent[] = [];
@@ -36,6 +45,7 @@ export class AppLogger {
   }
 
   public log(event: LogEvent): void {
+    if (isBotTraffic()) return;
     const fullEvent: LogEvent = {
       level: 'info',
       ...event,

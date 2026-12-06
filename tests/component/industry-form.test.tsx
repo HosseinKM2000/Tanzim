@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("@/shared/auth/use-auth", () => ({ useAuth: () => ({ user: null, logout: vi.fn() }) }));
 vi.mock("@/features/setting/api/taxonomy.api", () => ({
   getReferenceSectors: async () => [],
   getTaxonomyState: async () => ({ taxonomy_version: null, taxonomy_policy_version: 0, sector_code: null, adopted_at: null, has_historical_inventory_usage: false, adoption_enabled: true }),
@@ -23,15 +24,15 @@ describe("IndustryForm presentation", () => {
 
     expect(screen.getByRole("heading", { name: "حوزه کاری مجموعه" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "فعلاً رد کردن" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "ذخیره و ادامه" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "تأیید و ثبت نهایی حوزه کاری" })).toBeVisible();
   });
 
   it("uses a save-only presentation in settings", () => {
     const { container } = renderForm("settings");
 
-    expect(screen.getByRole("heading", { name: "تغییر حوزه کاری" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "حوزه کاری مجموعه" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "فعلاً رد کردن" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "ذخیره تغییرات" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "تأیید و ثبت نهایی حوزه کاری" })).toBeVisible();
     expect(container.querySelector(".industry-selector-shell")).toHaveAttribute("data-mode", "settings");
     expect(container.querySelector(".industry-selector-form")).toHaveClass("w-full");
   });

@@ -27,12 +27,10 @@ const renderCard = (props: Partial<React.ComponentProps<typeof ProductCard>> = {
 );
 
 describe("product-card selection interaction", () => {
-  it.each(["grid", "comfortable", "compact"] as const)("keeps the %s card body passive and edits from its image", (viewMode) => {
+  it.each(["grid", "comfortable", "compact"] as const)("opens editing from the %s card body", (viewMode) => {
     router.navigate.mockClear();
     const { container } = renderCard({ viewMode });
     fireEvent.click(container.querySelector(".inventory-card")!);
-    expect(router.navigate).not.toHaveBeenCalled();
-    fireEvent.click(container.querySelector(".inventory-card-image, .inventory-compact-image")!);
     expect(router.navigate).toHaveBeenCalledWith({ to: "/inventory/edit", search: { id: 41 } });
   });
 
@@ -83,13 +81,13 @@ describe("product-card selection interaction", () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
-  it("keeps card keyboard interaction limited to selection mode", () => {
+  it("supports keyboard editing and selection", () => {
     const enter = vi.fn();
     const toggle = vi.fn();
     router.navigate.mockClear();
     const view = renderCard({ onEnterSelection: enter, onToggleSelection: toggle });
     fireEvent.keyDown(view.container.querySelector(".inventory-card")!, { key: "Enter" });
-    expect(router.navigate).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledWith({ to: "/inventory/edit", search: { id: 41 } });
     expect(enter).not.toHaveBeenCalled();
     view.rerender(<Theme><ProductCard product={product({ id: 41, custom_label: "چای" })} selectionMode selected onEnterSelection={enter} onToggleSelection={toggle} /></Theme>);
     fireEvent.click(view.container.querySelector(".inventory-card")!);
@@ -101,8 +99,7 @@ describe("product-card selection interaction", () => {
     renderCard({
       product: product({ id: 41, custom_label: "چای", image_url: "opfs://products/tea.webp" }),
     });
-    const imageButton = screen.getByRole("button", { name: "ویرایش چای از تصویر" });
-    fireEvent.click(imageButton);
+    fireEvent.click(screen.getByAltText("چای"));
     expect(router.navigate).toHaveBeenCalledWith({ to: "/inventory/edit", search: { id: 41 } });
   });
 
@@ -110,7 +107,7 @@ describe("product-card selection interaction", () => {
     const toggle = vi.fn();
     router.navigate.mockClear();
     const view = renderCard();
-    fireEvent.click(screen.getByRole("button", { name: "ویرایش چای از تصویر" }));
+    fireEvent.click(view.container.querySelector(".inventory-card-image-trigger")!);
     expect(router.navigate).toHaveBeenCalledOnce();
 
     view.rerender(
@@ -122,7 +119,7 @@ describe("product-card selection interaction", () => {
         />
       </Theme>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "انتخاب چای از تصویر" }));
+    fireEvent.click(view.container.querySelector(".inventory-card-image-trigger")!);
     expect(toggle).toHaveBeenCalledOnce();
     expect(router.navigate).toHaveBeenCalledOnce();
   });
