@@ -5,10 +5,10 @@ import {
   Card,
   Flex,
   RadioGroup,
-  Select,
   Text,
   TextField,
 } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import {
   EyeNoneIcon,
   PlusIcon,

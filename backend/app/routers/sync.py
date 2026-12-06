@@ -1161,6 +1161,15 @@ async def _apply_product_operation(
         if limit is not None and count >= limit:
             raise ValueError("INVENTORY_LIMIT_REACHED")
         catalog = adoption_catalog or _catalog_for_operation(db, current_user, operation)
+        if catalog.is_shared and not is_admin(current_user):
+            catalog_limit = entitlement_for_user(db, current_user, as_of=accepted_at)["limits"]["catalog_items"]
+            if catalog_limit is not None:
+                used_catalog = db.scalar(select(func.count(InventoryItem.id)).where(
+                    InventoryItem.store_id == current_user.store_id,
+                    InventoryItem.is_catalog_backed.is_(True),
+                )) or 0
+                if used_catalog >= catalog_limit:
+                    raise ValueError("CATALOG_LIMIT_REACHED")
         item = InventoryItem(
             store_id=current_user.store_id,
             id=operation.entity_id,

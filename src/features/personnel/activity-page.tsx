@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Box, Card, Flex, Select, Text } from "@radix-ui/themes";
+import { Badge, Box, Card, Flex, Text } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { personnelApi } from "./api";
 import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
 import { ActivityLogIcon } from "@radix-ui/react-icons";

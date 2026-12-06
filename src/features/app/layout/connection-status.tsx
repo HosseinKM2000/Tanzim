@@ -1,4 +1,3 @@
-import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import type { SyncStatus } from "@/shared/lib/infrastructure/sync/sync-status";
 import {
@@ -176,12 +175,6 @@ const ConnectionStatus = () => {
   useEffect(() => () => {
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
   }, []);
-
-  useEffect(() => {
-    if (status.state === "failed" && status.error) {
-      notifySubscriptionRestriction(new Error(status.error));
-    }
-  }, [status.error, status.state]);
 
   const runSync = () => {
     if (!online || status.state === "syncing") return;

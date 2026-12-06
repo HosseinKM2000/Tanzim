@@ -4,7 +4,8 @@ import {
   ExclamationTriangleIcon,
   MixIcon,
 } from "@radix-ui/react-icons";
-import { Box, Checkbox, Flex, RadioCards, Select, Text } from "@radix-ui/themes";
+import { Box, Checkbox, Flex, RadioCards, Text } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { useQuery } from "@tanstack/react-query";
 import { inventoryService } from "@/features/app/inventory/services/inventory-service";
 import { exportKeys } from "@/features/setting/query/query-keys";

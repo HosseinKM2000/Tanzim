@@ -5,6 +5,8 @@ import { notificationService } from "../services/notification.service";
 import { useAppUpdate } from "@/features/app-update/hooks/use-app-update";
 import { useMe } from "@/features/auth/mutations/use-register";
 import { usePermissionManager } from "@/shared/permissions/use-permission-manager";
+import { useSubscriptionUsage } from "@/features/subscription-experience/use-subscription-usage";
+import { subscriptionNotifications } from "@/features/subscription-experience/subscription-notifications";
 
 export function useNotifications() {
   const products = useProducts();
@@ -12,7 +14,8 @@ export function useNotifications() {
   const appUpdate = useAppUpdate();
   const me = useMe();
   const permissionSnapshot = usePermissionManager();
-  const notifications = useMemo(
+  const subscription = useSubscriptionUsage();
+  const otherNotifications = useMemo(
     () => [
       ...notificationService.derivePermissions(permissionSnapshot),
       ...notificationService.deriveBackup(backupStatus),
@@ -23,6 +26,7 @@ export function useNotifications() {
     ],
     [appUpdate, backupStatus, me.data, permissionSnapshot, products.data],
   );
+  const notifications = [...subscriptionNotifications(subscription), ...otherNotifications];
 
   return {
     notifications,

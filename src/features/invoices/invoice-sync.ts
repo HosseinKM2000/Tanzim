@@ -27,9 +27,10 @@ async function push(items: SyncQueueItem[]): Promise<SyncHandlerResult[]> {
         const current = await inventoryRepository.get(value.id);
         if (current) await inventoryRepository.save({ ...current, ...value, status: productStatus(current, value.quantity) });
       }
-    } else if (local && local.status !== "proforma") {
+    } else if (local && local.status !== "proforma" && local.status !== "archived") {
       const effects = item.action === "CREATE" ? local.lines.map((line) => ({ product_id: line.product_id, before: line.before_quantity, after: line.after_quantity })) : local.cancel_effects ?? [];
       for (const effect of item.executionMode === "team" ? [] : effects) {
+        if (effect.product_id == null) continue;
         const current = await inventoryRepository.get(effect.product_id);
         if (current?.quantity === effect.after) await inventoryRepository.save({ ...current, quantity: effect.before, status: productStatus(current, effect.before), updated_at: new Date().toISOString() });
       }

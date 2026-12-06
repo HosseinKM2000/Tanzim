@@ -1,10 +1,11 @@
 import { Button } from "@/shared/ui/button/button";
 import { Form } from "@/shared/ui/form/form";
-import { Box, Dialog, Text, TextArea, TextField } from "@radix-ui/themes";
-import { Building2, MapPin, Phone, Plus, Save, UserRound, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { Box, Dialog, Flex, Text, TextArea, TextField } from "@radix-ui/themes";
+import { Building2, ContactRound, MapPin, Phone, Plus, Save, UserRound, X } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
 
 import type { Counterparty, CounterpartyInput } from "./api";
+import { getContactPicker, readContactCard, type ContactFields } from "./contact-card";
 
 type Props = {
   item: Counterparty | null;
@@ -16,10 +17,14 @@ type Props = {
 
 const EMPTY_FORM: CounterpartyInput = { kind: "person", name: "", phone: null, address: null };
 
-export function CounterpartyFormDialog({ item, initialName, loading, onOpenChange, onSubmit }: Props) {
+export function CounterpartyForm({ item, initialName, loading, onSubmit, onCancel }: Omit<Props, "onOpenChange"> & { onCancel?: () => void }) {
   const [form, setForm] = useState<CounterpartyInput>(() => item
     ? { kind: item.kind, name: item.name, phone: item.phone, address: item.address }
     : { ...EMPTY_FORM, name: initialName ?? "" });
+  const [readingContact, setReadingContact] = useState(false);
+  const [contactError, setContactError] = useState("");
+  const contactFile = useRef<HTMLInputElement>(null);
+  const contactPicker = getContactPicker();
   const editing = item !== null;
   const isDirty = item
     ? form.kind !== item.kind || form.name !== item.name || form.phone !== item.phone || form.address !== item.address
@@ -37,26 +42,49 @@ export function CounterpartyFormDialog({ item, initialName, loading, onOpenChang
     });
   };
 
+  const applyContact = ({ name, phone }: ContactFields) => {
+    if (!name?.trim() && !phone?.trim()) {
+      setContactError("نام یا شماره‌ای برای این مخاطب در دسترس نیست.");
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      name: name?.trim().slice(0, 160) || current.name,
+      phone: phone?.trim().slice(0, 32) || current.phone,
+    }));
+  };
+
+  const pickContact = async () => {
+    if (!contactPicker) return;
+    setReadingContact(true);
+    setContactError("");
+    try {
+      const [contact] = await contactPicker.select(["name", "tel"], { multiple: false });
+      if (contact) applyContact({ name: contact.name?.[0], phone: contact.tel?.[0] });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setContactError("انتخاب مستقیم مخاطب در دسترس نیست. از فایل مخاطب استفاده کنید.");
+      }
+    } finally {
+      setReadingContact(false);
+    }
+  };
+
+  const importContact = async (file: File) => {
+    setReadingContact(true);
+    setContactError("");
+    try {
+      const contact = file.size <= 2 * 1024 * 1024 ? readContactCard(await file.text()) : null;
+      if (contact) applyContact(contact);
+      else setContactError("یک فایل VCF معتبر حاوی یک مخاطب و حداکثر ۲ مگابایت انتخاب کنید.");
+    } catch {
+      setContactError("خواندن فایل مخاطب انجام نشد.");
+    } finally {
+      setReadingContact(false);
+    }
+  };
+
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!loading) onOpenChange(open); }}>
-      <Dialog.Content dir="rtl" maxWidth="500px" className="counterparty-dialog" aria-describedby="counterparty-dialog-description">
-        <div className="counterparty-dialog-handle" aria-hidden="true" />
-        <Dialog.Close>
-          <button type="button" className="counterparty-dialog-close" aria-label="بستن فرم">
-            <X aria-hidden="true" />
-          </button>
-        </Dialog.Close>
-
-        <div className="counterparty-dialog-heading">
-          <span className="counterparty-dialog-icon" aria-hidden="true">{editing ? <Save /> : <Plus />}</span>
-          <div>
-            <Dialog.Title>{editing ? "ویرایش طرف‌حساب" : "افزودن طرف‌حساب"}</Dialog.Title>
-            <Dialog.Description id="counterparty-dialog-description" size="2" color="gray">
-              {editing ? "اطلاعات فرد یا مجموعه را اصلاح کنید." : "اطلاعات طرف‌حساب جدید را وارد کنید."}
-            </Dialog.Description>
-          </div>
-        </div>
-
         <Form onSubmit={submit} isSubmitting={loading} isDirty={isDirty} className="counterparty-dialog-form">
           <fieldset className="counterparty-kind-fieldset">
             <legend>نوع طرف‌حساب</legend>
@@ -80,12 +108,30 @@ export function CounterpartyFormDialog({ item, initialName, loading, onOpenChang
             </div>
           </fieldset>
 
+          <div>
+            <Flex gap="2" wrap="wrap" align="center">
+              {contactPicker && <Button type="button" size="2" variant="soft" disabled={loading || readingContact} onClick={() => void pickContact()}>
+                <ContactRound size={16} aria-hidden="true" /> انتخاب از مخاطبین
+              </Button>}
+              <Button type="button" size="2" variant={contactPicker ? "ghost" : "soft"} disabled={loading || readingContact} onClick={() => contactFile.current?.click()}>
+                ورود فایل مخاطب
+              </Button>
+              <input ref={contactFile} type="file" accept=".vcf,text/vcard,text/x-vcard" aria-label="فایل مخاطب" hidden onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void importContact(file);
+              }} />
+            </Flex>
+            {!contactPicker && <Text as="div" size="1" color="gray" mt="1">یک مخاطب را از برنامه مخاطبین گوشی به‌صورت فایل VCF ذخیره و اینجا انتخاب کنید.</Text>}
+            {contactError && <Text as="div" size="1" color="red" role="alert" mt="1">{contactError}</Text>}
+          </div>
+
           <label className="counterparty-field">
             <span>نام <b aria-hidden="true">*</b></span>
             <TextField.Root
               size="3"
               aria-label="نام طرف‌حساب"
-              autoFocus
+              autoFocus={editing}
               required
               maxLength={160}
               value={form.name}
@@ -130,11 +176,35 @@ export function CounterpartyFormDialog({ item, initialName, loading, onOpenChang
             <Text size="1" color="gray">ثبت نشانی به پیگیری خرید، فروش و ارسال‌ها کمک می‌کند.</Text>
           </label>
 
-          <Button type="submit" className="counterparty-dialog-submit" loading={loading} disabled={!form.name.trim()}>
-            {editing ? <Save aria-hidden="true" /> : <Plus aria-hidden="true" />}
-            {editing ? "ذخیره تغییرات" : "افزودن"}
-          </Button>
+          <div className="counterparty-form-actions">
+            <Button type="submit" className="counterparty-dialog-submit" loading={loading} disabled={!form.name.trim() || readingContact}>
+              {editing ? <Save aria-hidden="true" /> : <Plus aria-hidden="true" />}
+              {editing ? "ذخیره تغییرات" : "افزودن"}
+            </Button>
+            {onCancel && <Button type="button" variant="soft" color="gray" disabled={loading} onClick={onCancel}>انصراف</Button>}
+          </div>
         </Form>
+  );
+}
+
+export function CounterpartyFormDialog({ onOpenChange, ...form }: Props) {
+  return (
+    <Dialog.Root open onOpenChange={(open) => { if (!form.loading) onOpenChange(open); }}>
+      <Dialog.Content dir="rtl" maxWidth="500px" className="counterparty-dialog">
+        <div className="counterparty-dialog-handle" aria-hidden="true" />
+        <Dialog.Close>
+          <button type="button" className="counterparty-dialog-close" aria-label="بستن فرم">
+            <X aria-hidden="true" />
+          </button>
+        </Dialog.Close>
+        <div className="counterparty-dialog-heading">
+          <span className="counterparty-dialog-icon" aria-hidden="true"><Save /></span>
+          <div>
+            <Dialog.Title>ویرایش طرف‌حساب</Dialog.Title>
+            <Dialog.Description size="2" color="gray">اطلاعات فرد یا مجموعه را اصلاح کنید.</Dialog.Description>
+          </div>
+        </div>
+        <CounterpartyForm {...form} />
       </Dialog.Content>
     </Dialog.Root>
   );

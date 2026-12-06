@@ -11,7 +11,7 @@ import { inventoryService } from "../services/inventory-service";
 import type { Product, ProductInput, ProductListParams } from "../types";
 import type { PendingBarcodeInput } from "@/features/barcode/types";
 import type { BulkProductIntent } from "../services/inventory-service";
-import { exportKeys } from "@/features/setting/query/query-keys";
+import { exportKeys, planKeys } from "@/features/setting/query/query-keys";
 import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
 
 function useInvalidateProducts() {
@@ -22,6 +22,8 @@ function useInvalidateProducts() {
 
     queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
     queryClient.invalidateQueries({ queryKey: exportKeys.all });
+    queryClient.invalidateQueries({ queryKey: planKeys.localUsage });
+    queryClient.invalidateQueries({ queryKey: planKeys.usage });
 
     if (networkService.isOnline()) {
       void syncService.sync();

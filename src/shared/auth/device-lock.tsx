@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Badge, Box, Card, Flex, Grid, Select, Text } from "@radix-ui/themes";
+import { Badge, Box, Card, Flex, Grid, Text } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { LockClosedIcon } from "@radix-ui/react-icons";
 import { Button } from "@/shared/ui/button/button";
 import { SwitchInput } from "@/shared/ui/button/toggle-button";

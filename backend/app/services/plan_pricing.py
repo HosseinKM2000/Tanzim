@@ -14,6 +14,11 @@ LOCAL_INVOICE_PLANS = frozenset({"free", "starter", "personal", "pro", "vip"})
 INVOICE_CAPABILITIES = ("invoices.purchase", "invoices.sale")
 
 
+def plan_term_days(duration: int | None, unit: str | None) -> int | None:
+    factor = {"day": 1, "month": 30, "year": 365}.get(unit or "")
+    return duration * factor if duration is not None and duration > 0 and factor is not None else None
+
+
 def price_minor_from_toman(value: int | None) -> int | None:
     if value is None:
         return None

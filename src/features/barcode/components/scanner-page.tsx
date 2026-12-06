@@ -6,12 +6,12 @@ import {
   Dialog,
   Flex,
   Grid,
-  Select,
   SegmentedControl,
   Switch,
   Text,
   TextField,
 } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { CameraIcon, CheckCircledIcon, Cross2Icon, MagnifyingGlassIcon } from "@radix-ui/react-icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";

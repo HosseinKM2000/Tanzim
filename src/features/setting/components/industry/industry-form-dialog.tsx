@@ -146,7 +146,7 @@ export default function IndustryFormDialog({ mode, industry, trigger }: Props) {
             <Text as="div" weight="bold">ابزارهای حوزه کاری</Text>
             <Text as="p" size="2" color="gray" mt="1">راهنمای برنامه همیشه در دسترس می‌ماند. قطع ابزار، داده محلی و صف موجود را حذف نمی‌کند.</Text>
             <Flex direction="column" gap="3" mt="3">
-              {DOMAIN_TOOLS.map((tool) => <Flex key={tool.id} justify="between" align="center" className="rounded-xl border border-[var(--gray-a5)] px-3 py-2">
+              {DOMAIN_TOOLS.filter((tool) => tool.id !== "scanner").map((tool) => <Flex key={tool.id} justify="between" align="center" className="rounded-xl border border-[var(--gray-a5)] px-3 py-2">
                 <Text size="2">{tool.label}</Text>
                 <SwitchInput checked={form.values.tools[tool.id] !== false} onCheckedChange={(checked) => form.setValue("tools", { ...form.values.tools, [tool.id]: checked })} />
               </Flex>)}

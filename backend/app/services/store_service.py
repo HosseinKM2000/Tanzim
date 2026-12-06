@@ -64,8 +64,7 @@ def create_owner_store(db: Session, user: User, store_name: str | None = None) -
     return StoreContext(store, membership, frozenset())
 
 
-def ensure_owner_store(db: Session, user: User) -> StoreContext | None:
-    """Compatibility bridge for databases created before TZ-012."""
+def membership_for_store_context(db: Session, user: User) -> StoreMembership | None:
     memberships = list(db.scalars(
         select(StoreMembership)
         .where(StoreMembership.user_id == user.id)
@@ -76,12 +75,15 @@ def ensure_owner_store(db: Session, user: User) -> StoreContext | None:
     if selected_store_id is not None:
         matched = next((item for item in active_memberships if item.store_id == selected_store_id), None)
         if matched is not None:
-            store = db.get(Store, matched.store_id)
-            if store is not None:
-                return StoreContext(store, matched, _role_permissions(matched.role))
+            return matched
     if len(active_memberships) > 1:
         raise HTTPException(status_code=409, detail="STORE_CONTEXT_AMBIGUOUS")
-    membership = active_memberships[0] if active_memberships else (memberships[0] if memberships else None)
+    return active_memberships[0] if active_memberships else (memberships[0] if memberships else None)
+
+
+def ensure_owner_store(db: Session, user: User) -> StoreContext | None:
+    """Compatibility bridge for databases created before TZ-012."""
+    membership = membership_for_store_context(db, user)
     if membership is not None:
         store = db.get(Store, membership.store_id)
         if store is None:
@@ -186,9 +188,8 @@ def attach_store_context(db: Session, user: User) -> StoreContext | None:
             user.plan = context.store.plan
             user.subscription_started_at = context.store.subscription_started_at
             user.subscription_expires_at = context.store.subscription_expires_at
-    else:
-        user.plan = context.store.plan
-        user.subscription_started_at = context.store.subscription_started_at
-        user.subscription_expires_at = context.store.subscription_expires_at
+    # A member's effective subscription is resolved from the active store.
+    # Copying it onto their persisted user row can overwrite another store's
+    # legacy subscription when that person also owns a store.
     return context
 

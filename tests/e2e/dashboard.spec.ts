@@ -34,6 +34,58 @@ const orderedLabels = [
   "محصولات افزوده‌شده امروز", "محصولات مخفی",
 ];
 
+test("getting-started roadmap fits mobile and desktop and keeps its controls usable", async ({ page }) => {
+  const now = new Date().toISOString();
+  const user = {
+    id: 8801, store_id: 8802, membership_id: 8803, industry_id: 1,
+    username: "roadmap-owner", first_name: "کاربر", last_name: "آزمایشی",
+    is_active: true, is_store_owner: true, role: "USER", plan: "pro",
+    store_operating_mode: "solo", store_policy_version: 1,
+  };
+  const entitlement = {
+    user_id: user.id, store_id: user.store_id, plan: "pro", label: "بیزینس",
+    account_status: "active", status: "active", started_at: null, expires_at: null,
+    server_time: now, synced_at: now,
+    capabilities: { "inventory.read": true, "inventory.write": true, "categories.write": true, sync: false },
+    limits: { inventory_items: 15000 },
+  };
+  await page.addInitScript(({ user, entitlement, now }) => {
+    localStorage.setItem("access_token", JSON.stringify("synthetic-roadmap-token"));
+    localStorage.setItem("inventory-last-user", JSON.stringify(user));
+    localStorage.setItem(`inventory-entitlement-v2:${user.id}:${user.store_id}`, JSON.stringify({
+      ...entitlement, verified_at: now, captured_at_ms: Date.now(), last_observed_at_ms: Date.now(),
+    }));
+  }, { user, entitlement, now });
+  await page.route(url => url.pathname.startsWith("/api/"), route => {
+    const path = new URL(route.request().url()).pathname;
+    const body = path === "/api/auth/me" ? user
+      : path === "/api/health" ? { status: "ok", database: "connected" }
+      : path === "/api/plans/current" ? entitlement
+      : path === "/api/categories" ? []
+      : path === "/api/sync/changes" ? { cursor: 0, changes: [] }
+      : null;
+    return route.fulfill({ status: body === null ? 404 : 200, json: body ?? { detail: "Not Found" } });
+  });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/dashboard");
+    const roadmap = page.getByRole("region", { name: "نقشه راه شروع فعالیت" });
+    await expect(roadmap).toBeVisible();
+    await expect(roadmap.locator(".getting-started__step")).toHaveCount(5);
+    await expect(roadmap.locator(".getting-started__segments > span")).toHaveCount(5);
+    const fits = await roadmap.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return [...element.querySelectorAll(".getting-started__step, .getting-started__footer")]
+        .every((child) => child.getBoundingClientRect().right <= bounds.right + 1);
+    });
+    expect(fits).toBe(true);
+    await roadmap.getByRole("button", { name: "بعداً انجام می‌دهم" }).click();
+    await expect(roadmap.locator(".getting-started__step")).toHaveCount(0);
+    await roadmap.getByRole("button", { name: "نمایش مراحل" }).click();
+    await expect(roadmap.locator(".getting-started__step")).toHaveCount(5);
+  }
+});
+
 test("dashboard order is identical at mobile and desktop widths", async ({ page }) => {
   await seedAuthenticatedUser(page);
   for (const viewport of [{ width: 390, height: 640 }, { width: 1440, height: 900 }]) {

@@ -1,5 +1,15 @@
 import SubscriptionSettings from "@/features/setting/components/subscription";
 import { createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/setting/subscription")({ component: SubscriptionPage });
-function SubscriptionPage() { return <SubscriptionSettings />; }
+export const Route = createFileRoute("/setting/subscription")({
+  validateSearch: (search: Record<string, unknown>): { plan?: string; renew?: true; dp_id?: string } => ({
+    plan: typeof search.plan === "string" ? search.plan : undefined,
+    renew: search.renew === true ? true : undefined,
+    dp_id: typeof search.dp_id === "string" ? search.dp_id : undefined,
+  }),
+  component: SubscriptionPage,
+});
+function SubscriptionPage() {
+  const { plan, renew, dp_id } = Route.useSearch();
+  return <SubscriptionSettings selectedPlan={plan} renew={renew} paymentId={dp_id} />;
+}

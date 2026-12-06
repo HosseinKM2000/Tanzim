@@ -33,6 +33,7 @@ vi.mock("@/shared/access/access-state", () => ({
     user: mocks.user,
     requireWrite: mocks.requireWrite,
     requireInventoryCapacity: mocks.requireInventoryCapacity,
+    requireCatalogCapacity: vi.fn(),
   },
 }));
 vi.mock("@/shared/lib/infrastructure/media/image.service", () => ({
@@ -101,7 +102,7 @@ describe("local-first inventory service", () => {
     await expect(inventoryService.createMany([duplicateExisting, first, repeated])).resolves.toEqual([
       expect.objectContaining({ id: first.id, catalog_product_id: 10 }),
     ]);
-    expect(mocks.requireInventoryCapacity).toHaveBeenCalledWith(2);
+    expect(mocks.requireInventoryCapacity).toHaveBeenCalledWith(1, 1);
     expect(mocks.save).toHaveBeenCalledOnce();
     expect(mocks.enqueue).toHaveBeenCalledOnce();
   });
@@ -384,10 +385,10 @@ describe("local-first inventory service", () => {
     const second = product({ id: 2, version: 1, price: 250, category_id: null, low_stock_alert: false, low_stock_threshold: 3, label_ids: [8] });
     mocks.get.mockImplementation((id: number) => Promise.resolve(id === 1 ? first : second));
     mocks.save.mockResolvedValue(undefined);
-    const updated = await inventoryService.bulkUpdate([1, 2, 2], { priceIncrease: 50, lowStockAlert: false });
+    const updated = await inventoryService.bulkUpdate([1, 2, 2], { priceIncreasePercent: 50, lowStockAlert: false });
     expect(updated).toHaveLength(2);
     expect(updated[0]).toMatchObject({ price: 150, sale_price: 150, purchase_price: 60, category_id: 4, low_stock_alert: false, low_stock_threshold: 7, label_ids: [9] });
-    expect(updated[1]).toMatchObject({ price: 300, category_id: null, low_stock_alert: false, low_stock_threshold: 3, label_ids: [8] });
+    expect(updated[1]).toMatchObject({ price: 375, category_id: null, low_stock_alert: false, low_stock_threshold: 3, label_ids: [8] });
     expect(mocks.enqueue).toHaveBeenCalledTimes(2);
     expect(mocks.enqueue).toHaveBeenNthCalledWith(1, "product", 1, "UPDATE", expect.objectContaining({ price: 150 }));
   });
@@ -397,7 +398,7 @@ describe("local-first inventory service", () => {
     mocks.get.mockResolvedValue(localOnly);
     mocks.save.mockResolvedValue(undefined);
 
-    await inventoryService.bulkUpdate([localOnly.id], { priceIncrease: 25 });
+    await inventoryService.bulkUpdate([localOnly.id], { priceIncreasePercent: 25 });
 
     expect(mocks.enqueue).toHaveBeenCalledWith(
       "product",
@@ -433,7 +434,7 @@ describe("local-first inventory service", () => {
     mocks.getAll.mockImplementation(() => Promise.resolve([stored]));
     mocks.save.mockImplementation((next) => { stored = next; return Promise.resolve(); });
 
-    await inventoryService.bulkUpdate([6], { priceIncrease: 100, lowStockThreshold: 0 });
+    await inventoryService.bulkUpdate([6], { priceIncreasePercent: 20, lowStockThreshold: 0 });
     await expect(inventoryService.getAll({ category_id: 4 })).resolves.toHaveLength(1);
     expect(stored).toMatchObject({
       id: 6, category_id: 4, price: 600, quantity: 9, label_ids: [7],
@@ -446,8 +447,8 @@ describe("local-first inventory service", () => {
   });
 
   it("rejects empty and unsafe bulk changes without writing", async () => {
-    await expect(inventoryService.bulkUpdate([1], { priceIncrease: 0 })).rejects.toThrow();
-    await expect(inventoryService.bulkUpdate([1], { priceIncrease: Number.MAX_SAFE_INTEGER + 1 })).rejects.toThrow();
+    await expect(inventoryService.bulkUpdate([1], { priceIncreasePercent: 0 })).rejects.toThrow();
+    await expect(inventoryService.bulkUpdate([1], { priceIncreasePercent: Number.MAX_SAFE_INTEGER + 1 })).rejects.toThrow();
     expect(mocks.save).not.toHaveBeenCalled();
   });
 });

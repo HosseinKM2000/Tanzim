@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ..config import settings
-from ..deps import CurrentProductReader, DbSession
+from ..deps import CurrentProductReader, DbSession, require_capability
 from ..services.ocr_service import match_products_to_inventory, parse_ocr_text, request_dongi_ocr
 from ..services.store_authorization import StorePermission, effective_permissions
 from ..services.store_service import active_store_context
@@ -27,6 +27,7 @@ def process_product_import_ocr(
     permissions = effective_permissions(active_store_context(db, current_user))
     if StorePermission.IMPORT_USE.value not in permissions:
         raise HTTPException(403, detail=f"PERMISSION_REQUIRED:{StorePermission.IMPORT_USE.value}")
+    require_capability(db, current_user, "import.xlsx")
     if not settings.DONGI_OCR_TOKEN:
         raise HTTPException(503, detail="OCR_PROVIDER_NOT_CONFIGURED")
 
