@@ -72,7 +72,7 @@ export function ProductCard({
   const canDelete = canWrite && hasPermission("products.delete");
   const canAdjustQuantity = canWrite && hasPermission("products.quantity.change");
   const canViewSalePrice = hasPermission("products.sale_price.view");
-  const canAdjustPrice = canWrite && canViewSalePrice && accessState.hasStorePermission("products.sale_price.change");
+  const canAdjustPrice = canWrite && canViewSalePrice && hasPermission("products.sale_price.change");
   const canViewPurchasePrice = hasPermission("products.purchase_price.view");
   const status = STATUS_META[product.status];
   const packaging = packagingOf(product.catalog_product);
@@ -105,7 +105,7 @@ export function ProductCard({
   const isCardInteractive = selectionMode || canEdit;
   const [quickEditScope, setQuickEditScope] = useState<string | null>(null);
   const canSwipe = showActions && !selectionMode
-    && (canAdjustPrice || (canAdjustQuantity && accessState.hasStorePermission("products.quantity.change")));
+    && (canAdjustPrice || canAdjustQuantity);
   const swipe = useCardSwipe(canSwipe ? () => setQuickEditScope(productEditScope()) : null);
 
   const pointerBindings = {
@@ -210,7 +210,7 @@ export function ProductCard({
       product={product}
       name={name}
       scope={quickEditScope}
-      canChangeQuantity={canAdjustQuantity && accessState.hasStorePermission("products.quantity.change")}
+      canChangeQuantity={canAdjustQuantity}
       canChangePrice={canAdjustPrice}
       onClose={() => setQuickEditScope(null)}
     />

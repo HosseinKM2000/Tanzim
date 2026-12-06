@@ -67,6 +67,7 @@ describe("navigation metadata", () => {
       "/setting/backup",
       "/setting/subscription",
       "/setting/update",
+      "/setting/support",
     ]);
     expect(toolsNavigationItems.map((item) => item.to)).toEqual([
       "/tools/invoices",
