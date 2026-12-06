@@ -1,4 +1,5 @@
-import { Callout, Dialog, Flex, Grid, Select, Switch, Text, TextField } from "@radix-ui/themes";
+import { Callout, Dialog, Flex, Grid, Switch, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { ReaderIcon } from "@radix-ui/react-icons";
 import { useEffect, useMemo, useState } from "react";
 

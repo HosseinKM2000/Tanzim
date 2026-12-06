@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { LayersIcon, LockClosedIcon, MagnifyingGlassIcon, MixerHorizontalIcon, PlusIcon, ReloadIcon } from "@radix-ui/react-icons";
-import { Badge, Box, Callout, Card, Flex, Select, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Badge, Box, Callout, Card, Flex, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";

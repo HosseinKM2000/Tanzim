@@ -1,7 +1,8 @@
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { BarChartIcon, InfoCircledIcon, LightningBoltIcon } from "@radix-ui/react-icons";
-import { Box, Card, Checkbox, Dialog, Flex, Grid, Select, Switch, Text, TextArea, TextField } from "@radix-ui/themes";
+import { Box, Card, Checkbox, Dialog, Flex, Grid, Switch, Text, TextArea, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useCreatePlan, useEntitlementRegistry, useUpdatePlan } from "../../mutations/use-admin";

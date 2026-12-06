@@ -2,7 +2,8 @@ import { inventoryService } from "@/features/app/inventory/services/inventory-se
 import { accessState } from "@/shared/access/access-state";
 import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-storage";
 import { useQuery } from "@tanstack/react-query";
-import { Callout, Card, Flex, Grid, Select, Spinner, Text } from "@radix-ui/themes";
+import { Callout, Card, Flex, Grid, Spinner, Text } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { useState } from "react";
 import { BanknoteArrowDown, BanknoteArrowUp, ChartNoAxesCombined, CircleAlert, PackageSearch } from "lucide-react";
 import { calculateFinancialInsights, formatToman } from "../services/financial-insights";

@@ -128,6 +128,60 @@ async function seedMixedCompactProducts(page: Page) {
   });
 }
 
+test("category dropdown keeps its height while options scroll", async ({ page }) => {
+  const timestamp = new Date().toISOString();
+  const user = {
+    id: 7405, store_id: 7415, membership_id: 7425, industry_id: 1, username: "qa-select",
+    first_name: "QA", last_name: "Select", is_active: true, is_store_owner: true, role: "USER",
+    plan: "pro", store_operating_mode: "solo", store_policy_version: 1,
+  };
+  const entitlement = {
+    user_id: user.id, store_id: user.store_id, plan: "pro", label: "Pro", status: "active", account_status: "active",
+    started_at: null, expires_at: null, synced_at: timestamp, server_time: timestamp,
+    capabilities: { "inventory.read": true, "inventory.write": true, sync: false }, limits: { inventory_items: 100 },
+  };
+  const categories = Array.from({ length: 36 }, (_, index) => ({
+    id: 9500 + index, name: `دسته آزمایشی ${index}`, is_active: true, description: "",
+    created_at: timestamp, updated_at: timestamp,
+  }));
+  await page.addInitScript(({ user, entitlement, timestamp }) => {
+    localStorage.setItem("access_token", JSON.stringify("synthetic-select-token"));
+    localStorage.setItem("inventory-last-user", JSON.stringify(user));
+    localStorage.setItem(`inventory-entitlement-v2:${user.id}:${user.store_id}`, JSON.stringify({
+      ...entitlement, verified_at: timestamp, captured_at_ms: Date.now(), last_observed_at_ms: Date.now(),
+    }));
+  }, { user, entitlement, timestamp });
+  await page.route(url => url.pathname.startsWith("/api/"), (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/auth/me": return route.fulfill({ json: user });
+      case "/api/health": return route.fulfill({ json: { status: "ok", database: "connected" } });
+      case "/api/plans/current": return route.fulfill({ json: entitlement });
+      case "/api/categories": return route.fulfill({ json: categories });
+      default: return route.fulfill({ status: 404, json: { detail: "Not Found" } });
+    }
+  });
+  await page.goto("/inventory/list");
+  const filters = page.getByRole("button", { name: "فیلترها", exact: true });
+  if ((page.viewportSize()?.width ?? 0) <= 760) await filters.click();
+  const selector = page.locator(".inventory-category-control .rt-SelectTrigger:visible").first();
+  await selector.click();
+  const menu = page.getByRole("listbox");
+  const viewport = menu.locator(".rt-SelectViewport");
+  await expect(menu.getByRole("option")).toHaveCount(37);
+  // offsetHeight measures layout without the popup's entrance animation.
+  const readHeight = () => menu.evaluate((element) => (element as HTMLElement).offsetHeight);
+  const before = await readHeight();
+  const box = (await viewport.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await readHeight()).toBe(before);
+  await page.keyboard.press("End");
+  await expect(menu.getByRole("option").last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+});
+
 function boxesOverlap(first: { x: number; y: number; width: number; height: number }, second: { x: number; y: number; width: number; height: number }) {
   return first.x < second.x + second.width
     && first.x + first.width > second.x

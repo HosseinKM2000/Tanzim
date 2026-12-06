@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Box, IconButton, Select, Text, TextField } from "@radix-ui/themes";
+import { Badge, Box, IconButton, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import {
   AvatarIcon,
   ClipboardCopyIcon,

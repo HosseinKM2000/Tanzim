@@ -16,7 +16,8 @@ import {
   X,
 } from "lucide-react";
 
-import { Dialog, IconButton, Select, Switch, Text } from "@radix-ui/themes";
+import { Dialog, IconButton, Switch, Text } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { useState } from "react";
 import { AddProductMenu } from "./add-product-menu";
 

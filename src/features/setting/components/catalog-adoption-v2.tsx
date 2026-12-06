@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, Box, Button, Callout, Card, Flex, Grid, Select, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Badge, Box, Button, Callout, Card, Flex, Grid, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { ArrowRightIcon, ClipboardIcon, ImageIcon, MagnifyingGlassIcon, PlusIcon, StackIcon } from "@radix-ui/react-icons";
 import { toast } from "sonner";
 

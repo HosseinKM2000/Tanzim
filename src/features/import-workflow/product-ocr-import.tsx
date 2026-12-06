@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CameraIcon, CheckCircledIcon, ImageIcon, UploadIcon } from "@radix-ui/react-icons";
-import { Badge, Box, Callout, Card, Flex, Select, Text, TextField } from "@radix-ui/themes";
+import { Badge, Box, Callout, Card, Flex, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 
 import { inventoryService } from "@/features/app/inventory/services/inventory-service";
 import type { Product } from "@/features/app/inventory/types";

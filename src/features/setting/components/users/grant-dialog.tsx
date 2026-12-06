@@ -1,6 +1,7 @@
 import type { AdminUser } from "@/features/auth/types";
 import { Button } from "@/shared/ui/button/button";
-import { Dialog, Flex, Select, Text, TextArea, TextField } from "@radix-ui/themes";
+import { Dialog, Flex, Text, TextArea, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useCreateStorePlanGrant } from "../../mutations/use-admin";
