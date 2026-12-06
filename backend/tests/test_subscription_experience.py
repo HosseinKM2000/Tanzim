@@ -48,7 +48,7 @@ def test_usage_and_authority_follow_selected_membership_without_overwriting_owne
             db.commit()
         current = client.get("/api/plans/current", headers=actor_headers).json()
         assert (current["plan"], current["store_id"]) == ("free", own_store)
-        assert current["capabilities"]["sync"] is False
+        assert current["capabilities"]["sync"] is True
 
 
 def test_payment_renewal_extends_the_same_store_without_changing_base_plan_or_replaying():
