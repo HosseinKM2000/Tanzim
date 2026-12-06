@@ -64,6 +64,7 @@ async function openCounterparties(page: Page) {
   await page.goto("/tools/counterparties");
   await entitlementVerified;
   await page.reload();
+  return records;
 }
 
 test("counterparty workspace creates, edits, searches and deletes online records", async ({ page }) => {
@@ -121,4 +122,44 @@ test("counterparty workspace creates, edits, searches and deletes online records
   await page.getByRole("button", { name: "حذف", exact: true }).click();
   await expect(page.getByText("فروشگاه سپهر نو", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test("phone contact picker prefills a single counterparty and waits for confirmation", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "contacts", {
+      value: {
+        async select(fields: string[], options: { multiple: boolean }) {
+          if (fields.join(",") !== "name,tel" || options.multiple) throw new Error("Unexpected contact fields");
+          return [{ name: ["علی آزمایشی"], tel: ["+989121234567"] }];
+        },
+      },
+    });
+  });
+  const records = await openCounterparties(page);
+  await page.getByRole("tab", { name: "افزودن", exact: true }).click();
+  await page.getByRole("button", { name: "انتخاب از مخاطبین" }).click();
+  await expect(page.getByLabel("نام طرف‌حساب")).toHaveValue("علی آزمایشی");
+  await expect(page.getByLabel("تلفن طرف‌حساب")).toHaveValue("+989121234567");
+  expect(records).toHaveLength(0);
+  await page.getByRole("tabpanel", { name: "افزودن" }).getByRole("button", { name: "افزودن" }).click();
+  await expect(page.getByText("علی آزمایشی", { exact: true })).toBeVisible();
+  expect(records[0]).toMatchObject({ name: "علی آزمایشی", phone: "+989121234567" });
+});
+
+test("a single vCard prefills the form when direct contact access is unavailable", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "contacts", { value: undefined }));
+  const records = await openCounterparties(page);
+  await page.getByRole("tab", { name: "افزودن", exact: true }).click();
+  await expect(page.getByRole("button", { name: "انتخاب از مخاطبین" })).toHaveCount(0);
+  const card = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:سپهر\r\n  آزمایشی\r\nitem1.TEL;TYPE=CELL:tel:+989123456789\r\nEND:VCARD\r\n";
+  const input = page.getByLabel("فایل مخاطب", { exact: true });
+  await input.setInputFiles({ name: "multiple.vcf", mimeType: "text/vcard", buffer: Buffer.from(card + card) });
+  await expect(page.getByRole("alert").filter({ hasText: "یک فایل VCF معتبر" })).toBeVisible();
+  await expect(page.getByLabel("نام طرف‌حساب")).toHaveValue("");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "ورود فایل مخاطب" }).click();
+  await (await chooser).setFiles({ name: "single.vcf", mimeType: "text/vcard", buffer: Buffer.from(card) });
+  await expect(page.getByLabel("نام طرف‌حساب")).toHaveValue("سپهر آزمایشی");
+  await expect(page.getByLabel("تلفن طرف‌حساب")).toHaveValue("+989123456789");
+  expect(records).toHaveLength(0);
 });
