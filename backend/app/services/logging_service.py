@@ -6,46 +6,86 @@ import logging
 import threading
 import time
 import urllib.request
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import AppLog
+from ..models import AppLog, Store
+from .central_logger_service import (
+    OPERATION_COOLDOWN_SECONDS,
+    SERVER_ERROR_COOLDOWN_SECONDS,
+    detect_device,
+    format_activity_message,
+    format_fa_number,
+    format_tehran_time,
+    resolve_ip_location,
+    to_fa_digits,
+)
 
 logger = logging.getLogger("tanzim.app")
 
 _DEDUPE_LOCK = threading.Lock()
-_RECENT_ALERTS: dict[str, float] = {}
-_DEDUPE_WINDOW_SECONDS = 60.0
+_RECENT_ALERTS: dict[str, tuple[float, int]] = {}
 
-_LEVEL_EMOJI = {
-    "critical": "🔴 بحرانی (CRITICAL)",
-    "error": "🚨 خطای سرور (ERROR)",
-    "warn": "⚠️ هشدار (WARNING)",
-    "warning": "⚠️ هشدار (WARNING)",
-    "info": "ℹ️ اطلاع (INFO)",
+_FIELD_EMOJI_MAP: dict[str, str] = {
+    "شماره": "📞",
+    "شماره موبایل": "📞",
+    "موبایل": "📞",
+    "تلفن": "📞",
+    "فروشگاه": "🏪",
+    "نام فروشگاه": "🏪",
+    "مدیر": "👤",
+    "نام مدیر": "👤",
+    "کاربر": "👤",
+    "مشتری": "👤",
+    "نقش": "🏷️",
+    "نقش ثبت‌شده": "🏷️",
+    "کانال": "📡",
+    "کانال ارسال": "📡",
+    "وضعیت": "👤",
+    "مبلغ": "💰",
+    "مبلغ کل": "💰",
+    "مبلغ خالص پرداختی": "💵",
+    "تعداد اقلام": "📦",
+    "اقلام خرید": "📦",
+    "نحوه پرداخت": "💳",
+    "شرکت پخش": "🏢",
+    "شماره فاکتور": "📋",
+    "شماره سفارش": "📋",
+    "پلن": "💎",
+    "پیگیری": "🔎",
+    "تأییدکننده": "👤",
+    "مسیر": "⚠️",
+    "صفحه": "🌐",
+    "آدرس/صفحه": "📍",
+    "پیام خطا": "❌",
+    "علت خطا": "⚠️",
+    "دستگاه": "📱",
+    "موقعیت": "📍",
+    "آی‌پی": "🌐",
+    "کد معرف": "🎁",
+    "زمان پردازش": "⏱️",
+    "نسخه اپلیکیشن": "📦",
+    "تریس": "🔍",
+    "استک": "🥞",
+    "ارجاع‌دهنده": "🔗",
+    "منبع کمپین": "🎯",
 }
 
-TEHRAN_TZ = timezone(timedelta(hours=3, minutes=30))
 
-
-def _now_tehran_str() -> str:
-    now_tehran = datetime.now(TEHRAN_TZ)
-    return now_tehran.strftime("%Y-%m-%d %H:%M:%S (ایران)")
-
-
-def _should_send_alert(dedupe_key: str, cooldown_seconds: float = _DEDUPE_WINDOW_SECONDS) -> bool:
+def _should_send_alert(dedupe_key: str, cooldown_seconds: float = SERVER_ERROR_COOLDOWN_SECONDS) -> bool:
     now = time.monotonic()
     with _DEDUPE_LOCK:
-        expired = [key for key, ts in _RECENT_ALERTS.items() if now - ts > cooldown_seconds * 4]
-        for key in expired:
-            _RECENT_ALERTS.pop(key, None)
-        last = _RECENT_ALERTS.get(dedupe_key)
-        if last is not None and now - last < cooldown_seconds:
+        expired = [k for k, (ts, _) in _RECENT_ALERTS.items() if now - ts > max(cooldown_seconds * 4, 300.0)]
+        for k in expired:
+            _RECENT_ALERTS.pop(k, None)
+        entry = _RECENT_ALERTS.get(dedupe_key)
+        if entry is not None and now - entry[0] < cooldown_seconds:
+            _RECENT_ALERTS[dedupe_key] = (entry[0], entry[1] + 1)
             return False
-        _RECENT_ALERTS[dedupe_key] = now
+        _RECENT_ALERTS[dedupe_key] = (now, 1)
         return True
 
 
@@ -76,6 +116,23 @@ def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | N
         logger.warning("telewhat relay delivery failed: %s", exc)
 
 
+def _format_field_line(label: str, val: Any) -> str | None:
+    if val is None:
+        return None
+    raw = str(val).strip()
+    if not raw:
+        return None
+    clean_label = label.strip()
+    # If caller already prefixed label with an emoji, keep it; otherwise pick matching emoji
+    first_cp = ord(clean_label[0]) if clean_label else 0
+    if first_cp > 0x2000:
+        return f"{clean_label}: {raw}"
+    emoji = _FIELD_EMOJI_MAP.get(clean_label, "📌")
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and clean_label in {"مبلغ", "مبلغ کل", "تعداد اقلام"}:
+        raw = format_fa_number(val)
+    return f"{emoji} {clean_label}: {raw}"
+
+
 def send_telewhat_alert(
     *,
     level: str,
@@ -88,57 +145,62 @@ def send_telewhat_alert(
     path: str | None = None,
     status_code: int | None = None,
     details: dict[str, Any] | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
     dedupe: bool = True,
     target: str | None = None,
     relay_url: str | None = None,
 ) -> None:
-    """Deliver a structured Tanzim log alert to Telegram via telewhat asynchronously."""
+    """Deliver a standardized Persian Activity Logger alert to Telegram via telewhat asynchronously."""
     if settings.ENVIRONMENT == "test":
         return
+
+    is_server_error = level.lower() in {"error", "critical"} or (status_code is not None and status_code >= 500)
+    cooldown = SERVER_ERROR_COOLDOWN_SECONDS if is_server_error else OPERATION_COOLDOWN_SECONDS
+
     if dedupe:
         key_raw = f"{level}:{source}:{event}:{path or ''}:{status_code or ''}:{message[:120]}"
         key = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()[:24]
-        if not _should_send_alert(key):
+        if not _should_send_alert(key, cooldown_seconds=cooldown):
             return
 
-    badge = _LEVEL_EMOJI.get(level.lower(), "🔵 اطلاع")
-    lines = [
-        f"{badge} | سامانه تنظیم ({source})",
-        "━━━━━━━━━━━━━━━━━━━━━",
-        f"📌 رویداد: {event}",
-        f"💬 پیام: {message}",
-    ]
-    meta_parts: list[str] = []
-    if path:
-        meta_parts.append(f"مسیر: {path}")
-    if status_code is not None:
-        meta_parts.append(f"کد وضعیت: {status_code}")
-    if user_id is not None:
-        meta_parts.append(f"شناسه کاربر: {user_id}")
-    if store_id is not None:
-        meta_parts.append(f"فروشگاه: {store_id}")
-    if meta_parts:
-        lines.append(" | ".join(meta_parts))
-    if request_id:
-        lines.append(f"شناسه درخواست: {request_id}")
-    if details:
-        try:
-            compact = json.dumps(details, ensure_ascii=False)
-            if len(compact) > 500:
-                compact = compact[:500] + "..."
-            lines.append(f"جزئیات: {compact}")
-        except Exception:
-            pass
-    lines.append(f"🕒 زمان: {_now_tehran_str()}")
-    body = "\n".join(lines)
+    meta: dict[str, Any] = dict(details) if isinstance(details, dict) else {}
+    if status_code is not None and "status_code" not in meta:
+        meta["status_code"] = status_code
+    if request_id and "request_id" not in meta:
+        meta["request_id"] = request_id
 
-    thread = threading.Thread(target=_post_telewhat_sync, args=(body, target, relay_url), daemon=True)
-    thread.start()
+    category = "server_error" if is_server_error and source != "frontend" else (
+        "frontend" if source == "frontend" else "general"
+    )
+    action = "http_500" if is_server_error and source != "frontend" else event
+    now_utc = datetime.now(timezone.utc)
+
+    def _run() -> None:
+        loc = resolve_ip_location(ip_address) if ip_address else None
+        body = format_activity_message(
+            category=category,
+            action=action,
+            title=message if not is_server_error else "خطای سرور (HTTP 500)",
+            message=message,
+            level=level,
+            store_id=store_id,
+            phone=meta.get("phone"),
+            ip=ip_address,
+            location=loc,
+            device=user_agent,
+            path=path,
+            metadata=meta,
+            created_at=now_utc,
+        )
+        _post_telewhat_sync(body, target, relay_url)
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def send_shagerd_telegram_alert(
     *,
-    event_type: str,  # "signup", "login", "admin", "inventory", "error", "test"
+    event_type: str,  # "signup", "login", "otp", "sale", "purchase", "ocr", "payment", "admin", "inventory", "error", "test"
     title: str,
     fields: dict[str, Any],
     level: str = "info",
@@ -152,10 +214,17 @@ def send_shagerd_telegram_alert(
     status_code: int | None = None,
     request_id: str | None = None,
     source: str | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
 ) -> None:
-    """Send beautiful Shagerd-style formatted Telegram cards and persist an AppLog row."""
+    """Send standardized Persian emoji-formatted Telegram activity alerts and persist an AppLog row."""
     resolved_source = (source or ("telegram" if event_type == "test" else "backend")).strip()
+    store_name: str | None = None
     if db is not None:
+        if store_id:
+            st = db.get(Store, store_id)
+            if st:
+                store_name = st.name
         summary_parts = [f"{k}: {v}" for k, v in fields.items() if v is not None and str(v).strip()]
         record_app_log(
             db,
@@ -169,6 +238,8 @@ def send_shagerd_telegram_alert(
             path=path,
             status_code=status_code,
             details=fields,
+            ip_address=ip_address,
+            user_agent=user_agent,
             notify_telegram=False,
         )
 
@@ -188,39 +259,62 @@ def send_shagerd_telegram_alert(
         except Exception:
             pass
 
+    is_err = event_type.lower() == "error" or level.lower() in {"error", "critical"}
     if dedupe:
         key_raw = f"shagerd:{event_type}:{title}:{path or ''}:{status_code or ''}"
         key = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()[:24]
-        if not _should_send_alert(key):
+        cooldown = SERVER_ERROR_COOLDOWN_SECONDS if is_err else OPERATION_COOLDOWN_SECONDS
+        if not _should_send_alert(key, cooldown_seconds=cooldown):
             return
 
     icons = {
         "signup": "🎉",
+        "register": "🎉",
         "login": "🔑",
         "otp": "📲",
-        "admin": "🛡",
+        "sale": "🛒",
+        "purchase": "📥",
+        "ocr": "📷",
+        "ai_chat": "🤖",
+        "admin": "🛡️",
         "inventory": "📦",
         "error": "🚨",
+        "client_error": "⚠️",
         "test": "🔔",
         "payment": "💳",
     }
     icon = icons.get(event_type.lower(), "📢")
+    now_utc = datetime.now(timezone.utc)
+    clean_title = title.strip()
+    header = clean_title if (clean_title and ord(clean_title[0]) > 0x2000) else f"{icon} {clean_title}"
 
-    lines = [
-        f"{icon} {title} | سامانه تنظیم",
-        "━━━━━━━━━━━━━━━━━━━━━",
-    ]
-    if "سورس" not in fields:
-        lines.append(f"▫️ سورس: {resolved_source}")
-    for label, val in fields.items():
-        if val is not None and str(val).strip():
-            lines.append(f"▫️ {label}: {val}")
+    ip_val = ip_address or fields.get("آی‌پی") or fields.get("ip")
+    ua_val = user_agent or fields.get("دستگاه") or fields.get("ua")
 
-    lines.append(f"🕒 زمان: {_now_tehran_str()}")
-    body = "\n".join(lines)
+    def _run() -> None:
+        lines = [header]
+        if store_name and "فروشگاه" not in fields and "نام فروشگاه" not in fields:
+            lines.append(f"🏪 فروشگاه: {store_name}")
+        for label, val in fields.items():
+            if label in {"سورس", "ip", "ua"}:
+                continue
+            formatted = _format_field_line(label, val)
+            if formatted:
+                lines.append(formatted)
+        if ua_val and "دستگاه" not in fields:
+            dev = detect_device(str(ua_val))
+            if dev:
+                lines.append(f"📱 دستگاه: {dev}")
+        if ip_val and "موقعیت" not in fields:
+            loc = resolve_ip_location(str(ip_val))
+            if loc:
+                lines.append(f"📍 موقعیت: {loc}")
+        if ip_val and "آی‌پی" not in fields:
+            lines.append(f"🌐 آی‌پی: {ip_val}")
+        lines.append(f"⏰ ساعت: {format_tehran_time(now_utc)}")
+        _post_telewhat_sync("\n".join(lines), target, relay_url)
 
-    thread = threading.Thread(target=_post_telewhat_sync, args=(body, target, relay_url), daemon=True)
-    thread.start()
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def record_app_log(
@@ -300,6 +394,8 @@ def record_app_log(
             path=path,
             status_code=status_code,
             details=details,
+            ip_address=ip_address,
+            user_agent=user_agent,
             dedupe=dedupe_telegram,
         )
     return row
