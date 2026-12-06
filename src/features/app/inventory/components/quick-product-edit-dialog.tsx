@@ -1,4 +1,5 @@
-import { Dialog, Flex, Text, TextField } from "@radix-ui/themes";
+import { Dialog, Text } from "@radix-ui/themes";
+import { Boxes, Check, Coins, Package, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { accessState } from "@/shared/access/access-state";
@@ -8,6 +9,7 @@ import { productQuantityError } from "../domain/inventory-quantity";
 import { productPriceError } from "../domain/product-validation";
 import { useUpdateProduct } from "../mutations/use-products";
 import type { Product, ProductInput } from "../types";
+import "./quick-product-edit-dialog.css";
 
 export function productEditScope() {
   const user = accessState.user();
@@ -15,7 +17,7 @@ export function productEditScope() {
 }
 
 function readInteger(input: string) {
-  const value = normalizeDateDigits(input.trim());
+  const value = normalizeDateDigits(input.trim()).replace(/[\s,٬،]/g, "");
   return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 
@@ -32,7 +34,7 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
   const salePrice = product.sale_price ?? (product.price_missing ? null : product.price);
   const [initial] = useState({ quantity: product.quantity, salePrice });
   const [quantity, setQuantity] = useState(String(initial.quantity));
-  const [price, setPrice] = useState(initial.salePrice == null ? "" : String(initial.salePrice));
+  const [price, setPrice] = useState(initial.salePrice == null ? "" : initial.salePrice.toLocaleString("en-US"));
   const [saveError, setSaveError] = useState("");
   const update = useUpdateProduct();
   const input: ProductInput = {};
@@ -63,25 +65,34 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !update.isPending) onClose(); }}>
-      <Dialog.Content dir="rtl" maxWidth="400px">
-        <Dialog.Title>ویرایش سریع محصول</Dialog.Title>
-        <Dialog.Description size="2" color="gray" className="break-words">{name}</Dialog.Description>
-        <form onSubmit={submit}>
-          <Flex direction="column" gap="3" mt="4">
-            {canChangeQuantity && <label>
-              <Text as="div" size="2" mb="1">تعداد موجودی</Text>
-              <TextField.Root inputMode="numeric" dir="ltr" value={quantity} aria-invalid={Boolean(quantityError)} disabled={update.isPending} onChange={(event) => setQuantity(event.target.value)} />
+      <Dialog.Content dir="rtl" maxWidth="560px" className="quick-product-edit-dialog">
+        <div className="quick-product-edit-header">
+          <span className="quick-product-edit-icon" aria-hidden="true"><Package /></span>
+          <Dialog.Title className="quick-product-edit-title">ویرایش سریع محصول</Dialog.Title>
+          <button type="button" className="quick-product-edit-close" aria-label="بستن" disabled={update.isPending} onClick={onClose}><X aria-hidden="true" /></button>
+        </div>
+        <Dialog.Description className="quick-product-edit-name">{name}</Dialog.Description>
+        <form onSubmit={submit} className="quick-product-edit-form">
+          <div className="quick-product-edit-fields">
+            {canChangeQuantity && <label className="quick-product-edit-field">
+              <span className="quick-product-edit-label"><Boxes aria-hidden="true" />تعداد موجودی</span>
+              <input inputMode="numeric" dir="ltr" value={quantity} aria-invalid={Boolean(quantityError)} disabled={update.isPending} onChange={(event) => setQuantity(event.target.value)} />
             </label>}
-            {canChangePrice && <label>
-              <Text as="div" size="2" mb="1">قیمت فروش (تومان)</Text>
-              <TextField.Root inputMode="numeric" dir="ltr" value={price} aria-invalid={Boolean(priceError)} disabled={update.isPending} onChange={(event) => setPrice(event.target.value)} />
+            {canChangePrice && <label className="quick-product-edit-field">
+              <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش (تومان)</span>
+              <span className="quick-product-edit-price-input">
+                <input inputMode="numeric" dir="ltr" value={price} aria-invalid={Boolean(priceError)} disabled={update.isPending} onChange={(event) => setPrice(event.target.value)} onBlur={() => {
+                  if (Number.isSafeInteger(nextPrice) && nextPrice >= 0) setPrice(nextPrice.toLocaleString("en-US"));
+                }} />
+                <span aria-hidden="true">تومان</span>
+              </span>
             </label>}
-            {(validationError || saveError) && <Text size="2" color="red" role="alert">{validationError || saveError}</Text>}
-            <Flex gap="2" justify="end">
-              <Button type="button" variant="soft" disabled={update.isPending} onClick={onClose}>انصراف</Button>
-              <Button type="submit" disabled={!canSave} loading={update.isPending}>تأیید تغییرات</Button>
-            </Flex>
-          </Flex>
+          </div>
+          {(validationError || saveError) && <Text size="2" color="red" role="alert">{validationError || saveError}</Text>}
+          <div className="quick-product-edit-actions">
+            <Button type="submit" disabled={!canSave} loading={update.isPending} className="quick-product-edit-submit"><Check aria-hidden="true" />تأیید تغییرات</Button>
+            <Button type="button" disabled={update.isPending} onClick={onClose} className="quick-product-edit-cancel">انصراف</Button>
+          </div>
         </form>
       </Dialog.Content>
     </Dialog.Root>
