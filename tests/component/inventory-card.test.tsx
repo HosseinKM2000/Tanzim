@@ -90,7 +90,11 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(mockUpdate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("textbox", { name: "تعداد موجودی" }), { target: { value: "۱۲۳۴۵۶۷" } });
+    expect(screen.getByRole("textbox", { name: "تعداد موجودی" })).toHaveValue("1,234,567");
+    expect(screen.getByText("یک میلیون و دویست و سی و چهار هزار و پانصد و شصت و هفت عدد")).toBeVisible();
     fireEvent.change(screen.getByRole("textbox", { name: "تعداد موجودی" }), { target: { value: "۰" } });
+    expect(screen.getByText("صفر عدد")).toBeVisible();
     fireEvent.change(screen.getByRole("textbox", { name: "قیمت فروش (تومان)" }), { target: { value: "۲۰۰۰۰۰" } });
     fireEvent.click(screen.getByRole("button", { name: "تأیید تغییرات" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

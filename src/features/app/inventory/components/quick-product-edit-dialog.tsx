@@ -1,12 +1,13 @@
 import { Dialog, Text } from "@radix-ui/themes";
 import { Boxes, Check, Coins, Package, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { accessState } from "@/shared/access/access-state";
 import { normalizeDateDigits } from "@/shared/lib/date/jalali";
 import { Button } from "@/shared/ui/button/button";
 import { productQuantityError } from "../domain/inventory-quantity";
 import { productPriceError } from "../domain/product-validation";
+import { persianQuantityWords } from "../domain/persian-quantity-words";
 import { useUpdateProduct } from "../mutations/use-products";
 import type { Product, ProductInput } from "../types";
 import "./quick-product-edit-dialog.css";
@@ -33,12 +34,29 @@ type Props = {
 export function QuickProductEditDialog({ product, name, scope, canChangeQuantity, canChangePrice, onClose }: Props) {
   const salePrice = product.sale_price ?? (product.price_missing ? null : product.price);
   const [initial] = useState({ quantity: product.quantity, salePrice });
-  const [quantity, setQuantity] = useState(String(initial.quantity));
+  const [quantity, setQuantity] = useState(initial.quantity.toLocaleString("en-US"));
+  const quantityInput = useRef<HTMLInputElement>(null);
+  const quantityCaretDigits = useRef<number | null>(null);
   const [price, setPrice] = useState(initial.salePrice == null ? "" : initial.salePrice.toLocaleString("en-US"));
   const [saveError, setSaveError] = useState("");
   const update = useUpdateProduct();
   const input: ProductInput = {};
   const nextQuantity = readInteger(quantity);
+  const quantityWords = persianQuantityWords(nextQuantity);
+  useLayoutEffect(() => {
+    const digits = quantityCaretDigits.current;
+    if (digits === null) return;
+    quantityCaretDigits.current = null;
+    const field = quantityInput.current;
+    if (!field || document.activeElement !== field) return;
+    let position = 0;
+    let count = 0;
+    while (position < field.value.length && count < digits) {
+      if (/\d/.test(field.value[position])) count += 1;
+      position += 1;
+    }
+    field.setSelectionRange(position, position);
+  }, [quantity]);
   const nextPrice = readInteger(price);
   if (canChangeQuantity && nextQuantity !== initial.quantity) input.quantity = nextQuantity;
   if (canChangePrice && (price.trim() || initial.salePrice !== null) && nextPrice !== initial.salePrice) input.sale_price = nextPrice;
@@ -76,7 +94,17 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
           <div className="quick-product-edit-fields">
             {canChangeQuantity && <label className="quick-product-edit-field">
               <span className="quick-product-edit-label"><Boxes aria-hidden="true" />تعداد موجودی</span>
-              <input inputMode="numeric" dir="ltr" value={quantity} aria-invalid={Boolean(quantityError)} disabled={update.isPending} onChange={(event) => setQuantity(event.target.value)} />
+              <input ref={quantityInput} aria-label="تعداد موجودی" inputMode="numeric" dir="ltr" value={quantity} aria-invalid={Boolean(quantityError)} disabled={update.isPending} onChange={(event) => {
+                const normalized = normalizeDateDigits(event.target.value);
+                const digits = normalized.replace(/[\s,٬،]/g, "");
+                if (!/^\d*$/.test(digits)) {
+                  setQuantity(event.target.value);
+                  return;
+                }
+                quantityCaretDigits.current = (normalized.slice(0, event.target.selectionStart ?? normalized.length).match(/\d/g) ?? []).length;
+                setQuantity(digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
+              }} />
+              {quantityWords && <span className="quick-product-edit-quantity-words" aria-live="polite">{quantityWords} عدد</span>}
             </label>}
             {canChangePrice && <label className="quick-product-edit-field">
               <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش (تومان)</span>

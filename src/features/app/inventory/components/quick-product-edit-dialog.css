@@ -81,6 +81,7 @@
 }
 
 .quick-product-edit-label svg { width: 19px; height: 19px; color: #69509f; }
+.quick-product-edit-quantity-words { color: #604d84; font-size: 13px; font-weight: 600; line-height: 1.5; text-align: right; }
 .quick-product-edit-field > input, .quick-product-edit-price-input {
   width: 100%;
   height: 46px;
