@@ -34,7 +34,7 @@ function validateLines(lines: InvoiceCommandLine[]) {
 }
 
 export const invoiceService = {
-  async post(input: { invoice_type: "purchase" | "sale"; title: string; counterparty_id?: number | null; counterparty?: string; lines: InvoiceCommandLine[] }, options: { proforma?: boolean; quoteId?: number } = {}) {
+  async post(input: { invoice_type: "purchase" | "sale"; title: string; counterparty_id?: number | null; counterparty?: string | null; lines: InvoiceCommandLine[] }, options: { proforma?: boolean; quoteId?: number } = {}) {
     const user = accessState.user();
     if (!user) throw new Error("برای ثبت فاکتور وارد حساب شوید.");
     accessState.requireCapability(`invoices.${input.invoice_type}`);
@@ -55,7 +55,8 @@ export const invoiceService = {
       if (options.quoteId && team && (await queueService.getAll()).some(item => item.entity === INVOICE_ENTITY && item.entityId === options.quoteId)) {
         throw new Error("تبدیل این پیش‌فاکتور در انتظار پاسخ سرور است.");
       }
-      if (options.quoteId && (await invoiceRepository.get(options.quoteId))?.status !== "proforma") {
+      const source = options.quoteId ? await invoiceRepository.get(options.quoteId) : undefined;
+      if (options.quoteId && (source?.status !== "proforma" && source?.status !== "archived")) {
         throw new Error("این پیش‌فاکتور قبلاً تبدیل شده یا در دسترس نیست.");
       }
       const products = new Map((await inventoryRepository.getAll()).map((item) => [item.id, item]));
@@ -67,7 +68,7 @@ export const invoiceService = {
         const after = options.proforma ? product.quantity : product.quantity + (input.invoice_type === "purchase" ? base : -base);
         if (!Number.isSafeInteger(after) || after < 0) throw new Error("موجودی برای ثبت فروش کافی نیست.");
         assertProductQuantity(after);
-        return { product, line: { product_id: product.id, product_name: product.custom_label || product.catalog_product?.name || `#${product.id}`, quantity: line.quantity, unit: line.unit === "pack" ? "بسته" as const : "عدد" as const, pack_size: line.pack_size, base_quantity: base, unit_price: line.unit_price, line_total: line.quantity * line.unit_price, before_quantity: product.quantity, after_quantity: after } };
+        return { product, line: { product_id: product.id, product_name: line.product_name?.trim().slice(0, 200) || product.custom_label || product.catalog_product?.name || `#${product.id}`, quantity: line.quantity, unit: line.unit === "pack" ? "بسته" as const : "عدد" as const, pack_size: line.pack_size, base_quantity: base, unit_price: line.unit_price, line_total: line.quantity * line.unit_price, before_quantity: product.quantity, after_quantity: after } };
       });
       const invoice: Invoice = { id: invoiceId, invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, status: options.proforma ? "proforma" : "pending", total_amount: snapshots.reduce((sum, item) => sum + item.line.line_total, 0), actor_user_id: user.id, actor_membership_id: user.membership_id ?? null, post_operation_id: operationId, posted_at: now, lines: snapshots.map((item) => item.line) };
       if (!team && !options.proforma) {
@@ -103,6 +104,7 @@ export const invoiceService = {
       if (!["accepted", "pending"].includes(invoice.status)) throw new Error("این فاکتور قبلاً لغو شده یا قابل لغو نیست.");
       const effects: Array<{ product: Awaited<ReturnType<typeof inventoryRepository.get>> & {}; before: number; after: number }> = [];
       for (const line of invoice.lines) {
+        if (line.product_id == null) throw new Error("محصول فاکتور در دسترس نیست.");
         const product = await inventoryRepository.get(line.product_id);
         if (!product) throw new Error("محصول فاکتور در دسترس نیست.");
         const after = product.quantity + (invoice.invoice_type === "purchase" ? -line.base_quantity : line.base_quantity);

@@ -14,7 +14,7 @@ describe("product OCR service", () => {
     mocks.apiFetch.mockResolvedValue({ quality: { ok: true }, lines: [{ name_raw: "لنت ترمز", quantity: 4, unit_price: 1200, matched_product_id: 91 }] });
     const rows = await extractProductRowsFromImage(new File(["x"], "invoice.jpg", { type: "image/jpeg" }), "toman");
     expect(mocks.apiFetch).toHaveBeenCalledWith("/imports/ocr", { method: "POST", json: { image_base64: "data:image/jpeg;base64,abc", currency_preference: "toman" } });
-    expect(rows[0]).toMatchObject({ name: "لنت ترمز", quantity: "4", purchasePrice: "1200", productId: 91 });
+    expect(rows[0]).toMatchObject({ name: "لنت ترمز", quantity: "4", salePrice: "", purchasePrice: "1200", productId: 91 });
   });
 
   it("does not invent rows when provider quality is insufficient", async () => {

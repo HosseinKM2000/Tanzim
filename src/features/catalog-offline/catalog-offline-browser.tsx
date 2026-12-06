@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Link } from "@tanstack/react-router";
-import { Box, Button, Callout, Card, Flex, Select, Text, TextField } from "@radix-ui/themes";
+import { Box, Button, Callout, Card, Flex, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { ImageIcon, MagnifyingGlassIcon } from "@radix-ui/react-icons";
 
 import { PageGuide } from "@/features/app/layout/page-guide";

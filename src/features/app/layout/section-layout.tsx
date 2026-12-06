@@ -12,7 +12,9 @@ export function SectionLayout() {
   });
   const { user, loading, isAuthenticated } = useAuth();
 
-  if (!loading && isAuthenticated && requiresIndustrySetup(user)) {
+  if (loading) return null;
+  if (!isAuthenticated) return <Navigate to="/auth/login" replace />;
+  if (requiresIndustrySetup(user)) {
     return <Navigate to="/industry" replace />;
   }
 

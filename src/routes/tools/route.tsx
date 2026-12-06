@@ -19,7 +19,8 @@ export const Route = createFileRoute("/tools")({
     // The cached entitlement is the authoritative offline snapshot. Checking
     // the effective policy here prevents a copied URL from bypassing either
     // the domain policy or the subscription capability gate.
-    if (tool && accessState.user() && !accessState.canUseTool(tool)) throw redirect({ to: "/tools" });
+    const importVerificationPending = tool === "import" && accessState.evaluate().requiresOnlineVerification;
+    if (tool && !importVerificationPending && accessState.user() && !accessState.canUseTool(tool)) throw redirect({ to: "/tools" });
     const permission = toolPermissions[location.pathname.split("/").filter(Boolean).at(-1) ?? ""];
     if (permission && accessState.user() && !accessState.hasStorePermission(permission)) throw redirect({ to: "/tools" });
   },

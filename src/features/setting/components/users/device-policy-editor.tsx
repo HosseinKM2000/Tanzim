@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Callout, Flex, Select, Text, TextField } from "@radix-ui/themes";
+import { Callout, Flex, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { toast } from "sonner";
 import type { AdminUser } from "@/features/auth/types";
 import { Button } from "@/shared/ui/button/button";

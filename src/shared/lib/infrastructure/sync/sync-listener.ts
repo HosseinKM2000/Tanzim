@@ -1,7 +1,9 @@
 import { networkService } from "../network/network-service";
 import { BACKGROUND_SYNC_TAG, requestBackgroundSync } from "./background-sync";
-import { syncService } from "./sync-service";
+import { onSyncSettled, syncService } from "./sync-service";
 import { entitlementService } from "@/shared/access/entitlement-service";
+import { queryClient } from "@/shared/api/query-client";
+import { planKeys } from "@/features/setting/query/query-keys";
 
 let started = false;
 
@@ -48,6 +50,10 @@ export function startSyncListeners() {
   started = true;
 
   entitlementService.start();
+  onSyncSettled(() => {
+    void queryClient.invalidateQueries({ queryKey: planKeys.usage });
+    void queryClient.invalidateQueries({ queryKey: planKeys.localUsage });
+  });
 
   void syncService.refreshPending();
   networkService.subscribe(() => void verifyThenSync());

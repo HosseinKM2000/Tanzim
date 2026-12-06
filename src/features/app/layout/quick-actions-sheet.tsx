@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 
 import { track } from "@/shared/lib/analytics/track";
 import {
-  QUICK_ACTION_TONE_STYLES,
+  QUICK_ACTION_TONE_PALETTES,
   resolveQuickActionRoute,
   type QuickActionItem,
   type QuickActionRoute,
@@ -134,7 +134,7 @@ export function QuickActionsSheet({
       data-testid="quick-actions-sheet-backdrop-container"
     >
       <div
-        className="quick-actions-sheet-backdrop fixed inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200"
+        className="quick-actions-sheet-backdrop fixed inset-0 bg-[var(--app-overlay)] backdrop-blur-[2px] transition-opacity duration-200"
         aria-hidden="true"
         data-testid="quick-actions-backdrop"
         onClick={closeSheet}
@@ -153,26 +153,27 @@ export function QuickActionsSheet({
           quick-actions-sheet-panel
           relative z-10 flex max-h-[85dvh] w-full max-w-lg flex-col
           rounded-t-[20px] sm:rounded-[20px]
-          border-t border-zinc-200/80 sm:border
-          bg-zinc-50 dark:bg-zinc-900 dark:border-zinc-800
-          text-zinc-900 dark:text-zinc-50
-          shadow-[0_-12px_40px_rgba(15,23,42,0.18)]
-          dark:shadow-[0_-12px_40px_rgba(0,0,0,0.55)]
+          border-t border-[var(--gray-a6)] sm:border
+          bg-[var(--color-panel-solid)] text-[var(--gray-12)]
+          shadow-[0_-12px_40px_var(--app-overlay)]
         "
       >
-        <div
-          className="flex flex-col pt-2.5 pb-3 px-5 select-none touch-none cursor-grab active:cursor-grabbing"
-          data-testid="quick-actions-drag-handle"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={finishDrag}
-          onPointerCancel={finishDrag}
-        >
-          <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-zinc-300 dark:bg-zinc-700" aria-hidden="true" />
+        <div className="flex flex-col px-5 pb-3">
+          <div
+            className="flex touch-none cursor-grab select-none justify-center pt-2.5 pb-3 active:cursor-grabbing"
+            aria-hidden="true"
+            data-testid="quick-actions-drag-handle"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+          >
+            <div className="h-1.5 w-11 rounded-full bg-[var(--gray-a7)]" />
+          </div>
           <div className="flex items-center justify-between gap-3">
             <h2
               id={titleId}
-              className="text-base font-bold tracking-tight text-zinc-900 dark:text-zinc-50"
+              className="text-base font-bold tracking-tight"
             >
               {title}
             </h2>
@@ -183,9 +184,8 @@ export function QuickActionsSheet({
               aria-label="بستن"
               className="
                 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full
-                bg-zinc-200/70 text-zinc-600 transition-transform duration-150
-                hover:bg-zinc-200 hover:text-zinc-900 active:scale-95
-                dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-zinc-50
+                bg-[var(--gray-a3)] text-[var(--gray-11)] transition-transform duration-150
+                hover:bg-[var(--gray-a5)] hover:text-[var(--gray-12)] active:scale-95
                 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-8)]
               "
             >
@@ -205,7 +205,7 @@ export function QuickActionsSheet({
             <div className="grid grid-cols-2 gap-3" data-testid="quick-actions-grid">
               {actions.map((action) => {
                 const Icon = action.icon;
-                const tone = QUICK_ACTION_TONE_STYLES[action.tone];
+                const palette = QUICK_ACTION_TONE_PALETTES[action.tone];
                 return (
                   <button
                     key={action.id}
@@ -214,29 +214,30 @@ export function QuickActionsSheet({
                     onClick={() => handleActionClick(action)}
                     className="
                       group flex min-w-0 items-center gap-3
-                      rounded-2xl border border-zinc-200/90 bg-white
+                      rounded-2xl border border-[var(--gray-a5)] bg-[var(--gray-a2)]
                       p-3 text-right
-                      shadow-[0_1px_3px_rgba(15,23,42,0.06)]
                       transition-all duration-150 ease-out
-                      hover:border-zinc-300 hover:shadow-[0_4px_12px_rgba(15,23,42,0.08)]
+                      hover:border-[var(--gray-a7)] hover:bg-[var(--gray-a3)]
                       active:scale-[0.98]
-                      dark:border-zinc-800 dark:bg-zinc-800/80
-                      dark:hover:border-zinc-700 dark:hover:bg-zinc-800
                       focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-8)]
                     "
                   >
                     <span
-                      className={`
+                      className="
                         flex h-11 w-11 shrink-0 items-center justify-center
                         rounded-xl ring-1 ring-inset transition-transform duration-150
                         group-hover:scale-105
-                        ${tone.iconBg} ${tone.iconText} ${tone.ring}
-                      `}
+                      "
+                      style={{
+                        backgroundColor: `var(--${palette}-3)`,
+                        color: `var(--${palette}-11)`,
+                        "--tw-ring-color": `var(--${palette}-6)`,
+                      } as React.CSSProperties}
                       aria-hidden="true"
                     >
                       <Icon size={22} strokeWidth={2} aria-hidden={true} />
                     </span>
-                    <span className="min-w-0 flex-1 break-words text-[13px] font-bold leading-snug text-zinc-800 line-clamp-2 dark:text-zinc-100">
+                    <span className="min-w-0 flex-1 break-words text-[13px] font-bold leading-snug line-clamp-2">
                       {action.label}
                     </span>
                   </button>
@@ -244,7 +245,7 @@ export function QuickActionsSheet({
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800/40 dark:text-zinc-400">
+            <div className="rounded-2xl border border-dashed border-[var(--gray-a7)] bg-[var(--gray-a2)] p-6 text-center text-sm text-[var(--gray-11)]">
               عملیات سریعی برای سطح دسترسی فعلی شما فعال نیست.
             </div>
           )}
@@ -254,7 +255,7 @@ export function QuickActionsSheet({
   );
 
   if (typeof document !== "undefined" && document.body) {
-    return createPortal(content, document.body);
+    return createPortal(content, document.getElementById("app-theme-portal-root") ?? document.body);
   }
   return content;
 }

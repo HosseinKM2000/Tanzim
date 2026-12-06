@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  CheckCircledIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  Cross2Icon,
-  RocketIcon,
-} from "@radix-ui/react-icons";
-import { Badge, Box, Card, Flex, IconButton, Progress, Text } from "@radix-ui/themes";
+import { BookOpen, Boxes, Building2, CheckCircle2, ChevronLeft, Clock3, Database, Play, ReceiptText, Rocket, Sparkles, X, CloudUpload, Package } from "lucide-react";
+import { Box, Text } from "@radix-ui/themes";
 
 import { Button } from "@/shared/ui/button/button";
 import { AddProductMenu } from "@/features/app/inventory/components/add-product-menu";
@@ -26,6 +20,16 @@ import {
   ROADMAP_PREFS_EVENT,
   writeRoadmapPrefs,
 } from "../services/getting-started-roadmap";
+import "./getting-started-roadmap.css";
+
+const stepIcons = {
+  store_profile: Building2,
+  categories: Boxes,
+  first_product: Package,
+  initial_stock: Database,
+  first_operation: ReceiptText,
+  backup_setup: CloudUpload,
+};
 
 export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
   const { user } = useAuth();
@@ -44,10 +48,14 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
   const [prefs, setPrefs] = useState(() => readRoadmapPrefs(userId, storeId));
 
   useEffect(() => {
-    setPrefs(readRoadmapPrefs(userId, storeId));
+    let active = true;
     const syncPrefs = () => setPrefs(readRoadmapPrefs(userId, storeId));
+    queueMicrotask(() => { if (active) syncPrefs(); });
     window.addEventListener(ROADMAP_PREFS_EVENT, syncPrefs);
-    return () => window.removeEventListener(ROADMAP_PREFS_EVENT, syncPrefs);
+    return () => {
+      active = false;
+      window.removeEventListener(ROADMAP_PREFS_EVENT, syncPrefs);
+    };
   }, [userId, storeId]);
 
   const roadmap = useMemo(
@@ -72,8 +80,7 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
 
   useEffect(() => {
     if (roadmap.allCompleted && !prefs.completionToasted) {
-      const updated = writeRoadmapPrefs({ completionToasted: true }, userId, storeId);
-      setPrefs(updated);
+      writeRoadmapPrefs({ completionToasted: true }, userId, storeId);
       notifyToast.success("راه‌اندازی اولیه مجموعه با موفقیت تکمیل شد!");
     }
   }, [roadmap.allCompleted, prefs.completionToasted, userId, storeId]);
@@ -90,7 +97,7 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
           color="violet"
           onClick={() => setPrefs(writeRoadmapPrefs({ dismissed: false, collapsed: false }, userId, storeId))}
         >
-          <RocketIcon /> نمایش نقشه راه شروع فعالیت ({roadmap.completedCount.toLocaleString("fa-IR")} از{" "}
+          <Rocket size={16} /> نمایش نقشه راه شروع فعالیت ({roadmap.completedCount.toLocaleString("fa-IR")} از{" "}
           {roadmap.totalCount.toLocaleString("fa-IR")})
         </Button>
       </Box>
@@ -98,131 +105,45 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
   }
 
   return (
-    <Card size="3" variant="surface" mb="4" dir="rtl" className="border border-violet-200/80 dark:border-violet-800/60">
-      <Flex direction="column" gap="3">
-        <Flex align="start" justify="between" gap="3" wrap="wrap">
-          <Flex align="center" gap="2" className="min-w-0 flex-1">
-            <Box className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300">
-              <RocketIcon width="18" height="18" />
-            </Box>
-            <Box className="min-w-0 flex-1">
-              <Flex align="center" gap="2" wrap="wrap">
-                <Text size="3" weight="bold">نقشه راه شروع فعالیت</Text>
-                <Badge size="1" color="violet" variant="soft" radius="full">
-                  {roadmap.completedCount.toLocaleString("fa-IR")} از{" "}
-                  {roadmap.totalCount.toLocaleString("fa-IR")}
-                </Badge>
-                <Button
-                  type="button"
-                  size="1"
-                  variant="ghost"
-                  color="violet"
-                  onClick={() => startGuidedTour()}
-                >
-                  راهنمای تعاملی
-                </Button>
-              </Flex>
-              <Text as="div" size="1" color="gray" mt="1">
-                {roadmap.isOperationallyEmpty
-                  ? "برای شروع کار با تنظیم، مراحل زیر را انجام دهید تا داشبورد با داده‌های واقعی فعال شود."
-                  : "مراحل باقی‌مانده را تکمیل کنید تا تمام گزارش‌ها و امکانات مجموعه آماده شوند."}
-              </Text>
-            </Box>
-          </Flex>
-
-          <Flex align="center" gap="1">
-            <IconButton
-              size="1"
-              variant="ghost"
-              color="gray"
-              aria-label={prefs.collapsed ? "باز کردن نقشه راه" : "جمع کردن نقشه راه"}
-              onClick={() =>
-                setPrefs(writeRoadmapPrefs({ collapsed: !prefs.collapsed }, userId, storeId))
-              }
-            >
-              {prefs.collapsed ? <ChevronDownIcon /> : <ChevronUpIcon />}
-            </IconButton>
-            <IconButton
-              size="1"
-              variant="ghost"
-              color="gray"
-              aria-label="بستن نقشه راه"
-              onClick={() => setPrefs(writeRoadmapPrefs({ dismissed: true }, userId, storeId))}
-            >
-              <Cross2Icon />
-            </IconButton>
-          </Flex>
-        </Flex>
-
-        <Progress value={roadmap.progressPercent} color="violet" size="2" />
-
-        {!prefs.collapsed ? (
-          <Flex direction="column" gap="2" mt="1">
-            {roadmap.steps.map((step) => (
-              <Box
-                key={step.id}
-                className={`rounded-xl border p-3 transition-colors ${
-                  step.isNext
-                    ? "border-violet-400 bg-violet-50/70 dark:border-violet-600 dark:bg-violet-950/30"
-                    : step.completed
-                      ? "border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/20"
-                      : "border-gray-200/70 dark:border-gray-800"
-                }`}
-              >
-                <Flex align="center" justify="between" gap="3" wrap="wrap">
-                  <Flex align="start" gap="2" className="min-w-0 flex-1">
-                    <Box className="mt-0.5 shrink-0">
-                      {step.completed ? (
-                        <CheckCircledIcon width="18" height="18" className="text-emerald-600" />
-                      ) : (
-                        <span
-                          className={`inline-block h-4 w-4 rounded-full border-2 ${
-                            step.isNext ? "border-violet-600" : "border-gray-400"
-                          }`}
-                        />
-                      )}
-                    </Box>
-                    <Box className="min-w-0 flex-1">
-                      <Flex align="center" gap="2" wrap="wrap">
-                        <Text
-                          size="2"
-                          weight="bold"
-                          className={step.completed ? "line-through opacity-75" : ""}
-                        >
-                          {step.title}
-                        </Text>
-                        {step.isNext ? (
-                          <Badge size="1" color="violet" variant="solid" radius="full">
-                            مرحله بعدی پیشنهادی
-                          </Badge>
-                        ) : null}
-                      </Flex>
-                      <Text as="div" size="1" color="gray" mt="1">
-                        {step.description}
-                      </Text>
-                    </Box>
-                  </Flex>
-
-                  {!step.completed ? (
-                    step.id === "first_product" ? (
-                      <AddProductMenu label={step.actionLabel} size="2" />
-                    ) : (
-                      <Button
-                        asChild
-                        size="2"
-                        variant={step.isNext ? "solid" : "soft"}
-                        color={step.isNext ? "violet" : "gray"}
-                      >
-                        <Link to={step.to}>{step.actionLabel}</Link>
-                      </Button>
-                    )
-                  ) : null}
-                </Flex>
-              </Box>
-            ))}
-          </Flex>
-        ) : null}
-      </Flex>
-    </Card>
+    <section className="getting-started" dir="rtl" aria-label="نقشه راه شروع فعالیت">
+      <header className="getting-started__header">
+        <span className="getting-started__rocket" aria-hidden="true"><Rocket /></span>
+        <div className="getting-started__intro">
+          <h2>نقشه راه شروع فعالیت</h2>
+          <p>{roadmap.isOperationallyEmpty
+            ? "برای شروع کار با تنظیم، مراحل زیر را انجام دهید تا داشبورد با داده‌های واقعی فعال شود."
+            : "مراحل باقی‌مانده را تکمیل کنید تا تمام گزارش‌ها و امکانات مجموعه آماده شوند."}</p>
+        </div>
+        <div className="getting-started__header-actions">
+          <button type="button" className="getting-started__guide" onClick={() => startGuidedTour()}><Play size={16} />راهنمای تعاملی</button>
+          <span className="getting-started__count">{roadmap.completedCount.toLocaleString("fa-IR")} از {roadmap.totalCount.toLocaleString("fa-IR")}</span>
+        </div>
+      </header>
+      <div className="getting-started__progress" role="progressbar" aria-label="پیشرفت نقشه راه" aria-valuenow={roadmap.completedCount} aria-valuemin={0} aria-valuemax={roadmap.totalCount}>
+        <div className="getting-started__segments" aria-hidden="true">{roadmap.steps.map((step) => <span key={step.id} data-completed={step.completed} />)}</div>
+        <Text>پیشرفت: {roadmap.completedCount.toLocaleString("fa-IR")} از {roadmap.totalCount.toLocaleString("fa-IR")} مرحله ({roadmap.progressPercent.toLocaleString("fa-IR")}٪)</Text>
+      </div>
+      {!prefs.collapsed && <div className="getting-started__steps">
+        {roadmap.steps.map((step, index) => {
+          const Icon = stepIcons[step.id];
+          return <div key={step.id} className="getting-started__step" data-state={step.isNext ? "next" : step.completed ? "done" : "pending"}>
+            <span className="getting-started__number">{(index + 1).toLocaleString("fa-IR")}</span>
+            <span className="getting-started__step-icon" aria-hidden="true"><Icon /></span>
+            <div className="getting-started__step-copy"><h3>{step.title}</h3><p>{step.description}</p></div>
+            {step.isNext && <span className="getting-started__suggestion"><Sparkles size={16} />مرحله بعدی پیشنهادی</span>}
+            <div className="getting-started__step-action">
+              {step.completed ? <span className="getting-started__done"><CheckCircle2 size={18} />تکمیل شده</span>
+                : step.id === "first_product" ? <AddProductMenu label={step.actionLabel} size="2" />
+                  : <Button asChild size="2" variant={step.isNext ? "solid" : "soft"} color={step.isNext ? "violet" : "gray"}><Link to={step.to}>{step.actionLabel}{step.isNext && <ChevronLeft size={17} />}</Link></Button>}
+            </div>
+          </div>;
+        })}
+      </div>}
+      <footer className="getting-started__footer">
+        <button type="button" onClick={() => setPrefs(writeRoadmapPrefs({ dismissed: true }, userId, storeId))}><X size={18} />بستن</button>
+        <button type="button" onClick={() => setPrefs(writeRoadmapPrefs({ collapsed: !prefs.collapsed }, userId, storeId))}><Clock3 size={18} />{prefs.collapsed ? "نمایش مراحل" : "بعداً انجام می‌دهم"}</button>
+        <button type="button" className="getting-started__help" onClick={() => startGuidedTour()}><BookOpen size={18} />مشاهده راهنما</button>
+      </footer>
+    </section>
   );
 }

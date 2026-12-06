@@ -47,7 +47,8 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: Number(process.env.TANZIM_FRONTEND_PORT || "5174"),
+    strictPort: process.env.TANZIM_FRONTEND_STRICT_PORT !== "false",
     host: true,
     watch: {
       usePolling: true,
@@ -55,7 +56,7 @@ export default defineConfig({
     },
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8000",
+        target: process.env.VITE_DEV_API_PROXY_TARGET || "http://127.0.0.1:8000",
         changeOrigin: true,
       },
     },

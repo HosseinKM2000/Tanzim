@@ -104,7 +104,11 @@ describe("QuickActionsSheet & config-driven filtering", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "بستن" }));
+    const closeButton = screen.getByRole("button", { name: "بستن" });
+    const handle = screen.getByTestId("quick-actions-drag-handle");
+    // The drag surface captures the pointer, so it must not wrap the button.
+    expect(handle).not.toContainElement(closeButton);
+    fireEvent.click(closeButton);
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
     onOpenChange.mockClear();
@@ -116,7 +120,6 @@ describe("QuickActionsSheet & config-driven filtering", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
     onOpenChange.mockClear();
-    const handle = screen.getByTestId("quick-actions-drag-handle");
     fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1, button: 0, pointerType: "touch" });
     fireEvent.pointerMove(handle, { clientY: 220, pointerId: 1 });
     fireEvent.pointerUp(handle, { clientY: 220, pointerId: 1 });
@@ -165,13 +168,14 @@ describe("QuickActionsSheet & config-driven filtering", () => {
     const items: QuickActionItem[] = [
       { ...QUICK_ACTIONS[0] },
       {
-        ...QUICK_ACTIONS[2],
+        ...QUICK_ACTIONS.find((item) => item.id === "excel-import")!,
         id: "pilot-voice",
         label: "ثبت صوتی",
         featureFlag: "voice_quick_entry",
+        permission: undefined,
       },
       {
-        ...QUICK_ACTIONS[3],
+        ...QUICK_ACTIONS.find((item) => item.id === "counterparties")!,
         id: "restricted-unknown",
         permission: "unknown.secret.permission",
       },
@@ -202,12 +206,12 @@ describe("QuickActionsSheet & config-driven filtering", () => {
 
   it("resolves pilotRoute when pilotFeatureFlag is enabled and tracks the resolved route", () => {
     const pilotAction: QuickActionItem = {
-      ...QUICK_ACTIONS[7],
+      ...QUICK_ACTIONS.find((item) => item.id === "low-stock")!,
       pilotRoute: "/dashboard/reports",
       pilotFeatureFlag: "financial_reports_v2",
     };
 
-    expect(resolveQuickActionRoute(pilotAction, { financial_reports_v2: false })).toBe("/dashboard/financial");
+    expect(resolveQuickActionRoute(pilotAction, { financial_reports_v2: false })).toBe("/dashboard/products/low-stock");
     expect(resolveQuickActionRoute(pilotAction, { financial_reports_v2: true })).toBe("/dashboard/reports");
 
     const onOpenChange = vi.fn();
@@ -223,12 +227,23 @@ describe("QuickActionsSheet & config-driven filtering", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("quick-action-financial-report"));
+    fireEvent.click(screen.getByTestId("quick-action-low-stock"));
 
     expect(onNavigate).toHaveBeenCalledWith("/dashboard/reports", pilotAction);
     expect(analyticsEvents[0]).toMatchObject({
       name: "quick_action",
-      payload: { id: "financial-report", route: "/dashboard/reports" },
+      payload: { id: "low-stock", route: "/dashboard/reports" },
     });
+  });
+
+  it("keeps the requested order and opens the camera tab directly", () => {
+    expect(QUICK_ACTIONS.map(item => item.id)).toEqual([
+      "add-product", "create-invoice", "excel-import", "camera-import", "categories", "add-label", "counterparties", "low-stock",
+    ]);
+    const camera = QUICK_ACTIONS.find(item => item.id === "camera-import")!;
+    render(<QuickActions items={[{ ...camera, permission: undefined, toolId: undefined, requiresWrite: false }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "عملیات سریع" }));
+    fireEvent.click(screen.getByRole("button", { name: "ورود با دوربین" }));
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/tools/import", search: { method: "camera" } });
   });
 });

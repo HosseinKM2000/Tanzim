@@ -39,7 +39,9 @@ function ProtectedLayout() {
   const { user, loading, isAuthenticated } = useAuth();
   const normalized = pathname.replace(/\/+$/, "") || "/";
 
-  if (!loading && isAuthenticated && normalized !== "/industry" && requiresIndustrySetup(user)) {
+  if (loading) return null;
+  if (!isAuthenticated) return <Navigate to="/auth/login" replace />;
+  if (normalized !== "/industry" && requiresIndustrySetup(user)) {
     return <Navigate to="/industry" replace />;
   }
 

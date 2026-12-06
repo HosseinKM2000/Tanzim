@@ -1,4 +1,4 @@
-import { Select } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import type { ComponentProps } from "react";
 
 type Option = {

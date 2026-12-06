@@ -68,9 +68,9 @@ export function PermissionOnboardingCard({ active }: { active: boolean }) {
       <Card size="2" variant="surface" className="border border-violet-200/70 bg-violet-50/70 dark:border-violet-800/60 dark:bg-violet-950/30">
         <Flex align="start" justify="between" gap="3">
           <Flex align="start" gap="3" className="min-w-0 flex-1">
-            <Box className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300">
+            <Flex align="center" justify="center" className="mt-0.5 h-9 w-9 shrink-0 rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300" aria-hidden="true">
               <PermissionIcon id={current.id} />
-            </Box>
+            </Flex>
             <Box className="min-w-0 flex-1">
               <Text as="div" size="2" weight="bold">
                 {current.title}

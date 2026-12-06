@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, Box, Button, Callout, Card, Flex, Grid, Select, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Badge, Box, Button, Callout, Card, Flex, Grid, Spinner, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { ArrowRightIcon, ClipboardIcon, ImageIcon, MagnifyingGlassIcon, PlusIcon, StackIcon } from "@radix-ui/react-icons";
 import { toast } from "sonner";
 
@@ -9,6 +10,7 @@ import { PageGuide } from "@/features/app/layout/page-guide";
 import { useAdoptCatalogFamily, useProducts } from "@/features/app/inventory/mutations/use-products";
 import { catalogAdoptionDraft } from "@/features/app/inventory/services/catalog-adoption-draft";
 import { getCurrentCatalogRelease } from "@/features/catalog-offline/catalog-offline.api";
+import { ContextualCapacity } from "@/features/subscription-experience/subscription-experience";
 import { accessState } from "@/shared/access/access-state";
 import { useAuth } from "@/shared/auth/use-auth";
 import { getAllCatalogFamilyProducts } from "../api/catalogs.api";
@@ -67,6 +69,7 @@ export function CatalogAdoptionV2({ offlineCacheEnabled = false }: { offlineCach
     <PageGuide section="ابزارها" sectionTo="/tools" title="کاتالوگ حوزه کاری"
       description="یک دسته را انتخاب کنید و محصولات آن را تکی یا یکجا به محصولات فروشگاه اضافه کنید."
       icon={ClipboardIcon} helpTopic="catalog" />
+    <ContextualCapacity usageKey="catalog_items" />
     {!industryId ? <Callout.Root color="amber"><Callout.Text>ابتدا حوزه کاری فروشگاه را انتخاب کنید.</Callout.Text></Callout.Root>
     : families.isLoading || inventory.isLoading ? <Flex justify="center" py="8"><Spinner size="3" /></Flex>
     : families.isError || inventory.isError ? <Callout.Root color="red"><Callout.Text>دریافت دسته‌های کاتالوگ انجام نشد.</Callout.Text></Callout.Root>

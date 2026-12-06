@@ -7,7 +7,9 @@ import { accessState } from "@/shared/access/access-state";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import { useAuth } from "@/shared/auth/use-auth";
 import { notifyToast } from "@/shared/lib/notifications/toast";
+import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import type { Product } from "../types";
+import { inventoryService } from "../services/inventory-service";
 import {
   canShareFileNatively,
   createProductsCatalogPdf,
@@ -33,10 +35,12 @@ export function ShareProductsMenu({
   products,
   categoryNames,
   categoryId,
+  selectedProductIds,
 }: {
   products: readonly Product[];
   categoryNames: ReadonlyMap<number, string>;
   categoryId: number | null;
+  selectedProductIds?: ReadonlySet<number>;
 }) {
   const navigate = useNavigate();
   const isMobile = useIsMobileViewport();
@@ -52,13 +56,15 @@ export function ShareProductsMenu({
     accessState.canUseTool("export");
 
   const storeName = user?.store_name?.trim() || "تنظیم";
+  const exportCount = selectedProductIds?.size ?? products.length;
+  const shareLabel = selectedProductIds ? "اشتراک‌گذاری محصولات انتخاب‌شده" : "دانلود و اشتراک‌گذاری فهرست محصولات";
 
   const ensureReadyForExport = (): boolean => {
     if (!canExport) {
       notifyToast.warning("دسترسی یا مجوز پلن برای دریافت خروجی محصولات فعال نیست.");
       return false;
     }
-    if (products.length === 0) {
+    if (exportCount === 0) {
       notifyToast.warning("محصولی در محدوده فعلی برای خروجی وجود ندارد.");
       return false;
     }
@@ -66,14 +72,26 @@ export function ShareProductsMenu({
     return true;
   };
 
+  const preparePdf = async () => {
+    const scope = captureSyncAccountContext();
+    const exportProducts = selectedProductIds
+      ? (await inventoryService.getAll({ include_hidden: true })).filter(product => !product.deleted_at && selectedProductIds.has(product.id))
+      : products;
+    assertSyncAccountCurrent(scope);
+    if (exportProducts.length !== exportCount) throw new Error("فهرست محصولات انتخاب‌شده تغییر کرده است.");
+    const file = await createProductsCatalogPdf({ products: exportProducts, categoryNames, storeName });
+    assertSyncAccountCurrent(scope);
+    return file;
+  };
+
   const handleDownloadPdf = async () => {
     if (!ensureReadyForExport()) return;
     setBusyAction("download");
     try {
-      const file = await createProductsCatalogPdf({ products, categoryNames, storeName });
+      const file = await preparePdf();
       triggerFileDownload(file);
       setOpen(false);
-      notifyToast.success(`فایل PDF (${products.length.toLocaleString("fa-IR")} محصول) دانلود شد.`);
+      notifyToast.success(`فایل PDF (${exportCount.toLocaleString("fa-IR")} محصول) دانلود شد.`);
     } catch {
       notifyToast.error("تولید فایل PDF با خطا مواجه شد.");
     } finally {
@@ -85,7 +103,7 @@ export function ShareProductsMenu({
     if (!ensureReadyForExport()) return;
     setBusyAction("share");
     try {
-      const file = await createProductsCatalogPdf({ products, categoryNames, storeName });
+      const file = await preparePdf();
       if (canShareFileNatively(file)) {
         try {
           await navigator.share({
@@ -125,10 +143,10 @@ export function ShareProductsMenu({
       type="button"
       size="2"
       variant="soft"
-      color="gray"
-      className="h-10 w-10 shrink-0"
-      aria-label="دانلود و اشتراک‌گذاری فهرست محصولات"
-      title="دانلود و اشتراک‌گذاری فهرست محصولات"
+      color={selectedProductIds ? "teal" : "gray"}
+      className="inventory-share-trigger h-10 w-10 shrink-0"
+      aria-label={shareLabel}
+      title={shareLabel}
     >
       {busyAction ? <Spinner size="1" /> : <Share1Icon width="18" height="18" aria-hidden="true" />}
     </IconButton>
@@ -137,8 +155,8 @@ export function ShareProductsMenu({
   const menuContent = (
     <Flex direction="column" gap="2" dir="rtl">
       <Text size="1" color="gray">
-        {products.length > 0
-          ? `${products.length.toLocaleString("fa-IR")} محصول در محدوده فعلی`
+        {exportCount > 0
+          ? `${exportCount.toLocaleString("fa-IR")} ${selectedProductIds ? "محصول انتخاب‌شده" : "محصول در محدوده فعلی"}`
           : "محصولی در محدوده فعلی نیست"}
       </Text>
 
@@ -176,7 +194,7 @@ export function ShareProductsMenu({
         </Box>
       </button>
 
-      <Separator size="4" my="1" />
+      {!selectedProductIds && <><Separator size="4" my="1" />
 
       <button
         type="button"
@@ -184,7 +202,7 @@ export function ShareProductsMenu({
         onClick={handleAdvancedExport}
         className="flex w-full cursor-pointer items-start gap-3 rounded-xl border border-gray-200/80 p-3 text-right transition-colors hover:border-violet-400 hover:bg-violet-50/70 disabled:opacity-60 dark:border-gray-800 dark:hover:border-violet-700 dark:hover:bg-violet-950/30"
       >
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-500/10 text-gray-700 dark:text-gray-300">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300">
           <MixerHorizontalIcon width="18" height="18" />
         </span>
         <Box className="min-w-0 flex-1">
@@ -193,7 +211,7 @@ export function ShareProductsMenu({
             انتخاب فرمت اکسل/CSV، ستون‌ها و تنظیمات کامل خروجی.
           </Text>
         </Box>
-      </button>
+      </button></>}
     </Flex>
   );
 
@@ -203,7 +221,7 @@ export function ShareProductsMenu({
         <Dialog.Trigger>{triggerButton}</Dialog.Trigger>
         <Dialog.Content dir="rtl" className="app-bottom-sheet-dialog">
           <Flex align="center" justify="between" mb="3">
-            <Dialog.Title size="4" mb="0">دانلود و اشتراک‌گذاری محصولات</Dialog.Title>
+            <Dialog.Title size="4" mb="0">{shareLabel}</Dialog.Title>
             <Dialog.Close>
               <IconButton type="button" variant="soft" color="gray" aria-label="بستن">
                 <Cross2Icon />
@@ -220,7 +238,7 @@ export function ShareProductsMenu({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger>{triggerButton}</Popover.Trigger>
       <Popover.Content dir="rtl" align="start" sideOffset={8} width="340px">
-        <Text as="div" size="2" weight="bold" mb="1">دانلود و اشتراک‌گذاری محصولات</Text>
+        <Text as="div" size="2" weight="bold" mb="1">{shareLabel}</Text>
         {menuContent}
       </Popover.Content>
     </Popover.Root>

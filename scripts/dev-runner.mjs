@@ -1,19 +1,33 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 
 const rootDir = process.cwd();
 const isWindows = process.platform === "win32";
-const pythonExe = isWindows
-  ? resolve(rootDir, "backend/.venv/Scripts/python.exe")
-  : resolve(rootDir, "backend/.venv/bin/python");
+const pythonCandidates = isWindows
+  ? ["backend/.venv/Scripts/python.exe", ".venv/Scripts/python.exe"]
+  : ["backend/.venv/bin/python", ".venv/bin/python"];
+const pythonExe = pythonCandidates
+  .map((candidate) => resolve(rootDir, candidate))
+  .find((candidate) => existsSync(candidate));
+if (!pythonExe) {
+  console.error("Backend Python virtual environment was not found in backend/.venv or .venv.");
+  process.exit(1);
+}
 
 const npmCmd = isWindows ? "npm.cmd" : "npm";
+const frontendCommand = isWindows ? process.env.ComSpec || "cmd.exe" : npmCmd;
+const frontendArgs = isWindows
+  ? ["/d", "/s", "/c", `${npmCmd} run dev`]
+  : ["run", "dev"];
+const backendPort = process.env.TANZIM_BACKEND_PORT || "8000";
+const frontendPort = Number(process.env.TANZIM_FRONTEND_PORT || "5174");
 
 console.log("\x1b[36m%s\x1b[0m", "==================================================");
 console.log("\x1b[36m%s\x1b[0m", "🚀 Tanzim Full-Stack Development Runner");
-console.log("\x1b[36m%s\x1b[0m", "   Frontend: http://localhost:5173");
-console.log("\x1b[36m%s\x1b[0m", "   Backend:  http://127.0.0.1:8000 (Docs: /docs)");
+console.log("\x1b[36m%s\x1b[0m", `   Frontend: http://localhost:${frontendPort}`);
+console.log("\x1b[36m%s\x1b[0m", `   Backend:  http://127.0.0.1:${backendPort} (Docs: /docs)`);
 console.log("\x1b[36m%s\x1b[0m", "==================================================");
 
 const backendEnv = {
@@ -24,7 +38,7 @@ const backendEnv = {
 
 const backend = spawn(
   pythonExe,
-  ["-m", "uvicorn", "app.main:app", "--reload", "--host", "127.0.0.1", "--port", "8000", "--app-dir", "backend"],
+  ["-m", "uvicorn", "app.main:app", "--reload", "--host", "127.0.0.1", "--port", backendPort, "--app-dir", "backend"],
   {
     cwd: rootDir,
     env: backendEnv,
@@ -32,9 +46,17 @@ const backend = spawn(
   }
 );
 
-const frontend = spawn(npmCmd, ["run", "dev"], {
+const frontendEnv = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([name]) =>
+      !/^(DATABASE_URL|SECRET_KEY|SYSTEM_ADMIN_PASSWORD|POSTGRES_PASSWORD|PGPASSWORD|QA_SEED_PASSWORDS_FILE|QA_SEED_PASSWORD|DONGI_OCR_TOKEN|DONGIPAY_TOKEN|POLMSG_SECRET|BALE_BOT_TOKEN|SMSIR_API_KEY)$/i.test(name),
+  ),
+);
+frontendEnv.TANZIM_FRONTEND_PORT = String(frontendPort);
+
+const frontend = spawn(frontendCommand, frontendArgs, {
   cwd: rootDir,
-  env: process.env,
+  env: frontendEnv,
   stdio: ["inherit", "pipe", "pipe"],
 });
 
@@ -62,7 +84,10 @@ pipeOutput(backend.stderr, "[BACKEND]", "\x1b[33m");
 pipeOutput(frontend.stdout, "[FRONTEND]", "\x1b[32m");
 pipeOutput(frontend.stderr, "[FRONTEND]", "\x1b[31m");
 
-function cleanup() {
+let stopping = false;
+function cleanup(exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
   console.log("\n\x1b[33mShutting down Tanzim full-stack dev servers...\x1b[0m");
   try {
     backend.kill();
@@ -70,20 +95,30 @@ function cleanup() {
   try {
     frontend.kill();
   } catch {}
-  process.exit(0);
+  process.exit(exitCode);
 }
 
 process.on("SIGINT", cleanup);
 process.on("SIGTERM", cleanup);
 
 backend.on("exit", (code) => {
-  if (code !== 0 && code !== null) {
-    console.error(`\x1b[31m[BACKEND exited with code ${code}]\x1b[0m`);
-  }
+  if (stopping) return;
+  if (code !== 0 && code !== null) console.error(`\x1b[31m[BACKEND exited with code ${code}]\x1b[0m`);
+  cleanup(code ?? 1);
+});
+
+backend.on("error", (error) => {
+  console.error("\x1b[31m[BACKEND failed to start]", error.message, "\x1b[0m");
+  cleanup(1);
 });
 
 frontend.on("exit", (code) => {
-  if (code !== 0 && code !== null) {
-    console.error(`\x1b[31m[FRONTEND exited with code ${code}]\x1b[0m`);
-  }
+  if (stopping) return;
+  if (code !== 0 && code !== null) console.error(`\x1b[31m[FRONTEND exited with code ${code}]\x1b[0m`);
+  cleanup(code ?? 1);
+});
+
+frontend.on("error", (error) => {
+  console.error("\x1b[31m[FRONTEND failed to start]", error.message, "\x1b[0m");
+  cleanup(1);
 });

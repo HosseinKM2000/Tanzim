@@ -7,6 +7,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PermissionSettingsCard } from "@/features/permissions/components/permission-settings-card";
 import { useAuth } from "@/shared/auth/use-auth";
 import { writeRoadmapPrefs } from "@/features/app/dashboard/services/getting-started-roadmap";
+import { SubscriptionStatusCard } from "@/features/subscription-experience/subscription-experience";
 
 export const Route = createFileRoute("/setting/")({ component: SettingsAccessPage });
 
@@ -23,6 +24,7 @@ function SettingsAccessPage() {
       sectionTo="/setting"
       footer={
         <div className="flex w-full flex-col gap-4">
+          <SubscriptionStatusCard detail />
           <PermissionSettingsCard />
           <div className="flex flex-wrap items-center gap-3">
             <Button

@@ -59,7 +59,7 @@ describe("bulk-edit dialog", () => {
     render(<Theme><BulkEditDialog open selectedIds={[1]} onOpenChange={vi.fn()} onComplete={vi.fn()} /></Theme>);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "اعمال تغییرات" })).toBeDisabled();
-    expect(screen.getByRole("textbox", { name: "افزایش قیمت" })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: /افزایش قیمت/ })).toBeEnabled();
     expect(screen.getByRole("textbox", { name: "حد نصاب هشدار" })).toBeEnabled();
   });
 
@@ -69,15 +69,15 @@ describe("bulk-edit dialog", () => {
     const onComplete = vi.fn();
     const onOpenChange = vi.fn();
     render(<Theme><BulkEditDialog open selectedIds={[1, 2]} onOpenChange={onOpenChange} onComplete={onComplete} /></Theme>);
-    fireEvent.change(screen.getByRole("textbox", { name: "افزایش قیمت" }), { target: { value: "۲۵" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /افزایش قیمت/ }), { target: { value: "۲۵" } });
     const submit = screen.getByRole("button", { name: "اعمال تغییرات" });
     fireEvent.click(submit);
     fireEvent.click(submit);
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1));
-    expect(mocks.mutateAsync).toHaveBeenCalledWith({ ids: [1, 2], intent: { priceIncrease: 25 } });
+    expect(mocks.mutateAsync).toHaveBeenCalledWith({ ids: [1, 2], intent: { priceIncreasePercent: 25 } });
 
     await act(async () => resolveMutation([product({ id: 1 }), product({ id: 2 })]));
-    expect(onComplete).toHaveBeenCalledWith([1, 2]);
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith([1, 2]));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

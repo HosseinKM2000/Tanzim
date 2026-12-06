@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Box, Callout, Dialog, Flex, Grid, Select, Text, TextField } from "@radix-ui/themes";
+import { Badge, Box, Callout, Dialog, Flex, Grid, Text, TextField } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { Bell, Check, Coins, Layers3, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/shared/ui/button/button";
 import { useCategories } from "@/features/setting/mutations/use-categories";

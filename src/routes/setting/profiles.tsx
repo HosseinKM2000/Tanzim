@@ -9,11 +9,11 @@ import {
   Card,
   Flex,
   Heading,
-  Select,
   Separator,
   Text,
   TextField,
 } from "@radix-ui/themes";
+import { Select } from "@/shared/ui/select";
 import { InfoCircledIcon, LayersIcon, PlusIcon } from "@radix-ui/react-icons";
 import { notifyToast } from "@/shared/lib/notifications/toast";
 import { PageGuide } from "@/features/app/layout/page-guide";

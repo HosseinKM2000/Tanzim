@@ -6,11 +6,12 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Store, StoreMembership, StorePlanGrant, SubscriptionPlan, User
+from ..models import Industry, Store, StorePlanGrant, SubscriptionPlan, User
 from .tool_policy import industry_tool_policy
 from ..plans import PLAN_CATALOG, SUBSCRIPTION_CAPABILITIES, subscription_expired
 from ..entitlements import CAPABILITY_REGISTRY, SUBSCRIPTION_CAPACITIES, validate_policy
 from .authorization_service import is_admin
+from .store_service import membership_for_store_context
 
 
 def seed_default_plans(db: Session) -> None:
@@ -124,7 +125,7 @@ def entitlement_for_user(
             "base_plan": user.plan, "entitlement_source": "administrator",
             "grant_id": None, "grant_expires_at": None, "policy_revision": 0,
         }
-    membership = db.scalar(select(StoreMembership).where(StoreMembership.user_id == user.id).order_by(StoreMembership.is_owner.desc()))
+    membership = membership_for_store_context(db, user)
     if membership is not None:
         store = db.get(Store, membership.store_id)
         if store is not None:
@@ -137,7 +138,7 @@ def entitlement_for_user(
                 "label": value["label"], "status": value["status"], "account_status": "active",
                 "started_at": value["started_at"], "expires_at": value["expires_at"],
                 "server_time": now, "synced_at": now, "capabilities": capabilities,
-                "limits": value["limits"], "tools": industry_tool_policy(store.owner.industry),
+                "limits": value["limits"], "tools": industry_tool_policy(db.get(Industry, store.industry_id) if store.industry_id is not None else None),
                 "base_plan": value["base_plan"], "entitlement_source": value["entitlement_source"],
                 "grant_id": value["grant_id"], "grant_expires_at": value["grant_expires_at"],
                 "policy_revision": value["policy_revision"],

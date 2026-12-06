@@ -12,10 +12,13 @@ import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import { useApprenticeMode } from "@/shared/access/apprentice-mode";
 import { getPackagingBreakdown, packagingOf } from "../domain/packaging";
 import { useLongPress } from "../hooks/use-long-press";
+import { useCardSwipe } from "../hooks/use-card-swipe";
 import type { Product, ProductStatus } from "../types";
 import type { ProductViewMode } from "../services/inventory-list-preferences";
 import { QuickStockAdjustment } from "./quick-stock-adjustment";
+import { productEditScope, QuickProductEditDialog } from "./quick-product-edit-dialog";
 import { copyPlainText, productClipboardText } from "../services/clipboard.service";
+import "./inventory-card-swipe.css";
 
 const STATUS_META: Record<ProductStatus, { label: string; color: "green" | "yellow" | "red" }> = {
   in_stock: { label: "موجود", color: "green" },
@@ -69,6 +72,7 @@ export function ProductCard({
   const canDelete = canWrite && hasPermission("products.delete");
   const canAdjustQuantity = canWrite && hasPermission("products.quantity.change");
   const canViewSalePrice = hasPermission("products.sale_price.view");
+  const canAdjustPrice = canWrite && canViewSalePrice && hasPermission("products.sale_price.change");
   const canViewPurchasePrice = hasPermission("products.purchase_price.view");
   const status = STATUS_META[product.status];
   const packaging = packagingOf(product.catalog_product);
@@ -99,10 +103,40 @@ export function ProductCard({
   };
 
   const isCardInteractive = selectionMode || canEdit;
+  const [quickEditScope, setQuickEditScope] = useState<string | null>(null);
+  const canSwipe = showActions && !selectionMode
+    && (canAdjustPrice || canAdjustQuantity);
+  const swipe = useCardSwipe(canSwipe ? () => setQuickEditScope(productEditScope()) : null);
 
-  const handleCardPointerDown = (event: React.PointerEvent<HTMLElement>) => {
-    pointerStartRef.current = { x: event.clientX, y: event.clientY };
-    longPress.onPointerDown?.(event);
+  const pointerBindings = {
+    ...longPress,
+    "data-swipe-enabled": canSwipe || undefined,
+    onPointerDown(event: React.PointerEvent<HTMLElement>) {
+      pointerStartRef.current = { x: event.clientX, y: event.clientY };
+      longPress.onPointerDown(event);
+      swipe.onPointerDown(event);
+    },
+    onPointerMove(event: React.PointerEvent<HTMLElement>) {
+      longPress.onPointerMove(event);
+      swipe.onPointerMove(event);
+    },
+    onPointerUp(event: React.PointerEvent<HTMLElement>) {
+      longPress.onPointerUp();
+      swipe.onPointerUp(event);
+    },
+    onPointerCancel(event: React.PointerEvent<HTMLElement>) {
+      longPress.onPointerCancel();
+      swipe.onPointerCancel(event);
+    },
+    onPointerLeave(event: React.PointerEvent<HTMLElement>) {
+      longPress.onPointerLeave();
+      swipe.onPointerLeave(event);
+    },
+    onLostPointerCapture: swipe.onLostPointerCapture,
+    onClickCapture(event: React.MouseEvent<HTMLElement>) {
+      longPress.onClickCapture(event);
+      swipe.onClickCapture(event);
+    },
   };
 
   const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
@@ -171,10 +205,20 @@ export function ProductCard({
       <span className="inventory-selection-check"><Check size={18} strokeWidth={2.5} /></span>
     </span>
   ) : null;
+  const quickEdit = canSwipe && quickEditScope && quickEditScope === productEditScope() ? (
+    <QuickProductEditDialog
+      product={product}
+      name={name}
+      scope={quickEditScope}
+      canChangeQuantity={canAdjustQuantity}
+      canChangePrice={canAdjustPrice}
+      onClose={() => setQuickEditScope(null)}
+    />
+  ) : null;
 
   if (viewMode === "compact") {
     return (
-      <Card
+      <><Card
         size="1"
         role={isCardInteractive ? "button" : undefined}
         tabIndex={isCardInteractive ? 0 : undefined}
@@ -191,8 +235,7 @@ export function ProductCard({
             ? "cursor-pointer hover:shadow-md active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-8)]"
             : ""
         } ${selected ? "inventory-card--selected" : ""}`}
-        {...longPress}
-        onPointerDown={handleCardPointerDown}
+        {...pointerBindings}
         onClick={handleCardClick}
         onKeyDown={handleCardKeyDown}
       >
@@ -210,12 +253,12 @@ export function ProductCard({
           {showQuickStock && canAdjustQuantity && !selectionMode && <div className="inventory-compact-quick" data-product-action onClick={(event) => event.stopPropagation()}><QuickStockAdjustment product={product} /></div>}
         </Flex>
         {selectionOverlay}
-      </Card>
+      </Card>{quickEdit}</>
     );
   }
 
   return (
-    <Card
+    <><Card
       size="2"
       role={isCardInteractive ? "button" : undefined}
       tabIndex={isCardInteractive ? 0 : undefined}
@@ -232,8 +275,7 @@ export function ProductCard({
           ? "cursor-pointer hover:shadow-md active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-8)]"
           : ""
       } ${showActions ? "" : "inventory-card--readonly"} ${selected ? "inventory-card--selected" : ""}`}
-      {...longPress}
-      onPointerDown={handleCardPointerDown}
+      {...pointerBindings}
       onClick={handleCardClick}
       onKeyDown={handleCardKeyDown}
     >
@@ -322,6 +364,6 @@ export function ProductCard({
         </div>}
       </Flex>
       {selectionOverlay}
-    </Card>
+    </Card>{quickEdit}</>
   );
 }

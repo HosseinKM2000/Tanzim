@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { accessState } from "@/shared/access/access-state";
 
+function selectionOwner() {
+  const user = accessState.user();
+  return user ? `${user.id}:${user.store_id ?? user.id}` : null;
+}
+
 export function useProductSelection(onAccountChange?: () => void) {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
-  const owner = useRef(accessState.user()?.id);
+  const owner = useRef(selectionOwner());
   const accountChangeHandler = useRef(onAccountChange);
 
   useEffect(() => {
@@ -11,7 +16,7 @@ export function useProductSelection(onAccountChange?: () => void) {
   }, [onAccountChange]);
 
   useEffect(() => accessState.subscribe(() => {
-    const nextOwner = accessState.user()?.id;
+    const nextOwner = selectionOwner();
     if (owner.current !== nextOwner) {
       owner.current = nextOwner;
       setSelectedIds(new Set());
