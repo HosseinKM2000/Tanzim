@@ -26,14 +26,17 @@ export function buildInvoiceDocument(invoice: Invoice): InvoiceDocument {
   const storeName = accessState.user()?.store_name?.trim() || accessState.user()?.username || "تنظیم";
   if (invoice.local_user_id !== account.actorUserId || invoice.local_store_id !== account.storeId) throw new Error("INVOICE_SCOPE_MISMATCH");
   const localOnly = invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo";
-  if (invoice.status !== "proforma" && invoice.status !== "accepted" && invoice.status !== "cancelled" && !localOnly) throw new Error("این فاکتور هنوز سند نهایی قابل ارائه ندارد.");
+  if (!["draft", "archived", "proforma", "accepted", "cancelled"].includes(invoice.status) && !localOnly) throw new Error("این فاکتور هنوز سند نهایی قابل ارائه ندارد.");
+  const typeLabel = invoice.invoice_type === "purchase" ? "فاکتور خرید" : "فاکتور فروش";
   if (invoice.total_amount == null || invoice.lines.some((line) => line.unit_price == null || line.line_total == null)) {
     throw new Error("قیمت‌های این فاکتور برای شما قابل مشاهده نیست.");
   }
   return {
     id: invoice.id,
     storeName,
-    typeLabel: invoice.status === "proforma" ? "پیش‌فاکتور" : invoice.invoice_type === "purchase" ? "فاکتور خرید" : "فاکتور فروش",
+    typeLabel: invoice.status === "draft" ? `پیش‌نویس ${typeLabel}`
+      : invoice.status === "archived" ? `${typeLabel} · بدون تغییر موجودی`
+      : invoice.status === "proforma" ? "پیش‌فاکتور" : typeLabel,
     reference: invoice.post_operation_id || String(invoice.id),
     postedAt: formatJalaliDateTime(invoice.posted_at),
     title: invoice.title,

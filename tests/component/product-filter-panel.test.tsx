@@ -37,6 +37,7 @@ describe("product filter panel", () => {
           onViewModeChange={setViewMode}
           products={[]}
           categoryNames={new Map()}
+          capacityFull={false}
         />
       </Theme>,
     );

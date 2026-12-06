@@ -178,9 +178,20 @@ class SyncApiTest(unittest.TestCase):
                 is_shared=True,
                 is_active=True,
             )
-            db.add(catalog)
+            overflow = CatalogProduct(
+                industry_id=self.industry_id, name=f"Over capacity {uuid.uuid4().hex[:8]}",
+                is_shared=True, is_active=True,
+            )
+            db.add_all([catalog, overflow])
+            store = db.get(User, self.user_id).store_memberships[0].store
+            current_usage = len(list(db.scalars(select(InventoryItem.id).where(
+                InventoryItem.store_id == store.id, InventoryItem.is_catalog_backed.is_(True),
+            ))))
+            plan = db.get(SubscriptionPlan, store.plan)
+            plan_id, original_limits = plan.id, plan.limits_json
+            plan.limits_json = json.dumps({**json.loads(original_limits), "catalog_items": current_usage + 1})
             db.commit()
-            catalog_id = catalog.id
+            catalog_id, overflow_id = catalog.id, overflow.id
 
         first_id = 1_700_000_071_001
         second_id = 1_700_000_071_002
@@ -212,10 +223,18 @@ class SyncApiTest(unittest.TestCase):
         try:
             first_result = self.push([first]).json()["results"][0]
             second_result = self.push([second]).json()["results"][0]
+            blocked = self.push([{
+                **first, "operation_id": "catalog-adoption-over-capacity", "entity_id": second_id + 1,
+                "payload": {**first["payload"], "catalog_product": {"id": overflow_id}},
+            }]).json()["results"][0]
         finally:
             settings.CATALOG_ON_DEMAND_ADOPTION_ENABLED = previous
+            with SessionLocal() as db:
+                db.get(SubscriptionPlan, plan_id).limits_json = original_limits
+                db.commit()
 
         self.assertEqual(first_result["status"], "applied")
+        self.assertEqual(blocked["error"], "CATALOG_LIMIT_REACHED")
         self.assertEqual(second_result["status"], "conflict")
         self.assertEqual(second_result["error"], "CATALOG_ALREADY_ADOPTED")
         self.assertEqual(first_result["record"]["id"], first_id)
@@ -224,6 +243,7 @@ class SyncApiTest(unittest.TestCase):
         self.assertEqual(second_result["record"]["quantity"], 7)
         self.assertEqual(second_result["record"]["custom_label"], "first device")
         with SessionLocal() as db:
+            self.assertIsNone(db.get(InventoryItem, second_id + 1))
             store_id = db.get(User, self.user_id).store_memberships[0].store_id
             assignments = list(db.scalars(select(InventoryItem).where(
                 InventoryItem.store_id == store_id,
@@ -275,7 +295,7 @@ class SyncApiTest(unittest.TestCase):
             "operation_id": "invoice-purchase-post", "entity": "invoice",
             "entity_id": invoice_id, "operation": "CREATE",
             "payload": {"invoice_type": "purchase", "title": "Purchase one", "counterparty": "Synthetic",
-                        "lines": [{"product_id": product_id, "quantity": 2, "unit": "unit", "pack_size": None, "unit_price": 500}]},
+                        "lines": [{"product_id": product_id, "product_name": "Receipt line title", "quantity": 2, "unit": "unit", "pack_size": None, "unit_price": 500}]},
         }
         first = self.push([post])
         self.assertEqual(first.json()["results"][0]["status"], "applied", first.text)
@@ -285,13 +305,13 @@ class SyncApiTest(unittest.TestCase):
             product = db.get(InventoryItem, product_id)
             invoice = db.get(Invoice, invoice_id)
             self.assertEqual((product.quantity, product.sale_price, product.purchase_price), (7, 900, 600))
-            self.assertEqual((invoice.total_amount, len(invoice.lines), invoice.lines[0].product_name), (1000, 1, "Invoice product"))
+            self.assertEqual((invoice.total_amount, len(invoice.lines), invoice.lines[0].product_name), (1000, 1, "Receipt line title"))
             product.custom_label = "Renamed later"
             product.is_hidden = True
             db.commit()
         history = self.client.get(f"/api/invoices/{invoice_id}", headers=self.headers)
         self.assertEqual(history.status_code, 200, history.text)
-        self.assertEqual(history.json()["lines"][0]["product_name"], "Invoice product")
+        self.assertEqual(history.json()["lines"][0]["product_name"], "Receipt line title")
         isolated = self.client.post("/api/auth/signup", json={
             "consent_version": "2026-11-29",
             "username": "invoice-isolated-owner", "phone": _mobile("invoice-isolated-owner"),
@@ -309,7 +329,7 @@ class SyncApiTest(unittest.TestCase):
         receipt = self.client.get(path + "?receipt=true")
         self.assertEqual(receipt.status_code, 200)
         self.assertIn("رسید خرید کالا", receipt.text)
-        self.assertIn("Invoice product", receipt.text)
+        self.assertIn("Receipt line title", receipt.text)
         self.assertNotIn("actor_user_id", receipt.text)
         self.assertEqual(self.client.get(path + "0").status_code, 404)
         self.assertEqual(self.client.post(f"/api/invoices/{invoice_id}/share", headers=isolated_headers).status_code, 404)

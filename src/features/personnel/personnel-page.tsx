@@ -19,6 +19,9 @@ import { PageGuide } from "@/features/app/layout/page-guide";
 import { OnlineGuard } from "@/shared/access/online-guard";
 import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
 import { Button } from "@/shared/ui/button/button";
+import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
+import { planKeys } from "@/features/setting/query/query-keys";
+import { ContextualCapacity } from "@/features/subscription-experience/subscription-experience";
 import { Form } from "@/shared/ui/form/form";
 import {
   personnelApi,
@@ -76,6 +79,7 @@ function PersonnelContent() {
     client.invalidateQueries({ queryKey: personnelKeys.all }),
     client.invalidateQueries({ queryKey: personnelKeys.capacity }),
     client.invalidateQueries({ queryKey: personnelKeys.roles }),
+    client.invalidateQueries({ queryKey: planKeys.usage }),
   ]);
 
   const createPerson = useMutation({
@@ -86,12 +90,12 @@ function PersonnelContent() {
       toast.success("حساب پرسنل ساخته شد");
       void refresh();
     },
-    onError: () => toast.error("ساخت حساب انجام نشد؛ دوباره تلاش کنید"),
+    onError: (error) => { if (!notifySubscriptionRestriction(error)) toast.error("ساخت حساب انجام نشد؛ دوباره تلاش کنید"); },
   });
   const updateStatus = useMutation({
     mutationFn: ({ id, active }: { id: number; active: boolean }) => personnelApi.update(id, { active }),
     onSuccess: () => void refresh(),
-    onError: () => toast.error("تغییر وضعیت عضو انجام نشد"),
+    onError: (error) => { if (!notifySubscriptionRestriction(error)) toast.error("تغییر وضعیت عضو انجام نشد"); },
   });
   const updateRole = useMutation({
     mutationFn: ({ id, roleId }: { id: number; roleId: number }) => personnelApi.update(id, { role_id: roleId }),
@@ -136,6 +140,9 @@ function PersonnelContent() {
   return (
     <div className="personnel-workspace">
       <CapacitySummary capacity={capacity.data} hasCapacity={hasCapacity} />
+      {managementEnabled && <ContextualCapacity usageKey="active_personnel" />}
+      {managementEnabled && !hasCapacity && <Button type="button" variant="soft" onClick={() =>
+        notifySubscriptionRestriction(new Error("PERSONNEL_CAPACITY_REACHED"))}>بررسی ظرفیت همکاران</Button>}
 
       {mode.data && !teamActive ? (
         <section className="personnel-plan-notice" aria-labelledby="team-mode-title">
@@ -161,6 +168,7 @@ function PersonnelContent() {
           <div>
             <h2 id="personnel-plan-title">مدیریت پرسنل در پلن فعلی فعال نیست</h2>
             <p>این قابلیت برای پلن‌های تیمی یا چنددستگاهی در نظر گرفته شده است و اطلاعات قبلی مجموعه حفظ می‌شود.</p>
+            <Button type="button" variant="soft" onClick={() => notifySubscriptionRestriction(new Error("CAPABILITY_REQUIRED:personnel"))}>بررسی دسترسی مدیریت همکاران</Button>
           </div>
         </section>
       ) : null}

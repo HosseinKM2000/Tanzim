@@ -13,11 +13,12 @@ async function json(route: Route, body: unknown, status = 200) { await route.ful
 
 async function storedInvoiceCount(page: Page) {
   return page.evaluate(async () => {
-    const request = indexedDB.open("inventory-db");
+    const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
+    if (!database.objectStoreNames.contains("invoices")) { database.close(); return -1; }
     const count = await new Promise<number>((resolve, reject) => {
       const countRequest = database.transaction("invoices", "readonly").objectStore("invoices").count();
       countRequest.onsuccess = () => resolve(countRequest.result);
@@ -41,8 +42,9 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true) {
       limits: { inventory_items: null },
     }));
   }, { user: owner, captured: now, hasInvoiceAccess: paid });
-  await page.route("http://localhost:8000/api/**", async (route) => {
+  await page.route(url => url.pathname.startsWith("/api/"), async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/api/health") return json(route, { status: "ok", database: "connected" });
     if (path === "/api/auth/me") return json(route, owner);
     if (path === "/api/plans/current") return json(route, {
       user_id: owner.id, store_id: owner.store_id, plan: "free", label: "Synthetic invoices",
@@ -64,7 +66,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true) {
       const operationId = /"operation_id":"([^"]+)/.exec(body)?.[1] ?? "mock-operation";
       return json(route, { results: [{ operation_id: operationId, status: "applied", entity_id: 1, record: null, error: null }], cursor: 0 });
     }
-    return route.abort();
+    return json(route, { detail: "Not Found" }, 404);
   });
   const invoicesLoaded = page.waitForResponse((response) =>
     new URL(response.url()).pathname === "/api/invoices" && response.status() === 200,
@@ -73,7 +75,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true) {
   await (await invoicesLoaded).finished();
   await expect.poll(() => storedInvoiceCount(page)).toBe(serverInvoices.length);
   await page.evaluate(async ({ user, captured }) => {
-    const request = indexedDB.open("inventory-db");
+    const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(["inventoryItems", "barcodes", "syncMetadata"], "readwrite");
@@ -225,7 +227,7 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   const state = await page.evaluate(async () => {
-    const request = indexedDB.open("inventory-db");
+    const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const read = (store: string) => new Promise<unknown[]>((resolve, reject) => { const tx = database.transaction(store); const value = tx.objectStore(store).getAll(); value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
     const [products, invoices] = await Promise.all([read("inventoryItems"), read("invoices")]); database.close();
@@ -239,7 +241,7 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
 test("hardware scan selects without changing stock and exports a real offline Persian PDF", async ({ page, context }) => {
   await seed(page);
   const before = await page.evaluate(async () => {
-    const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("inventory-db"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("tanzim-db-v2"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const count = (store: string) => new Promise<number>((resolve, reject) => { const request = database.transaction(store).objectStore(store).count(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const values = await Promise.all([count("inventoryMovements"), count("invoices"), count("syncQueue")]); database.close(); return values;
   });
@@ -247,8 +249,11 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   await page.getByLabel("کد بارکد").press("Enter");
   await expect(page.getByLabel("محصول ردیف 1")).toHaveValue("501");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  await page.getByLabel("کد بارکد").fill("6260000501");
+  await page.getByLabel("کد بارکد").press("Enter");
+  await expect(page.getByLabel("تعداد ردیف 1")).toHaveValue("2");
   const afterScan = await page.evaluate(async () => {
-    const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("inventory-db"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("tanzim-db-v2"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const count = (store: string) => new Promise<number>((resolve, reject) => { const request = database.transaction(store).objectStore(store).count(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const values = await Promise.all([count("inventoryMovements"), count("invoices"), count("syncQueue")]); database.close(); return values;
   });
@@ -322,13 +327,14 @@ test("receipt review creates an unknown purchase item once and only posts quanti
   await page.getByRole("button", { name: "اسکن فاکتور یا رسید" }).click();
   await page.getByLabel("عکس فاکتور").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: Buffer.from("synthetic") });
   await page.getByRole("button", { name: "ارسال و خواندن" }).click();
+  await page.getByRole("button", { name: "افزودن ردیف‌های انتخاب‌شده" }).click();
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("25");
+  await page.getByRole("button", { name: "بایگانی محلی بدون تغییر موجودی" }).click();
+  await expect(page.getByRole("heading", { name: "فاکتور روی دستگاه بایگانی شد" })).toBeVisible();
+  await page.getByRole("button", { name: "بستن", exact: true }).click();
+  await page.getByRole("button", { name: "بازبینی برای اعمال موجودی" }).click();
   await page.getByRole("button", { name: "تأیید ساخت کالا با موجودی صفر" }).click();
   await expect(page.getByLabel("محصول ردیف 1")).not.toHaveValue("");
-  await page.getByRole("button", { name: "ذخیرهٔ پیش‌فاکتور روی دستگاه" }).click();
-  await expect(page.getByRole("heading", { name: "پیش‌فاکتور ذخیره شد" })).toBeVisible();
-  await page.getByRole("button", { name: "بستن", exact: true }).click();
-  await page.getByRole("button", { name: "ویرایش و تبدیل به فاکتور" }).click();
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();

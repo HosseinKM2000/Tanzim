@@ -299,14 +299,26 @@ export const accessState = {
       );
     }
   },
-  requireInventoryCapacity(currentCount: number) {
+  requireInventoryCapacity(currentCount: number, requested = 1) {
     if (isAdmin(this.user())) return;
     const limit = this.entitlement()?.limits.inventory_items;
-    if (limit != null && currentCount >= limit) {
+    if (limit != null && currentCount + requested > limit) {
       const entitlement = this.entitlement();
       throw new SubscriptionRestrictionError(
         { code: "inventory_limit", plan: entitlement?.label ?? entitlement?.plan ?? "فعلی", limit },
         "INVENTORY_LIMIT_REACHED",
+      );
+    }
+  },
+  requireCatalogCapacity(currentCount: number, requested = 1) {
+    if (isAdmin(this.user())) return;
+    this.requireCapability("catalog.use");
+    const entitlement = this.entitlement();
+    const limit = entitlement?.limits.catalog_items;
+    if (limit != null && currentCount + requested > limit) {
+      throw new SubscriptionRestrictionError(
+        { code: "catalog_limit", usageKey: "catalog_items", plan: entitlement?.label ?? "فعلی", limit },
+        "CATALOG_LIMIT_REACHED",
       );
     }
   },
@@ -319,7 +331,10 @@ export const accessState = {
     const serverMs = new Date(value.server_time).getTime();
     const user = this.user();
     if (!Number.isFinite(serverMs)) throw new Error("ENTITLEMENT_SERVER_TIME_INVALID");
-    const current = user ? readEntitlement(user) : null;
+    if (!user || value.user_id !== user.id || (value.store_id ?? null) !== (user.store_id ?? null)) {
+      throw new Error("ENTITLEMENT_STORE_MISMATCH");
+    }
+    const current = readEntitlement(user);
     const currentServerMs = current ? new Date(current.server_time).getTime() : Number.NEGATIVE_INFINITY;
     if (
       current
@@ -345,9 +360,6 @@ export const accessState = {
       captured_at_ms: now,
       last_observed_at_ms: Math.max(now, serverMs),
     };
-    if ((value.store_id ?? null) !== (user?.store_id ?? null)) {
-      throw new Error("ENTITLEMENT_STORE_MISMATCH");
-    }
     storage.set(entitlementKey(value.user_id, value.store_id), snapshot);
     runtimeAnchor = { userId: value.user_id, serverMs, monotonicMs: performance.now() };
     verificationRequired = false;

@@ -101,6 +101,9 @@ $env:TAXONOMY_VERSION_OVERRIDE = 'scb-2026-11-20-v2-proposed-qa'
 $env:QA_SEED_PASSWORDS_FILE = $passwordsPath
 $env:SYSTEM_ADMIN_PASSWORD = $adminPassword
 $env:TANZIM_BACKEND_PORT = '8021'
+$env:TANZIM_FRONTEND_PORT = '5174'
+$env:TANZIM_FRONTEND_STRICT_PORT = 'true'
+$env:VITE_API_URL = '/api'
 $env:VITE_DEV_API_PROXY_TARGET = 'http://127.0.0.1:8021'
 
 $python = Join-Path $root 'backend\.venv\Scripts\python.exe'
@@ -148,7 +151,7 @@ if ($VerifyOnly) {
 }
 
 Write-Output 'Starting local QA from its persistent volume. Press Ctrl+C to stop the app services; data is retained.'
-Write-Output 'The frontend runner selects and prints the first free local port.'
+Write-Output 'Frontend: http://localhost:5174/auth/login'
 Write-Output 'Backend:  http://127.0.0.1:8021/api'
 Push-Location $root
 try {

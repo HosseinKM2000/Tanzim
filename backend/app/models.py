@@ -1429,6 +1429,7 @@ class SubscriptionPayment(Base):
     store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id"), nullable=True, index=True)
     plan_id: Mapped[str] = mapped_column(String(40), index=True)
     amount_toman: Mapped[int] = mapped_column(BigInteger)
+    term_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_first_month_discount: Mapped[bool] = mapped_column(Boolean, default=False)
     gateway: Mapped[str] = mapped_column(String(32), default="dongipay")
     status: Mapped[str] = mapped_column(String(32), default="created", index=True)

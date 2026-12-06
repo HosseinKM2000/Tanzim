@@ -440,7 +440,9 @@ def test_migration_reaches_head_with_all_expected_tables(migrated_empty_database
     assert MIGRATION_EVIDENCE["mode_rollback"] == ("20261101_0009", True)
     assert EXPECTED_TABLES <= set(inspect(engine).get_table_names())
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261129_0026"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261205_0028"
+        payment_columns = {column["name"]: column for column in inspect(engine).get_columns("subscription_payments")}
+        assert payment_columns["term_days"]["nullable"] is True
         assert {"consent_version", "consent_accepted_at"} <= {c["name"] for c in inspect(engine).get_columns("users")}
         assert {"bale_challenge_hash", "bale_chat_id"} <= {c["name"] for c in inspect(engine).get_columns("login_otp_codes")}
         seed_identity = MIGRATION_EVIDENCE["taxonomy_seed_identity"]

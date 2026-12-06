@@ -5,6 +5,7 @@ import { ArrowLeft, CalendarCheck, Headset, LayoutDashboard } from "lucide-react
 import { useEffect, type ReactNode } from "react";
 
 import { personnelApi } from "@/features/personnel/api";
+import { SubscriptionStatusCard } from "@/features/subscription-experience/subscription-experience";
 import { accessState } from "@/shared/access/access-state";
 import { isAdmin } from "@/shared/access/authorization";
 import { consumeDashboardReturnAnchor, rememberDashboardReturnAnchor } from "@/shared/lib/navigation/scroll-restoration";
@@ -80,6 +81,7 @@ const DashboardComponent = () => {
         <div><h1>داشبورد</h1><p>تصویر روشن و به‌روز از وضعیت موجودی و کارهای مهم مجموعه</p></div>
       </header>
 
+      <SubscriptionStatusCard className="mb-[var(--dashboard-gap)]" />
       <GettingStartedRoadmap stats={stats} />
 
       {isError ? (
@@ -115,11 +117,11 @@ const DashboardComponent = () => {
           {isOwner ? <TodayActivityCard /> : null}
         </div></DashboardSection> : null}
       </div>
-    </main>
-  );
       <Link to="/setting/support" className="dashboard-support-link" dir="rtl">
         <Headset aria-hidden="true" /> پشتیبانی و تماس
       </Link>
+    </main>
+  );
 };
 
 function DashboardSection({ title, action, className = "", children }: { title: string; action?: ReactNode; className?: string; children: ReactNode }) {

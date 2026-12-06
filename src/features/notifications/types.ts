@@ -72,10 +72,22 @@ export type ShagerdRecommendationNotification = {
   externalUrl: string;
 };
 
+export type SubscriptionNotification = {
+  id: string;
+  kind: "subscription_expiry" | "subscription_capacity";
+  severity: "warning" | "critical";
+  title: string;
+  description: string;
+  context: string;
+  route: "/setting/subscription";
+  renew?: true;
+};
+
 export type AppNotification =
   | InventoryNotification
   | BackupNotification
   | UpdateNotification
   | ProfileNotification
+  | SubscriptionNotification
   | PermissionNotification
   | ShagerdRecommendationNotification;

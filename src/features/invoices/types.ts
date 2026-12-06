@@ -1,8 +1,8 @@
-export type InvoiceStatus = "proforma" | "pending" | "accepted" | "conflict" | "rejected" | "cancel_pending" | "cancelled";
+export type InvoiceStatus = "draft" | "archived" | "proforma" | "pending" | "accepted" | "conflict" | "rejected" | "cancel_pending" | "cancelled";
 
 export type InvoiceLine = {
   id?: number;
-  product_id: number;
+  product_id: number | null;
   product_name: string;
   quantity: number;
   unit: "عدد" | "بسته";
@@ -37,6 +37,7 @@ export type Invoice = {
 
 export type InvoiceCommandLine = {
   product_id: number;
+  product_name?: string;
   quantity: number;
   unit: "unit" | "pack";
   pack_size: number | null;

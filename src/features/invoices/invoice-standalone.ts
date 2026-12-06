@@ -1,0 +1,59 @@
+import { accessState } from "@/shared/access/access-state";
+import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-entity-id";
+import { localMutationStorage } from "@/shared/lib/infrastructure/storage/local-mutation-storage";
+import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
+import { invoiceRepository } from "./invoice-repository";
+import type { Invoice, InvoiceLine } from "./types";
+
+type DocumentLine = Pick<InvoiceLine, "product_id" | "product_name" | "quantity" | "unit" | "pack_size" | "unit_price">;
+type DocumentInput = Pick<Invoice, "invoice_type" | "title" | "counterparty" | "counterparty_id"> & { lines: DocumentLine[] };
+
+export function validDocumentLine(line: DocumentLine) {
+  return Boolean(line.product_name.trim()) && Number.isSafeInteger(line.quantity) && line.quantity > 0
+    && line.unit_price !== null && Number.isSafeInteger(line.unit_price) && line.unit_price >= 0
+    && Number.isSafeInteger(line.quantity * line.unit_price);
+}
+
+export function standaloneInvoice(input: DocumentInput, status: "draft" | "archived"): Invoice {
+  accessState.requireCapability(`invoices.${input.invoice_type}`);
+  accessState.requireStorePermission("invoices.view");
+  accessState.requireStorePermission(input.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view");
+  if (status === "archived") accessState.requireStorePermission("invoices.post");
+  const account = captureSyncAccountContext();
+  const title = input.title.trim() || (status === "draft" ? "پیش‌نویس فاکتور" : "");
+  if (!title || title.length > 200 || !input.lines.length || input.lines.length > 100 || !input.lines.every(validDocumentLine)) {
+    throw new Error("عنوان و ردیف‌های سند را بررسی کنید. شرح، تعداد و قیمت ردیف‌ها باید معتبر باشند.");
+  }
+  const lines = input.lines.map(line => ({
+    ...line,
+    product_name: line.product_name.trim(),
+    base_quantity: line.quantity * (line.pack_size ?? 1),
+    line_total: line.quantity * line.unit_price!,
+    before_quantity: 0,
+    after_quantity: 0,
+  }));
+  const total = lines.reduce((sum, line) => sum + line.line_total, 0);
+  if (!Number.isSafeInteger(total)) throw new Error("جمع فاکتور خارج از محدودهٔ مجاز است.");
+  const id = createLocalEntityId();
+  return {
+    ...input, title, id, status, lines,
+    total_amount: total,
+    local_user_id: account.actorUserId,
+    local_store_id: account.storeId,
+    actor_user_id: account.actorUserId,
+    actor_membership_id: accessState.user()?.membership_id ?? null,
+    post_operation_id: "",
+    posted_at: new Date().toISOString(),
+  };
+}
+
+export async function archiveInvoice(input: DocumentInput) {
+  const account = captureSyncAccountContext();
+  const invoice = standaloneInvoice(input, "archived");
+  await localMutationStorage.invoice(async () => {
+    assertSyncAccountCurrent(account);
+    await invoiceRepository.save(invoice);
+  });
+  assertSyncAccountCurrent(account);
+  return invoice;
+}

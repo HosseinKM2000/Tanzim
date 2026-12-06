@@ -61,53 +61,15 @@ export type QuickActionItem = {
   pilotFeatureFlag?: string;
 };
 
-export type QuickActionToneStyles = {
-  iconBg: string;
-  iconText: string;
-  ring: string;
-};
-
-export const QUICK_ACTION_TONE_STYLES: Record<QuickActionTone, QuickActionToneStyles> = {
-  emerald: {
-    iconBg: "bg-emerald-50 dark:bg-emerald-950/60",
-    iconText: "text-emerald-600 dark:text-emerald-400",
-    ring: "ring-emerald-200/70 dark:ring-emerald-800/50",
-  },
-  blue: {
-    iconBg: "bg-sky-50 dark:bg-sky-950/60",
-    iconText: "text-sky-600 dark:text-sky-400",
-    ring: "ring-sky-200/70 dark:ring-sky-800/50",
-  },
-  purple: {
-    iconBg: "bg-purple-50 dark:bg-purple-950/60",
-    iconText: "text-purple-600 dark:text-purple-400",
-    ring: "ring-purple-200/70 dark:ring-purple-800/50",
-  },
-  orange: {
-    iconBg: "bg-orange-50 dark:bg-orange-950/60",
-    iconText: "text-orange-600 dark:text-orange-400",
-    ring: "ring-orange-200/70 dark:ring-orange-800/50",
-  },
-  rose: {
-    iconBg: "bg-rose-50 dark:bg-rose-950/60",
-    iconText: "text-rose-600 dark:text-rose-400",
-    ring: "ring-rose-200/70 dark:ring-rose-800/50",
-  },
-  indigo: {
-    iconBg: "bg-indigo-50 dark:bg-indigo-950/60",
-    iconText: "text-indigo-600 dark:text-indigo-400",
-    ring: "ring-indigo-200/70 dark:ring-indigo-800/50",
-  },
-  amber: {
-    iconBg: "bg-amber-50 dark:bg-amber-950/60",
-    iconText: "text-amber-600 dark:text-amber-400",
-    ring: "ring-amber-200/70 dark:ring-amber-800/50",
-  },
-  teal: {
-    iconBg: "bg-teal-50 dark:bg-teal-950/60",
-    iconText: "text-teal-600 dark:text-teal-400",
-    ring: "ring-teal-200/70 dark:ring-teal-800/50",
-  },
+export const QUICK_ACTION_TONE_PALETTES: Record<QuickActionTone, string> = {
+  emerald: "jade",
+  blue: "blue",
+  purple: "violet",
+  orange: "orange",
+  rose: "pink",
+  indigo: "indigo",
+  amber: "amber",
+  teal: "teal",
 };
 
 export const QUICK_ACTIONS: readonly QuickActionItem[] = [

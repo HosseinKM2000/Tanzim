@@ -65,12 +65,10 @@ export function getAddProductOptions(params: {
       title: "اسکن فاکتور",
       description: "استخراج و ثبت اطلاعات محصولات از طریق اسکن فاکتور.",
       to: "/tools/invoices",
-      enabled: canScanInvoice && !params.isOffline && !params.capacityFull,
+      enabled: canScanInvoice && !params.isOffline,
       disabledReason: params.isOffline
         ? "اسکن هوشمند فاکتور نیازمند اتصال اینترنت است."
-        : params.capacityFull
-          ? "ظرفیت مجاز محصولات در طرح فعلی تکمیل شده است."
-          : !canScanInvoice
+        : !canScanInvoice
             ? "دسترسی ثبت فاکتور برای نقش شما فعال نیست."
             : undefined,
     },
@@ -119,6 +117,11 @@ export function AddProductMenu({
 
   const handleSelect = (option: AddProductOption) => {
     if (!option.enabled) {
+      if (capacityFull && option.id !== "invoice_scan" && accessState.canWrite() && accessState.hasStorePermission("products.create")) {
+        setOpen(false);
+        notifySubscriptionRestriction(new Error("INVENTORY_LIMIT_REACHED"));
+        return;
+      }
       notifyToast.warning(option.disabledReason ?? "امکان استفاده از این روش در حال حاضر وجود ندارد.");
       return;
     }
@@ -204,3 +207,4 @@ export function AddProductMenu({
     </Popover.Root>
   );
 }
+import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";

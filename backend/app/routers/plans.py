@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..deps import CurrentUser, DbSession
-from ..models import StorePlanGrant, SubscriptionPayment, SubscriptionPlan
+from ..models import Store, StoreMembership, StorePlanGrant, SubscriptionPayment, SubscriptionPlan
 from ..plans import PLAN_CATALOG
 from ..schemas import EntitlementOut, PlanDefinitionOut, PlanOfferOut
 from ..services.dongipay_service import (
@@ -19,8 +19,10 @@ from ..services.dongipay_service import (
     verify_dongipay_payment,
 )
 from ..services.logging_service import record_app_log
-from ..services.plan_pricing import capture_plan_offer, price_toman_from_minor
-from ..services.subscription_service import entitlement_for_user, list_plans, plan_payload
+from ..services.plan_pricing import capture_plan_offer, plan_term_days, price_toman_from_minor
+from ..services.subscription_service import entitlement_for_store, entitlement_for_user, list_plans, plan_payload
+from ..services.store_service import owner_store_context
+from ..services.subscription_usage_service import SubscriptionUsage, subscription_usage
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -51,6 +53,11 @@ def current_plan(current_user: CurrentUser, db: DbSession):
     return entitlement_for_user(db, current_user)
 
 
+@router.get("/usage", response_model=SubscriptionUsage)
+def current_usage(current_user: CurrentUser, db: DbSession):
+    return subscription_usage(db, current_user)
+
+
 @router.get("/checkout-status")
 def checkout_status(current_user: CurrentUser, db: DbSession):
     store_id = getattr(current_user, "store_id", None)
@@ -71,17 +78,22 @@ def plan_offer(plan_id: str, _: CurrentUser, db: DbSession):
 
 @router.post("/{plan_id}/checkout", response_model=PlanCheckoutOut)
 def start_plan_checkout(plan_id: str, current_user: CurrentUser, db: DbSession):
+    context = owner_store_context(db, current_user)
+    if context.membership.temporary_password_required:
+        raise HTTPException(428, detail="TEMPORARY_PASSWORD_CHANGE_REQUIRED")
     if plan_id not in {"personal", "pro", "vip"}:
         raise HTTPException(422, detail="این طرح قابل خرید آنلاین نیست.")
+    offer = capture_plan_offer(db, plan_id)
     plan = db.get(SubscriptionPlan, plan_id)
-    if plan is None or not plan.is_active:
-        raise HTTPException(404, detail="طرح انتخاب‌شده یافت نشد.")
+    term_days = plan_term_days(offer.term_count, offer.term_unit)
+    if term_days is None:
+        raise HTTPException(409, detail="PLAN_DURATION_INVALID")
 
-    store_id = getattr(current_user, "store_id", None)
+    store_id = context.store.id
     if store_id is None:
         raise HTTPException(403, detail="مالکیت فروشگاه برای خرید اشتراک لازم است.")
 
-    regular_toman = price_toman_from_minor(plan.price_minor) or 0
+    regular_toman = offer.amount_toman
     first_month_minor = PLAN_CATALOG.get(plan_id, {}).get("first_month_price_minor")
     first_month_toman = price_toman_from_minor(first_month_minor) if first_month_minor is not None else None
     eligible = is_first_month_eligible(db, store_id=store_id, user_id=current_user.id)
@@ -97,6 +109,7 @@ def start_plan_checkout(plan_id: str, current_user: CurrentUser, db: DbSession):
         store_id=store_id,
         plan_id=plan_id,
         amount_toman=amount_toman,
+        term_days=term_days,
         is_first_month_discount=use_discount,
         gateway="dongipay",
         status="created",
@@ -162,10 +175,19 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
         select(SubscriptionPayment).where(
             SubscriptionPayment.dp_id == payload.dp_id,
             SubscriptionPayment.user_id == current_user.id,
-        )
+        ).with_for_update()
     )
     if payment is None:
         raise HTTPException(404, detail="تراکنش پرداخت یافت نشد.")
+
+    membership = db.scalar(select(StoreMembership).where(
+        StoreMembership.store_id == payment.store_id,
+        StoreMembership.user_id == current_user.id,
+        StoreMembership.is_owner.is_(True),
+        StoreMembership.status == "active",
+    ))
+    if membership is None or membership.temporary_password_required:
+        raise HTTPException(403, detail="STORE_OWNER_REQUIRED")
 
     if payment.status == "verified":
         return {
@@ -206,11 +228,19 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
     payment.verified_at = now
 
     if payment.store_id is not None:
+        store = db.scalar(select(Store).where(Store.id == payment.store_id).with_for_update())
+        if store is None:
+            raise HTTPException(404, detail="STORE_NOT_FOUND")
         grant_req_id = f"dp_{payment.dp_id}"
         existing_grant = db.scalar(
             select(StorePlanGrant).where(StorePlanGrant.request_id == grant_req_id)
         )
         if existing_grant is None:
+            effective = entitlement_for_store(db, store, as_of=now)
+            previous_expiry = effective["expires_at"]
+            if previous_expiry is not None and previous_expiry.tzinfo is None:
+                previous_expiry = previous_expiry.replace(tzinfo=timezone.utc)
+            renewal_from = max(now, previous_expiry) if effective["plan"] == payment.plan_id and previous_expiry else now
             db.add(
                 StorePlanGrant(
                     request_id=grant_req_id,
@@ -219,11 +249,11 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
                     source="dongipay",
                     reason=f"خرید اشتراک از طریق دُنگی‌پی (کد پیگیری: {payment.ref_code or payment.dp_id})",
                     starts_at=now,
-                    ends_at=now + timedelta(days=30),
+                    # Previously opened checkout sessions used a 30-day term.
+                    ends_at=renewal_from + timedelta(days=payment.term_days or 30),
                     granted_by_user_id=current_user.id,
                 )
             )
-    current_user.plan = payment.plan_id
     db.commit()
 
     record_app_log(

@@ -26,8 +26,8 @@ describe("TZM-PRELAUNCH-FIX-003 add product menu options", () => {
     expect(options[2].disabledReason).toContain("اینترنت");
   });
 
-  it("disables all 3 methods when plan product capacity is full", () => {
+  it("keeps invoice capture available when product capacity is full", () => {
     const options = getAddProductOptions({ isOffline: false, capacityFull: true });
-    expect(options.every((o) => !o.enabled)).toBe(true);
+    expect(options.map(option => option.enabled)).toEqual([false, false, true]);
   });
 });

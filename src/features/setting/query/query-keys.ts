@@ -22,6 +22,8 @@ export const adminKeys = {
 export const planKeys = {
   all: ["plans"] as const,
   current: ["plans", "current"] as const,
+  usage: ["plans", "usage"] as const,
+  localUsage: ["plans", "local-usage"] as const,
 };
 export const catalogProductKeys = {
   all: ["catalog-products"] as const,

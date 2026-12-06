@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { useCategories } from "@/features/setting/mutations/use-categories";
+import { ContextualCapacity } from "@/features/subscription-experience/subscription-experience";
 import FilterPanel from "./filter-panel";
 import { AddProductMenu } from "./add-product-menu";
 import { ProductCard } from "./inventory-card";
@@ -280,18 +281,11 @@ const InventoryList = () => {
           products={products}
           categoryNames={categoryNames}
           selectedProductIds={selectionMode ? selectedIds : undefined}
+          capacityFull={inventoryNotice?.level === "full"}
         />
         </aside>
         <Box className="inventory-list-results min-h-0 min-w-0">
-          {inventoryNotice ? (
-            <Callout.Root color={inventoryNotice.level === "approaching" ? "blue" : inventoryNotice.level === "near" ? "amber" : "red"} mb="3">
-              <Callout.Text>
-                {inventoryNotice.level === "full"
-                  ? `ظرفیت ${inventoryNotice.limit.toLocaleString("fa-IR")} کالای طرح شما تکمیل شده است؛ برای افزودن کالای جدید، طرح را ارتقا دهید.`
-                  : `${inventoryNotice.used.toLocaleString("fa-IR")} از ${inventoryNotice.limit.toLocaleString("fa-IR")} ظرفیت کالا استفاده شده و ${inventoryNotice.remaining.toLocaleString("fa-IR")} جای خالی مانده است.`}
-              </Callout.Text>
-            </Callout.Root>
-          ) : null}
+          <ContextualCapacity usageKey="inventory_items" />
           {barcodeMatchHidden ? <Callout.Root color="amber" mb="3"><Callout.Text>بارکد دقیق پیدا شد، اما فیلترهای فعال محصول را پنهان کرده‌اند. برای نمایش، فیلتر دسته/برچسب یا محصولات کاتالوگی را پاک کنید.</Callout.Text></Callout.Root> : null}
           {isLoading && <Flex justify="center" align="center" className="h-full"><Spinner /></Flex>}
           {isError && <Callout.Root color="red"><Callout.Text>خطا در دریافت محصولات</Callout.Text></Callout.Root>}

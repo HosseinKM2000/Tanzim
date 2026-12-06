@@ -3,7 +3,6 @@ import { isAdmin } from "@/shared/access/authorization";
 import { useAuth } from "@/shared/auth/use-auth";
 import { queryClient } from "@/shared/api/query-client";
 import {
-  ArchiveIcon,
   CalendarIcon,
   CheckCircledIcon,
   ClockIcon,
@@ -41,6 +40,9 @@ import {
 } from "../subscription-management/plan-options";
 import { formatJalaliDate } from "@/shared/lib/date/jalali";
 import { PageGuide } from "@/features/app/layout/page-guide";
+import { SubscriptionStatusCard } from "@/features/subscription-experience/subscription-experience";
+import { entitlementService } from "@/shared/access/entitlement-service";
+import { planKeys } from "../../query/query-keys";
 
 const date = (value: string | null | undefined) =>
   value
@@ -77,18 +79,20 @@ function InfoCard({
   );
 }
 
-export default function SubscriptionSettings() {
+export default function SubscriptionSettings({ selectedPlan, renew, paymentId }: {
+  selectedPlan?: string; renew?: true; paymentId?: string;
+} = {}) {
   const { user } = useAuth();
   const administrator = isAdmin(user);
   const access = useEntitlementAccess();
   const current = access.entitlement;
   const plans = useAvailablePlans();
   const checkoutStatus = useQuery({
-    queryKey: ["plans", "checkout-status"],
+    queryKey: [...planKeys.all, "checkout-status", user?.id, user?.store_id],
     queryFn: getCheckoutStatus,
   });
   const [payingPlanId, setPayingPlanId] = useState<string | null>(null);
-  const [activeSlideId, setActiveSlideId] = useState<string>("pro");
+  const [activeSlideId, setActiveSlideId] = useState<string>(selectedPlan ?? (renew ? current?.plan : undefined) ?? "pro");
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -104,11 +108,15 @@ export default function SubscriptionSettings() {
     text: string;
   } | null>(null);
   const verifiedDpRef = useRef<string | null>(null);
+  useEffect(() => {
+    const target = selectedPlan ?? (renew ? current?.plan : undefined);
+    if (!target || !plans.data?.some(item => item.id === target)) return;
+    cardRefs.current[target]?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [selectedPlan, renew, current?.plan, plans.data]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const dpId = params.get("dp_id");
+    const dpId = paymentId;
     if (!dpId || verifiedDpRef.current === dpId) return;
     verifiedDpRef.current = dpId;
 
@@ -121,10 +129,15 @@ export default function SubscriptionSettings() {
         if (res.verified) {
           setPaymentBanner({
             kind: "success",
-            text: `پرداخت با موفقیت تأیید شد و اشتراک شما فعال گردید.${res.ref_code ? ` (کد پیگیری: ${res.ref_code})` : ""}`,
+            text: `پرداخت با موفقیت تأیید شد.${res.ref_code ? ` (کد پیگیری: ${res.ref_code})` : ""}`,
           });
-          toast.success("اشتراک شما با موفقیت فعال شد");
-          await queryClient.invalidateQueries();
+          const refreshed = await entitlementService.verify();
+          await queryClient.invalidateQueries({ queryKey: planKeys.all });
+          if (refreshed) {
+            toast.success("وضعیت جدید اشتراک دریافت شد");
+          } else {
+            setPaymentBanner({ kind: "info", text: "پرداخت تأیید شد. برای دریافت وضعیت جدید اشتراک، اتصال را بررسی کنید." });
+          }
         } else {
           setPaymentBanner({
             kind: "error",
@@ -133,18 +146,18 @@ export default function SubscriptionSettings() {
         }
       })
       .catch((err) => {
-        setPaymentBanner({
-          kind: "error",
-          text: err instanceof Error ? err.message : "تأیید پرداخت ناموفق بود.",
-        });
+        setPaymentBanner(previous => previous?.kind === "success"
+          ? { kind: "info", text: "پرداخت تأیید شد. برای دریافت وضعیت جدید اشتراک، اتصال را بررسی کنید." }
+          : { kind: "error", text: err instanceof Error ? err.message : "تأیید پرداخت ناموفق بود." });
       })
       .finally(() => {
         const cleanUrl = `${window.location.pathname}`;
         window.history.replaceState({}, "", cleanUrl);
       });
-  }, []);
+  }, [paymentId]);
 
   const handleSelectPlan = async (planId: string) => {
+    if (!user?.is_store_owner || administrator || !checkoutStatus.data?.gateway_ready || access.requiresOnlineVerification) return;
     setPayingPlanId(planId);
     try {
       const res = await startPlanCheckout(planId);
@@ -157,7 +170,7 @@ export default function SubscriptionSettings() {
 
   const plan = plans.data?.find((item) => item.id === current?.plan);
   const sortedPlans = sortPlansByPrice(plans.data ?? []);
-  const firstMonthEligible = checkoutStatus.data?.first_month_eligible ?? true;
+  const firstMonthEligible = checkoutStatus.data?.first_month_eligible === true && checkoutStatus.data.gateway_ready && user?.is_store_owner;
   const expired = access.status === "expired";
   const verifying = access.requiresOnlineVerification;
   const remaining = access.remainingMs == null
@@ -190,8 +203,8 @@ export default function SubscriptionSettings() {
           </Callout.Icon>
           <Callout.Text>
             اشتراک شما منقضی شده است. مشاهده موجودی همچنان فعال است، اما عملیات
-            نوشتن و قابلیت‌های آنلاین تا تمدید اشتراک محدود هستند. برای تمدید با
-            مدیر سامانه تماس بگیرید.
+            نوشتن و قابلیت‌های آنلاین تا تمدید اشتراک محدود هستند.
+            {user?.is_store_owner && checkoutStatus.data?.gateway_ready ? " برای تمدید، طرح را در همین صفحه انتخاب کنید." : " برای تمدید، از مالک مجموعه یا پشتیبانی پیگیری کنید."}
           </Callout.Text>
         </Callout.Root>
       )}
@@ -326,47 +339,8 @@ export default function SubscriptionSettings() {
             </Flex>
           </Box>
           <Box>
-            <Text as="div" weight="bold">
-              سقف استفاده
-            </Text>
-            <Grid columns="2" gap="3" mt="3">
-              <InfoCard
-                icon={
-                  <Flex align={"center"} justify={"center"} height={"100%"}>
-                    <ArchiveIcon />
-                  </Flex>
-                }
-                label="تعداد کالا"
-                value={
-                  administrator || current?.limits.inventory_items == null
-                    ? "نامحدود"
-                    : String(current.limits.inventory_items)
-                }
-              />
-              <InfoCard
-                icon={
-                  <Flex align={"center"} justify={"center"} height={"100%"}>
-                    <DesktopIcon />
-                  </Flex>
-                }
-                label="دستگاه فعال"
-                value={
-                  administrator || current?.limits.devices == null
-                    ? "نامحدود"
-                    : String(current.limits.devices)
-                }
-              />
-              <InfoCard
-                icon={<Flex align="center" justify="center" height="100%"><ArchiveIcon /></Flex>}
-                label="کالای کاتالوگی"
-                value={administrator || current?.limits.catalog_items == null ? "نامحدود" : String(current.limits.catalog_items)}
-              />
-              <InfoCard
-                icon={<Flex align="center" justify="center" height="100%"><TokensIcon /></Flex>}
-                label="پرسنل مستقل"
-                value={administrator || current?.limits.active_personnel == null ? "نامحدود" : String(current.limits.active_personnel)}
-              />
-            </Grid>
+            <Text as="div" weight="bold" mb="3">مصرف و ظرفیت</Text>
+            <SubscriptionStatusCard detail usageOnly />
             <Flex align="center" gap="2" mt="4">
               <ClockIcon />
               <Text size="1" color="gray">
@@ -540,7 +514,9 @@ export default function SubscriptionSettings() {
                           {isPaid ? <Text size="1" color="gray">/ ماه</Text> : null}
                         </Flex>
                         <Text as="div" size="1" color="gray" mt="1">
-                          {candidate.id === "free" ? "بدون محدودیت زمانی" : "اشتراک ۳۰ روزه"}
+                          {candidate.id === "free" ? "بدون محدودیت زمانی" : candidate.duration && candidate.duration_unit
+                            ? `مدت اعتبار: ${fa.format(candidate.duration)} ${{ day: "روز", month: "ماه", year: "سال" }[candidate.duration_unit]}`
+                            : "مدت اعتبار تعیین نشده"}
                         </Text>
                       </Box>
                     )}
@@ -552,14 +528,16 @@ export default function SubscriptionSettings() {
                           className="w-full!"
                           color={isPro ? "violet" : "iris"}
                           variant={isCurrent ? "soft" : "solid"}
-                          disabled={isCurrent || administrator || payingPlanId !== null}
+                          disabled={administrator || !user?.is_store_owner || !checkoutStatus.data?.gateway_ready
+                            || !candidate.is_offer_available || verifying || payingPlanId !== null || candidate.price_toman == null || !candidate.duration
+                            || !candidate.duration_unit || candidate.configuration_errors.length > 0}
                           loading={payingPlanId === candidate.id}
                           onClick={(e) => {
                             e.stopPropagation();
                             void handleSelectPlan(candidate.id);
                           }}
                         >
-                          {isCurrent ? "طرح فعلی شما" : `ارتقا به ${candidate.name}`}
+                          {current?.plan === candidate.id ? `تمدید ${candidate.name}` : `انتخاب ${candidate.name}`}
                         </Button>
                       ) : (
                         <Button size="3" className="w-full!" variant="soft" color="gray" disabled>

@@ -22,11 +22,11 @@ const frontendArgs = isWindows
   ? ["/d", "/s", "/c", `${npmCmd} run dev`]
   : ["run", "dev"];
 const backendPort = process.env.TANZIM_BACKEND_PORT || "8000";
-const frontendPort = Number(process.env.TANZIM_FRONTEND_PORT || "5173");
+const frontendPort = Number(process.env.TANZIM_FRONTEND_PORT || "5174");
 
 console.log("\x1b[36m%s\x1b[0m", "==================================================");
 console.log("\x1b[36m%s\x1b[0m", "🚀 Tanzim Full-Stack Development Runner");
-console.log("\x1b[36m%s\x1b[0m", `   Frontend: starting at http://localhost:${frontendPort} (Vite reports the actual port)`);
+console.log("\x1b[36m%s\x1b[0m", `   Frontend: http://localhost:${frontendPort}`);
 console.log("\x1b[36m%s\x1b[0m", `   Backend:  http://127.0.0.1:${backendPort} (Docs: /docs)`);
 console.log("\x1b[36m%s\x1b[0m", "==================================================");
 

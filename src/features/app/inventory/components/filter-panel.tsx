@@ -61,6 +61,7 @@ type Props = {
   onViewModeChange(value: ProductViewMode): void;
   products: readonly Product[];
   categoryNames: ReadonlyMap<number, string>;
+  capacityFull: boolean;
   selectedProductIds?: ReadonlySet<number>;
 };
 
@@ -83,6 +84,7 @@ export default function FilterPanel({
   onViewModeChange,
   products,
   categoryNames,
+  capacityFull,
   selectedProductIds,
 }: Props) {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -145,7 +147,7 @@ export default function FilterPanel({
         </div>
 
         <div className="inventory-add-product-mobile">
-          <AddProductMenu label="ثبت محصول" />
+          <AddProductMenu label="ثبت محصول" capacityFull={capacityFull} />
         </div>
         <Dialog.Root open={dialogOpen} onOpenChange={handleDialogOpenChange}>
           <Dialog.Trigger>
@@ -329,7 +331,10 @@ export default function FilterPanel({
           <Tag className="inventory-filter-leading-icon" size={25} strokeWidth={1.8} aria-hidden="true" />
           <LabelFilter labels={labels} selectedIds={selectedLabelIds} onToggle={onToggleLabel} onRemove={onRemoveLabel} onClear={onClearLabels} />
         </div>
+      </div>
 
+      <div className="inventory-add-product-desktop">
+        <AddProductMenu size="3" capacityFull={capacityFull} />
       </div>
     </div>
   );

@@ -104,7 +104,11 @@ describe("QuickActionsSheet & config-driven filtering", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "بستن" }));
+    const closeButton = screen.getByRole("button", { name: "بستن" });
+    const handle = screen.getByTestId("quick-actions-drag-handle");
+    // The drag surface captures the pointer, so it must not wrap the button.
+    expect(handle).not.toContainElement(closeButton);
+    fireEvent.click(closeButton);
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
     onOpenChange.mockClear();
@@ -116,7 +120,6 @@ describe("QuickActionsSheet & config-driven filtering", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
     onOpenChange.mockClear();
-    const handle = screen.getByTestId("quick-actions-drag-handle");
     fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1, button: 0, pointerType: "touch" });
     fireEvent.pointerMove(handle, { clientY: 220, pointerId: 1 });
     fireEvent.pointerUp(handle, { clientY: 220, pointerId: 1 });

@@ -290,6 +290,9 @@ class InventoryService {
       if (existingAdoption) return sanitize(existingAdoption);
     }
     accessState.requireInventoryCapacity(existingProducts.length);
+    if (product.is_catalog_backed) {
+      accessState.requireCatalogCapacity(existingProducts.filter(item => item.is_catalog_backed).length);
+    }
     assertProductQuantity(Number(product.quantity));
     const salePriceError = productPriceError(product.sale_price, "قیمت فروش");
     if (salePriceError) throw new Error(salePriceError);
@@ -329,6 +332,11 @@ class InventoryService {
     }
 
     return localMutationStorage.inventoryWithBarcodes(async () => {
+      const current = await inventoryRepository.getAll();
+      accessState.requireInventoryCapacity(current.length);
+      if (record.is_catalog_backed) {
+        accessState.requireCatalogCapacity(current.filter(item => item.is_catalog_backed).length);
+      }
       await inventoryRepository.save(record);
       if (creationBarcodes.length) await barcodeRepository.saveMany(creationBarcodes);
       if (mediaJob) await db.mediaTransfers.put(mediaJob);
@@ -359,7 +367,11 @@ class InventoryService {
       return true;
     });
     if (pending.length === 0) return [];
-    accessState.requireInventoryCapacity(existingProducts.length + pending.length);
+    accessState.requireInventoryCapacity(existingProducts.length, pending.length);
+    const catalogCount = pending.filter(({ product }) => product.is_catalog_backed).length;
+    if (catalogCount > 0) {
+      accessState.requireCatalogCapacity(existingProducts.filter(item => item.is_catalog_backed).length, catalogCount);
+    }
     const records: Product[] = [];
     const prepared: Array<{ record: Product; barcodes: ProductBarcode[]; command: Record<string, unknown> }> = [];
     const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
@@ -384,6 +396,11 @@ class InventoryService {
       return confirmed;
     }
     return localMutationStorage.inventoryWithBarcodes(async () => {
+      const current = await inventoryRepository.getAll();
+      accessState.requireInventoryCapacity(current.length, pending.length);
+      if (catalogCount > 0) {
+        accessState.requireCatalogCapacity(current.filter(item => item.is_catalog_backed).length, catalogCount);
+      }
       for (const { record, barcodes, command } of prepared) {
         await inventoryRepository.save(record);
         if (barcodes.length) await barcodeRepository.saveMany(barcodes);
