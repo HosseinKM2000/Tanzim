@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -501,8 +502,8 @@ def _send_telegram_text(body_text: str, thread_id: int | None = None) -> None:
         except Exception as exc:
             logger.debug("Telewhat relay failed: %s; trying direct telegram API", exc)
 
-    bot_token = settings.TELEGRAM_BOT_TOKEN or DEFAULT_BOT_TOKEN
-    chat_id = settings.TELEGRAM_ADMIN_CHAT_ID or settings.TELEWHAT_TG_TARGET
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN") or getattr(settings, "TELEGRAM_BOT_TOKEN", "") or DEFAULT_BOT_TOKEN
+    chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID") or getattr(settings, "TELEGRAM_ADMIN_CHAT_ID", "") or settings.TELEWHAT_TG_TARGET
     if bot_token and chat_id:
         try:
             tg_payload: dict[str, Any] = {
