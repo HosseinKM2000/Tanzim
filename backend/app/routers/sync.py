@@ -1224,8 +1224,21 @@ async def _apply_product_operation(
             _create_embedded_external_barcodes(
                 db, store=store, product=item, category=category, payload=external_barcodes,
             )
-        elif store.taxonomy_version == active_taxonomy_version():
+        elif (
+            store.taxonomy_version == active_taxonomy_version()
+            or (
+                internal_barcode is not None
+                and category is not None
+                and category.taxonomy_version == active_taxonomy_version()
+                and category.sector_code
+                and category.code
+            )
+        ):
             assert category is not None
+            if store.taxonomy_version is None and category.taxonomy_version == active_taxonomy_version():
+                store.taxonomy_version = active_taxonomy_version()
+                store.taxonomy_adopted_at = accepted_at
+                store.taxonomy_adopted_by_user_id = current_user.id
             if internal_barcode is not None:
                 if (
                     not isinstance(internal_barcode, dict)

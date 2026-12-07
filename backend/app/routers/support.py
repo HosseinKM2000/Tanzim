@@ -102,7 +102,7 @@ def create_support_ticket(
 ) -> dict:
     ticket = SupportTicket(
         user_id=current_user.id,
-        store_id=current_user.store_id,
+        store_id=getattr(current_user, "store_id", None) or current_user.active_store_id,
         kind=payload.kind,
         subject=payload.subject.strip(),
         status="open",
