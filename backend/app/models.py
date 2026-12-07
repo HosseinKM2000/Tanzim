@@ -1501,3 +1501,42 @@ class LogRule(Base):
 
     app: Mapped["LogApp"] = relationship(back_populates="rules")
 
+
+class AppNotification(Base):
+    __tablename__ = "app_notifications"
+    __table_args__ = (
+        Index("ix_app_notifications_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(24), default="info")
+    action_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    action_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_by_admin_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now, index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
+
+
+class AppNotificationRead(Base):
+    __tablename__ = "app_notification_reads"
+    __table_args__ = (
+        UniqueConstraint("notification_id", "user_id", name="uq_app_notification_read"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    notification_id: Mapped[int] = mapped_column(
+        ForeignKey("app_notifications.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    read_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+
+

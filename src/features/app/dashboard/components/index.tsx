@@ -15,6 +15,7 @@ import { dashboardCards } from "../data/dashboard-cards";
 import { useDashboardStats } from "../mutations/use-dashboard";
 import type { DashboardStats } from "../types";
 import { GettingStartedRoadmap } from "./getting-started-roadmap";
+import { UserNotificationsBanner } from "@/features/notifications/components/user-notifications-banner";
 import "./dashboard.css";
 
 type DashboardCard = (typeof dashboardCards)[number];
@@ -94,6 +95,8 @@ const DashboardComponent = () => {
           </Callout.Text>
         </Callout.Root>
       ) : null}
+
+      <UserNotificationsBanner />
 
       {alertCards.length ? <section className="dashboard-alerts" aria-label="هشدارهای فوری">
         {alertCards.map((card) => <DashboardSummaryCard key={card.id} card={card} stats={stats} loading={isLoading} variant="alert" onOpen={openCard} />)}
