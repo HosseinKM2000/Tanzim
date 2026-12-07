@@ -1,5 +1,7 @@
 import base64
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -16,6 +18,7 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 class ProductOcrRequest(BaseModel):
     image_base64: str = Field(min_length=16, max_length=8_400_000)
     currency_preference: str = Field(default="auto", pattern="^(auto|toman|rial)$")
+    invoice_type: Literal["purchase", "sale"] = "purchase"
 
 
 @router.post("/ocr")
@@ -45,12 +48,12 @@ def process_product_import_ocr(
     ):
         raise HTTPException(422, detail="OCR_IMAGE_FORMAT_UNSUPPORTED")
     try:
-        raw_text = request_dongi_ocr(image_bytes)
+        raw_text = request_dongi_ocr(image_bytes, invoice_type=payload.invoice_type)
     except RuntimeError:
         raise HTTPException(502, detail="OCR_PROVIDER_UNAVAILABLE") from None
 
     parsed = parse_ocr_text(raw_text, currency_preference=payload.currency_preference)
     parsed["lines"] = match_products_to_inventory(
-        db, current_user.store_id, parsed.get("lines", []), invoice_type="purchase"
+        db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
     )
     return parsed

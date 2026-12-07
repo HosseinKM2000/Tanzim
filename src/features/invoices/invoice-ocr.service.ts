@@ -91,7 +91,12 @@ export const invoiceOcrService = {
   async processInvoice(payload: OcrScanRequest): Promise<OcrInvoiceResult> {
     return apiFetch<OcrInvoiceResult>("/invoices/ocr", {
       method: "POST",
-      json: payload,
+      json: {
+        image_base64: payload.image,
+        currency_preference: payload.currency ?? "auto",
+        invoice_type: payload.invoice_type ?? "purchase",
+        sample: payload.sample ?? false,
+      },
     });
   },
 };
