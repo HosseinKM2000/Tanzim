@@ -498,7 +498,6 @@ def _send_telegram_text(body_text: str, thread_id: int | None = None) -> None:
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
                 resp.read()
-                return
         except Exception as exc:
             logger.debug("Telewhat relay failed: %s; trying direct telegram API", exc)
 
