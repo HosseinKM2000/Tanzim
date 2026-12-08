@@ -82,6 +82,28 @@ export function useDeleteIndustry() {
   });
 }
 
+export function formatIndustryErrorMessage(error: unknown): string {
+  const raw =
+    error instanceof ApiError
+      ? error.message
+      : error instanceof Error
+        ? error.message
+        : "";
+
+  switch (raw) {
+    case "LEGACY_STORE_REVIEW_REQUIRED":
+      return "این فروشگاه از قبل کالا و موجودی ثبت‌شده دارد؛ بنابراین تغییر یا ثبت خودکار حوزه کاری برای حفظ اطلاعات فعلی غیرفعال است. در صورت نیاز با پشتیبانی تنظیم تماس بگیرید.";
+    case "BUSINESS_DOMAIN_LOCKED":
+      return "حوزه کاری این فروشگاه قبلاً تثبیت شده است و امکان تغییر آن وجود ندارد.";
+    case "TAXONOMY_ADOPTION_ENDPOINT_REQUIRED":
+      return "برای ثبت حوزه کاری جدید لطفاً صفحه را تازه‌سازی کنید و دوباره تلاش نمایید.";
+    case "TAXONOMY_ADOPTION_DISABLED":
+      return "ثبت حوزه‌های کاری جدید در حال حاضر غیرفعال است.";
+    default:
+      return raw || "ثبت حوزه کاری ناموفق بود.";
+  }
+}
+
 export function useSetIndustry() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -117,9 +139,7 @@ export function useSetIndustry() {
       });
     },
     onError: (error) => {
-      toast.error(
-        error instanceof Error ? error.message : "ثبت حوزه کاری ناموفق بود.",
-      );
+      toast.error(formatIndustryErrorMessage(error));
     },
   });
 }
