@@ -612,9 +612,15 @@ def _apply_category(db: DbSession, user: User, operation: SyncOperationIn) -> Sy
         raise ValueError("CATEGORY_DESCRIPTION_INVALID")
     category.description = description
     if "is_active" in payload:
-        if category.origin != "custom" or not isinstance(payload["is_active"], bool):
+        if not isinstance(payload["is_active"], bool):
             raise ValueError("CATEGORY_LIFECYCLE_INVALID")
-        category.is_active = payload["is_active"]
+        if category.origin == "system":
+            if payload["is_active"] != category.is_active:
+                raise ValueError("CATEGORY_LIFECYCLE_INVALID")
+        elif category.origin in ("custom", "legacy"):
+            category.is_active = payload["is_active"]
+        else:
+            raise ValueError("CATEGORY_LIFECYCLE_INVALID")
     if not created:
         category.version += 1
     db.flush()
