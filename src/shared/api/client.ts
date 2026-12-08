@@ -155,14 +155,18 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     const message = extractMessage(data) ?? response.statusText;
-    recordDiagnostic({
-      kind: "api_error",
-      summary: /^[A-Z][A-Z0-9_.:-]+$/.test(message) ? message : `HTTP_${response.status}`,
-      requestId,
-      httpStatus: response.status,
-      path,
-      details: { server_build: serverBuild, server_schema: serverSchema },
-    });
+    const isExpectedAuthInputError =
+      response.status === 401 && (path.startsWith("/auth/login") || path.startsWith("/auth/otp/verify"));
+    if (!isExpectedAuthInputError) {
+      recordDiagnostic({
+        kind: "api_error",
+        summary: /^[A-Z][A-Z0-9_.:-]+$/.test(message) ? message : `HTTP_${response.status}`,
+        requestId,
+        httpStatus: response.status,
+        path,
+        details: { server_build: serverBuild, server_schema: serverSchema },
+      });
+    }
 
     const shouldLogout =
       response.status === 401 ||
@@ -176,6 +180,13 @@ export async function apiFetch<T>(
     }
 
     if (sameSession && shouldLogout) {
+      if (token && !location.pathname.startsWith("/auth")) {
+        try {
+          sessionStorage.setItem("tanzim_session_expired_notice", "1");
+        } catch {
+          // Ignore storage unavailability
+        }
+      }
       clearToken();
 
       if (!location.pathname.startsWith("/auth")) {
