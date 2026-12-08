@@ -1266,6 +1266,9 @@ async def _apply_product_operation(
                     )
                 except HTTPException as error:
                     raise ValueError(str(error.detail)) from error
+            elif not category.code or not category.sector_code:
+                # System default category ("سایر دسته‌بندی‌ها") has no barcode namespace; skip internal barcode issuance
+                pass
             elif operation.execution_mode == "solo":
                 raise ValueError("INTERNAL_BARCODE_COMMAND_REQUIRED")
             else:
