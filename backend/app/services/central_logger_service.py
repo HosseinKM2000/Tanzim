@@ -540,19 +540,94 @@ def get_rule_for_event(db: Session, app_id: str, category: str) -> LogRule | Non
     return rule
 
 
-def _send_telegram_text(body_text: str, thread_id: int | None = None) -> None:
-    """Fire-and-forget HTTP POST to Telewhat relay (with direct Telegram Bot API fallback)."""
+def _load_notify_hub_token() -> str:
+    tok = os.getenv("NOTIFY_HUB_TOKEN", "").strip()
+    if tok:
+        return tok
+    env_path = "/etc/parsin-notify-hub.env"
+    if os.path.exists(env_path):
+        try:
+            with open(env_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if line.startswith("NOTIFY_HUB_TOKEN="):
+                        return line.split("=", 1)[1].strip().strip('"').strip("'")
+        except Exception:
+            pass
+    return ""
+
+
+def _send_telegram_text(body_text: str, thread_id: int | None = None, *, priority: int = 3) -> None:
+    """Queue notification through parsin-notify-hub into the Tanzim topic, with guarded direct fallback."""
     if settings.ENVIRONMENT == "test":
         return
+
+    chat_id = (
+        os.getenv("TELEGRAM_ADMIN_CHAT_ID")
+        or getattr(settings, "TELEGRAM_ADMIN_CHAT_ID", "")
+        or settings.TELEWHAT_TG_TARGET
+        or "-1004353847525"
+    )
+    hub_url = os.getenv("NOTIFY_HUB_URL", "http://127.0.0.1:8110/v1/send").strip()
+    hub_token = _load_notify_hub_token()
+
+    if hub_url and hub_token:
+        try:
+            hub_payload: dict[str, Any] = {
+                "app": "tanzim",
+                "chat_id": str(chat_id),
+                "text": body_text,
+                "priority": priority,
+            }
+            if thread_id:
+                hub_payload["thread_id"] = thread_id
+            hub_req = urllib.request.Request(
+                hub_url,
+                data=json.dumps(hub_payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Notify-Token": hub_token,
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(hub_req, timeout=4) as resp:
+                resp.read()
+            return
+        except Exception as exc:
+            logger.debug("Notify hub enqueue failed: %s; falling back", exc)
+
+    effective_thread = thread_id
+    if not effective_thread and str(chat_id) == "-1004353847525":
+        effective_thread = int(os.getenv("TANZIM_LOG_THREAD_ID", "4622"))
+
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN") or getattr(settings, "TELEGRAM_BOT_TOKEN", "") or DEFAULT_BOT_TOKEN
+    if bot_token and chat_id:
+        try:
+            tg_payload: dict[str, Any] = {
+                "chat_id": chat_id,
+                "text": body_text,
+            }
+            if effective_thread:
+                tg_payload["message_thread_id"] = effective_thread
+            tg_req = urllib.request.Request(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                data=json.dumps(tg_payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(tg_req, timeout=5) as resp:
+                resp.read()
+            return
+        except Exception as exc:
+            logger.warning("Direct telegram alert failed: %s", exc)
 
     if settings.TELEWHAT_ENABLED and settings.TELEWHAT_RELAY_URL:
         try:
             payload = json.dumps({
-                "to": settings.TELEWHAT_TG_TARGET,
+                "to": str(chat_id),
                 "platform": "tg",
                 "direct": True,
                 "text": body_text,
-                "message_thread_id": thread_id,
+                "message_thread_id": effective_thread,
             }).encode("utf-8")
             req = urllib.request.Request(
                 settings.TELEWHAT_RELAY_URL,
@@ -563,28 +638,7 @@ def _send_telegram_text(body_text: str, thread_id: int | None = None) -> None:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 resp.read()
         except Exception as exc:
-            logger.debug("Telewhat relay failed: %s; trying direct telegram API", exc)
-
-    bot_token = os.getenv("TELEGRAM_BOT_TOKEN") or getattr(settings, "TELEGRAM_BOT_TOKEN", "") or DEFAULT_BOT_TOKEN
-    chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID") or getattr(settings, "TELEGRAM_ADMIN_CHAT_ID", "") or settings.TELEWHAT_TG_TARGET
-    if bot_token and chat_id:
-        try:
-            tg_payload: dict[str, Any] = {
-                "chat_id": chat_id,
-                "text": body_text,
-            }
-            if thread_id:
-                tg_payload["message_thread_id"] = thread_id
-            tg_req = urllib.request.Request(
-                f"https://api.telegram.org/bot{bot_token}/sendMessage",
-                data=json.dumps(tg_payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(tg_req, timeout=5) as resp:
-                resp.read()
-        except Exception as exc:
-            logger.warning("Direct telegram alert failed: %s", exc)
+            logger.debug("Telewhat relay fallback failed: %s", exc)
 
 
 def _dispatch_formatted_alert(

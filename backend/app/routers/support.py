@@ -33,18 +33,44 @@ class TicketMessageRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
 
 
+def _resolve_ticket_thread_id(chat_id: str) -> int | None:
+    if str(chat_id).strip() != "-1004353847525":
+        return None
+    env_tid = os.getenv("TANZIM_TICKET_THREAD_ID", "").strip()
+    if env_tid.isdigit():
+        return int(env_tid)
+    db_path = "/opt/parsin-notify-hub/data/queue.db"
+    if os.path.exists(db_path):
+        try:
+            import sqlite3
+            with sqlite3.connect(db_path, timeout=2) as con:
+                row = con.execute(
+                    "SELECT thread_id FROM app_topics WHERE app_name=? AND chat_id=? AND enabled=1",
+                    ("ticket-tanzim", "-1004353847525"),
+                ).fetchone()
+                if row and row[0]:
+                    return int(row[0])
+        except Exception:
+            pass
+    return 4700
+
+
 def _send_ticket_to_telegram(text: str) -> int | None:
-    """Send ticket alert to admin Telegram bot chat and return Telegram message_id for reply tracking."""
+    """Send ticket alert to admin Telegram ticket topic synchronously and return Telegram message_id."""
     if settings.ENVIRONMENT == "test":
         return None
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN") or getattr(settings, "TELEGRAM_BOT_TOKEN", "")
-    chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID") or getattr(settings, "TELEGRAM_ADMIN_CHAT_ID", "")
+    chat_id = os.getenv("TELEGRAM_ADMIN_CHAT_ID") or getattr(settings, "TELEGRAM_ADMIN_CHAT_ID", "") or "-1004353847525"
     if not bot_token or not chat_id:
         return None
+    payload: dict[str, Any] = {"chat_id": chat_id, "text": text[:3900]}
+    thread_id = _resolve_ticket_thread_id(chat_id)
+    if thread_id:
+        payload["message_thread_id"] = thread_id
     try:
         req = urllib.request.Request(
             f"https://api.telegram.org/bot{bot_token}/sendMessage",
-            data=json.dumps({"chat_id": chat_id, "text": text[:3900]}).encode("utf-8"),
+            data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
