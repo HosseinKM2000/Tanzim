@@ -1146,7 +1146,16 @@ async def _apply_product_operation(
         ):
             category = ensure_system_default_category(db, store)
         else:
-            category = validate_category_for_new_intent(db, store, requested_category_id)
+            try:
+                category = validate_category_for_new_intent(db, store, requested_category_id)
+            except HTTPException as error:
+                if (
+                    str(error.detail) == "CATEGORY_NOT_AVAILABLE"
+                    and store.taxonomy_version != active_taxonomy_version()
+                ):
+                    category = ensure_system_default_category(db, store)
+                else:
+                    raise ValueError(str(error.detail)) from error
     else:
         category = None
         if (
