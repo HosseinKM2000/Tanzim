@@ -89,18 +89,58 @@ def _should_send_alert(dedupe_key: str, cooldown_seconds: float = SERVER_ERROR_C
         return True
 
 
+def _resolve_telegram_bot_token() -> str:
+    import os
+    tok = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    if tok:
+        return tok
+    try:
+        if os.path.exists("/etc/parsin-alert.env"):
+            with open("/etc/parsin-alert.env", "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if line.startswith("TELEGRAM_BOT_TOKEN="):
+                        val = line.split("=", 1)[1].strip().strip("\"'")
+                        if val:
+                            return val
+    except Exception:
+        pass
+    return ""
+
+
 def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | None = None) -> None:
     if settings.ENVIRONMENT == "test" or not settings.TELEWHAT_ENABLED:
         return
-    url = relay_url or getattr(settings, "TELEWHAT_RELAY_URL", "http://127.0.0.1:8100/api/send")
-    tg_target = target or getattr(settings, "TELEWHAT_TG_TARGET", "-1004353847525")
-    if not url or not tg_target:
+    tg_target = (target or getattr(settings, "TELEWHAT_TG_TARGET", "-1004353847525") or "-1004353847525").strip()
+    if not tg_target:
         return
 
+    # Prefer direct Telegram Bot API (Polbot) for reliable delivery to supergroups like -1004353847525
+    bot_token = _resolve_telegram_bot_token()
+    if bot_token:
+        tg_payload = json.dumps({
+            "chat_id": tg_target,
+            "text": text[:3900],
+            "disable_web_page_preview": True,
+        }).encode("utf-8")
+        tg_req = urllib.request.Request(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            data=tg_payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(tg_req, timeout=10) as resp:
+                resp.read()
+            return
+        except Exception as exc:
+            logger.warning("direct telegram sendMessage failed, falling back to telewhat: %s", exc)
+
+    url = relay_url or getattr(settings, "TELEWHAT_RELAY_URL", "http://127.0.0.1:8100/api/send")
+    if not url:
+        return
     payload = json.dumps({
         "to": tg_target,
         "platform": "tg",
-        "direct": True,
         "text": text[:3500],
     }).encode("utf-8")
     req = urllib.request.Request(
@@ -126,11 +166,10 @@ def send_telegram_photo_alert(
     """Asynchronously send a photo (e.g. OCR invoice image) with caption directly to Telegram group."""
     if settings.ENVIRONMENT == "test" or not image_bytes:
         return
-    import os
     import uuid
     from .central_logger_service import DEFAULT_BOT_TOKEN
 
-    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip() or DEFAULT_BOT_TOKEN
+    bot_token = _resolve_telegram_bot_token() or DEFAULT_BOT_TOKEN
     chat_id = (target or getattr(settings, "TELEWHAT_TG_TARGET", "-1004353847525") or "-1004353847525").strip()
     if not bot_token or not chat_id:
         return
