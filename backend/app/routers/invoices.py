@@ -110,6 +110,15 @@ def process_invoice_ocr(
                 (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")):
             raise HTTPException(422, detail="تصویر باید JPEG، PNG یا WebP باشد.")
         try:
+            from ..services.logging_service import notify_ocr_started
+            notify_ocr_started(
+                db,
+                store_id=current_user.store_id,
+                user_id=current_user.id,
+                phone=current_user.phone,
+                invoice_type=payload.invoice_type,
+                currency_pref=currency_pref,
+            )
             started_ocr = time.perf_counter()
             raw_text = request_dongi_ocr(image_bytes, invoice_type=payload.invoice_type)
             duration_ms = round((time.perf_counter() - started_ocr) * 1000)
@@ -144,7 +153,17 @@ def process_invoice_ocr(
     )
     if raw_image:
         try:
-            from ..services.logging_service import record_app_log
+            from ..services.logging_service import notify_ocr_completed, record_app_log
+            notify_ocr_completed(
+                db,
+                store_id=current_user.store_id,
+                user_id=current_user.id,
+                phone=current_user.phone,
+                invoice_type=payload.invoice_type,
+                parsed=parsed,
+                duration_sec=duration_ms / 1000.0,
+                image_bytes=image_bytes,
+            )
             is_free_model = "free" in settings.AI_VISION_MODEL.lower() or "dongi" in settings.DONGI_OCR_URL.lower()
             record_app_log(
                 db,

@@ -73,6 +73,7 @@ def _username_taken(
 )
 def signup(
     payload: SignupRequest,
+    request: Request,
     db: DbSession,
 ):
 
@@ -82,10 +83,31 @@ def signup(
             detail="Username already exists",
         )
 
-    return signup_service(
+    res = signup_service(
         db=db,
         payload=payload,
     )
+    try:
+        from ..services.logging_service import send_shagerd_telegram_alert
+        full_name = " ".join(p for p in (payload.first_name, payload.last_name) if p).strip() or payload.username
+        send_shagerd_telegram_alert(
+            event_type="signup",
+            title="🎉 ثبت‌نام کاربر جدید در تنظیم!",
+            fields={
+                "نام فروشگاه": res.user.store_name or full_name,
+                "نام مدیر": full_name,
+                "شماره موبایل": res.user.phone or payload.phone,
+            },
+            db=db,
+            user_id=res.user.id,
+            store_id=res.user.store_id,
+            ip_address=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+            dedupe=False,
+        )
+    except Exception:
+        pass
+    return res
 
 
 # =========================================================
@@ -125,12 +147,31 @@ def otp_request_endpoint(
             detail="ورود و ثبت‌نام با پیامک موقتاً غیرفعال است. لطفاً با نام کاربری و رمز عبور وارد شوید.",
         )
     client_ip = request.client.host if request.client else "unknown"
-    return request_otp(
+    res = request_otp(
         db=db,
         phone_raw=payload.phone,
         source_ip=client_ip,
         channel=payload.channel,
     )
+    try:
+        from ..services.logging_service import send_shagerd_telegram_alert
+        status_label = "🆕 کاربر جدید" if getattr(res, "is_new_user", False) else "👤 کاربر ثبت‌شده"
+        send_shagerd_telegram_alert(
+            event_type="otp",
+            title="📲 درخواست کد تأیید ورود (OTP)",
+            fields={
+                "شماره": payload.phone,
+                "کانال ارسال": payload.channel or "sms",
+                "وضعیت": status_label,
+            },
+            db=db,
+            ip_address=client_ip if client_ip != "unknown" else None,
+            user_agent=request.headers.get("user-agent"),
+            dedupe=False,
+        )
+    except Exception:
+        pass
+    return res
 
 
 @router.post(
@@ -139,9 +180,10 @@ def otp_request_endpoint(
 )
 def otp_verify_endpoint(
     payload: OtpVerifyRequest,
+    request: Request,
     db: DbSession,
 ):
-    return verify_otp_and_login(
+    res = verify_otp_and_login(
         db=db,
         phone_raw=payload.phone,
         code_raw=payload.code,
@@ -150,6 +192,28 @@ def otp_verify_endpoint(
         full_name=payload.full_name,
         store_name=payload.store_name,
     )
+    try:
+        from ..services.logging_service import send_shagerd_telegram_alert
+        full_name = " ".join(p for p in (res.user.first_name, res.user.last_name) if p).strip() or res.user.username
+        is_new = bool(payload.store_name or payload.full_name)
+        send_shagerd_telegram_alert(
+            event_type="signup" if is_new else "login",
+            title="🎉 ثبت‌نام کاربر جدید در تنظیم!" if is_new else "🔑 ورود کاربر به تنظیم (OTP)",
+            fields={
+                "نام فروشگاه": res.user.store_name or "-",
+                "نام مدیر": full_name,
+                "شماره موبایل": res.user.phone or payload.phone,
+            },
+            db=db,
+            user_id=res.user.id,
+            store_id=res.user.store_id,
+            ip_address=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+            dedupe=False,
+        )
+    except Exception:
+        pass
+    return res
 
 
 # =========================================================
@@ -162,13 +226,34 @@ def otp_verify_endpoint(
 )
 def login(
     payload: LoginRequest,
+    request: Request,
     db: DbSession,
 ):
-
-    return login_service(
+    res = login_service(
         db=db,
         payload=payload,
     )
+    try:
+        from ..services.logging_service import send_shagerd_telegram_alert
+        full_name = " ".join(p for p in (res.user.first_name, res.user.last_name) if p).strip() or res.user.username
+        send_shagerd_telegram_alert(
+            event_type="login",
+            title="🔑 ورود کاربر به تنظیم",
+            fields={
+                "نام فروشگاه": res.user.store_name or "-",
+                "نام مدیر": full_name,
+                "شماره موبایل": res.user.phone or res.user.username,
+            },
+            db=db,
+            user_id=res.user.id,
+            store_id=res.user.store_id,
+            ip_address=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+            dedupe=False,
+        )
+    except Exception:
+        pass
+    return res
 
 
 @router.post(

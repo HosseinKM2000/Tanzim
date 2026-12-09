@@ -105,6 +105,63 @@ def detect_device(ua: str | None, app_version: str | None = None) -> str | None:
     return raw[:60] if raw else None
 
 
+_COUNTRY_FA = {
+    "Iran": "ایران",
+    "Germany": "آلمان",
+    "Netherlands": "هلند",
+    "United States": "آمریکا",
+    "United Kingdom": "انگلیس",
+    "Turkey": "ترکیه",
+    "United Arab Emirates": "امارات",
+    "France": "فرانسه",
+    "Finland": "فنلاند",
+    "Singapore": "سنگاپور",
+}
+
+_CITY_FA = {
+    "Tehran": "تهران",
+    "Mashhad": "مشهد",
+    "Isfahan": "اصفهان",
+    "Tabriz": "تبریز",
+    "Shiraz": "شیراز",
+    "Karaj": "کرج",
+    "Qom": "قم",
+    "Ahvaz": "اهواز",
+    "Kermanshah": "کرمانشاه",
+    "Rasht": "رشت",
+    "Urmia": "ارومیه",
+    "Kerman": "کرمان",
+    "Yazd": "یزد",
+}
+
+
+def _normalize_isp_fa(isp: str | None) -> str | None:
+    if not isp:
+        return None
+    low = isp.lower()
+    if "irancell" in low or "mtn" in low:
+        return "ایرانسل"
+    if "mobile communication company of iran" in low or "mci" in low or "hamrah" in low:
+        return "همراه اول"
+    if "rightel" in low:
+        return "رایتل"
+    if "shatel" in low:
+        return "شاتل"
+    if "pars online" in low or "parsonline" in low:
+        return "پارس آنلاین"
+    if "telecommunication company of iran" in low or "tci" in low or "mokhaberat" in low:
+        return "مخابرات"
+    if "asiatech" in low:
+        return "آسیاتک"
+    if "mobinnet" in low:
+        return "مبین‌نت"
+    if "zi-tel" in low or "zitel" in low:
+        return "زیتل"
+    if "hiweb" in low:
+        return "های‌وب"
+    return isp.strip()[:36]
+
+
 def resolve_ip_location(ip: str | None) -> str | None:
     if not ip:
         return None
@@ -123,16 +180,24 @@ def resolve_ip_location(ip: str | None) -> str | None:
     location: str | None = None
     try:
         req = urllib.request.Request(
-            f"http://ip-api.com/json/{clean_ip}?fields=status,country,city",
+            f"http://ip-api.com/json/{clean_ip}?fields=status,country,city,isp",
             headers={"User-Agent": "tanzim-activity-logger/1.0"},
             method="GET",
         )
         with urllib.request.urlopen(req, timeout=1.5) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="ignore"))
             if data.get("status") == "success":
-                parts = [p for p in (data.get("city"), data.get("country")) if p]
-                if parts:
-                    location = "، ".join(parts)
+                country_raw = (data.get("country") or "").strip()
+                city_raw = (data.get("city") or "").strip()
+                isp_fa = _normalize_isp_fa(data.get("isp"))
+                if country_raw == "Iran":
+                    base = _CITY_FA.get(city_raw, city_raw) or "ایران"
+                else:
+                    c_fa = _COUNTRY_FA.get(country_raw, country_raw)
+                    parts = [p for p in (c_fa, city_raw) if p]
+                    base = "، ".join(parts)
+                if base:
+                    location = f"{base} ({isp_fa})" if isp_fa else base
     except Exception:
         location = None
 
@@ -424,27 +489,25 @@ def format_app_events_batch(
 ) -> str:
     """Format category 2: batched in-app events (up to 20 events)."""
     batch = events[:20]
-    lines = [f"📲 رویداد داخل اپلیکیشن ({format_fa_number(len(batch))})"]
+    lines = [f"📲 رویداد داخل اپلیکیشن ({len(batch)})"]
     store_label = _format_store_label(store_name, store_id, phone)
-    if store_label:
-        lines.append(f"🏪 فروشگاه: {store_label}")
-    else:
-        lines.append("👤 کاربر مهمان / بدون ورود")
+    lines.append(f"🏪 فروشگاه: {store_label or '-'}")
 
     for ev in batch:
         ev_label = (ev.get("title") or ev.get("label") or ev.get("action") or "رویداد").strip()
         ev_name = (ev.get("action") or ev.get("event_name") or "").strip()
         meta = ev.get("metadata") if isinstance(ev.get("metadata"), dict) else {}
         summary_pairs: list[str] = []
-        for k, v in list(meta.items())[:4]:
+        for k, v in list(meta.items())[:5]:
             if v is not None and str(v).strip() != "":
-                summary_pairs.append(f"{k}: {to_fa_digits(str(v).strip()[:40])}")
-        tag = f" [{ev_name}]" if ev_name and ev_name != ev_label else ""
+                val_str = str(v).strip()[:45]
+                summary_pairs.append(f"{k}={val_str}")
+        tag = f" [{ev_name}]" if ev_name else ""
         details = f" ({'، '.join(summary_pairs)})" if summary_pairs else ""
         lines.append(f"• {ev_label}{tag}{details}")
 
     resolved_device = detect_device(device, app_version=app_version)
-    _add_line(lines, "📱 دستگاه", resolved_device)
+    lines.append(f"📱 دستگاه: {resolved_device or '-'}")
     _add_line(lines, "📍 موقعیت", location)
     _add_line(lines, "🌍 آی‌پی", ip)
     lines.append(f"⏰ ساعت: {format_tehran_time(created_at)}")

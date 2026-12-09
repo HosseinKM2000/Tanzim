@@ -116,6 +116,136 @@ def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | N
         logger.warning("telewhat relay delivery failed: %s", exc)
 
 
+def send_telegram_photo_alert(
+    image_bytes: bytes,
+    caption: str,
+    *,
+    filename: str = "invoice.jpg",
+    target: str | None = None,
+) -> None:
+    """Asynchronously send a photo (e.g. OCR invoice image) with caption directly to Telegram group."""
+    if settings.ENVIRONMENT == "test" or not image_bytes:
+        return
+    import os
+    import uuid
+    from .central_logger_service import DEFAULT_BOT_TOKEN
+
+    bot_token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip() or DEFAULT_BOT_TOKEN
+    chat_id = (target or getattr(settings, "TELEWHAT_TG_TARGET", "-1004353847525") or "-1004353847525").strip()
+    if not bot_token or not chat_id:
+        return
+
+    def _run() -> None:
+        boundary = f"----TanzimPhoto{uuid.uuid4().hex}"
+        crlf = b"\r\n"
+        body = bytearray()
+        for field_name, field_val in (("chat_id", chat_id), ("caption", caption[:1000])):
+            body.extend(f"--{boundary}".encode("ascii") + crlf)
+            body.extend(f'Content-Disposition: form-data; name="{field_name}"'.encode("ascii") + crlf + crlf)
+            body.extend(field_val.encode("utf-8") + crlf)
+        body.extend(f"--{boundary}".encode("ascii") + crlf)
+        body.extend(f'Content-Disposition: form-data; name="photo"; filename="{filename}"'.encode("ascii") + crlf)
+        body.extend(b"Content-Type: image/jpeg" + crlf + crlf)
+        body.extend(image_bytes + crlf)
+        body.extend(f"--{boundary}--".encode("ascii") + crlf)
+
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{bot_token}/sendPhoto",
+            data=bytes(body),
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                resp.read()
+        except Exception as exc:
+            logger.warning("telegram sendPhoto delivery failed: %s", exc)
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def notify_ocr_started(
+    db: Session,
+    *,
+    store_id: int | None,
+    user_id: int | None,
+    phone: str | None,
+    invoice_type: str,
+    currency_pref: str,
+) -> None:
+    st = db.get(Store, store_id) if store_id else None
+    store_label = f"{st.name} ({phone})" if (st and st.name and phone) else (st.name if st and st.name else (phone or "-"))
+    inv_label = "فاکتور خرید" if invoice_type == "purchase" else "فاکتور فروش"
+    cur_label = "ریال" if currency_pref == "rial" else ("تومان" if currency_pref == "toman" else "تشخیص خودکار")
+    send_shagerd_telegram_alert(
+        event_type="ocr",
+        title="📷 شروع پردازش هوشمند فاکتور (OCR)",
+        fields={
+            "فروشگاه": store_label,
+            "📄 نوع فاکتور": inv_label,
+            "💱 واحد انتخابی": cur_label,
+        },
+        db=db,
+        user_id=user_id,
+        store_id=store_id,
+        dedupe=False,
+    )
+
+
+def notify_ocr_completed(
+    db: Session,
+    *,
+    store_id: int | None,
+    user_id: int | None,
+    phone: str | None,
+    invoice_type: str,
+    parsed: dict[str, Any],
+    duration_sec: float,
+    image_bytes: bytes | None = None,
+) -> None:
+    st = db.get(Store, store_id) if store_id else None
+    store_label = f"{st.name} ({phone})" if (st and st.name and phone) else (st.name if st and st.name else (phone or "-"))
+    lines = parsed.get("lines") or []
+    review_cnt = sum(
+        1 for ln in lines
+        if (ln.get("quantity") or 0) <= 0 or (ln.get("unit_price") or 0) <= 0 or not ln.get("matched_product_id")
+    )
+    total_amount = parsed.get("printed_total") or sum(int(ln.get("line_total") or 0) for ln in lines)
+    cur_label = "ریال" if parsed.get("currency") == "rial" else "تومان"
+    supplier = parsed.get("supplier_name") or parsed.get("buyer_name") or "نامشخص در تصویر"
+    inv_no = parsed.get("invoice_number") or "-"
+
+    send_shagerd_telegram_alert(
+        event_type="ocr",
+        title="📋 پیش‌نویس فاکتور آمادهٔ بازبینی است",
+        fields={
+            "فروشگاه": store_label,
+            "🏢 طرف حساب / پخش": supplier,
+            "📋 شماره فاکتور": inv_no,
+            "📦 اقلام شناسایی‌شده": f"{format_fa_number(len(lines))} قلم",
+            "⚠️ نیازمند بررسی": f"{format_fa_number(review_cnt)} قلم",
+            "💰 جمع مبلغ فاکتور": f"{format_fa_number(total_amount)} {cur_label}",
+            "⏱️ زمان پردازش هوش مصنوعی": f"{duration_sec:.1f} ثانیه",
+        },
+        db=db,
+        user_id=user_id,
+        store_id=store_id,
+        dedupe=False,
+    )
+    if image_bytes:
+        item_preview = "\n".join(
+            f"• {str(ln.get('name') or ln.get('raw_name') or '-')[:40]} — {format_fa_number(ln.get('quantity') or 0)} × {format_fa_number(ln.get('unit_price') or 0)}"
+            for ln in lines[:8]
+        )
+        caption = (
+            f"🖼️ تصویر فاکتور OCR ({'خرید' if invoice_type == 'purchase' else 'فروش'})\n"
+            f"🏪 فروشگاه: {store_label}\n"
+            f"📦 اقلام: {format_fa_number(len(lines))} قلم | 💰 {format_fa_number(total_amount)} {cur_label}"
+            + (f"\n\n{item_preview}" if item_preview else "")
+        )
+        send_telegram_photo_alert(image_bytes, caption)
+
+
 def _format_field_line(label: str, val: Any) -> str | None:
     if val is None:
         return None

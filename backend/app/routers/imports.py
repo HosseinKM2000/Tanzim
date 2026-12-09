@@ -48,7 +48,20 @@ def process_product_import_ocr(
     ):
         raise HTTPException(422, detail="OCR_IMAGE_FORMAT_UNSUPPORTED")
     try:
+        import time
+        from ..services.logging_service import notify_ocr_completed, notify_ocr_started
+
+        notify_ocr_started(
+            db,
+            store_id=current_user.store_id,
+            user_id=current_user.id,
+            phone=current_user.phone,
+            invoice_type=payload.invoice_type,
+            currency_pref=payload.currency_preference,
+        )
+        t0 = time.perf_counter()
         raw_text = request_dongi_ocr(image_bytes, invoice_type=payload.invoice_type)
+        elapsed = time.perf_counter() - t0
     except RuntimeError:
         raise HTTPException(502, detail="OCR_PROVIDER_UNAVAILABLE") from None
 
@@ -56,4 +69,17 @@ def process_product_import_ocr(
     parsed["lines"] = match_products_to_inventory(
         db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
     )
+    try:
+        notify_ocr_completed(
+            db,
+            store_id=current_user.store_id,
+            user_id=current_user.id,
+            phone=current_user.phone,
+            invoice_type=payload.invoice_type,
+            parsed=parsed,
+            duration_sec=elapsed,
+            image_bytes=image_bytes,
+        )
+    except Exception:
+        pass
     return parsed
