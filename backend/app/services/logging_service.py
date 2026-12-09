@@ -89,6 +89,24 @@ def _should_send_alert(dedupe_key: str, cooldown_seconds: float = SERVER_ERROR_C
         return True
 
 
+def _resolve_notify_hub_token() -> str:
+    import os
+    tok = (os.getenv("NOTIFY_HUB_TOKEN") or "").strip()
+    if tok:
+        return tok
+    try:
+        if os.path.exists("/etc/parsin-notify-hub.env"):
+            with open("/etc/parsin-notify-hub.env", "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if line.startswith("NOTIFY_HUB_TOKEN="):
+                        val = line.split("=", 1)[1].strip().strip("\"'")
+                        if val:
+                            return val
+    except Exception:
+        pass
+    return ""
+
+
 def _resolve_telegram_bot_token() -> str:
     import os
     tok = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
@@ -114,7 +132,29 @@ def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | N
     if not tg_target:
         return
 
-    # Prefer direct Telegram Bot API (Polbot) for reliable delivery to supergroups like -1004353847525
+    # 1. Primary: Parsin Notify Hub (central persistent FIFO queue with rate-limit protection)
+    hub_token = _resolve_notify_hub_token()
+    if hub_token:
+        hub_payload = json.dumps({
+            "app": "tanzim",
+            "chat_id": tg_target,
+            "priority": "normal",
+            "text": text[:3900],
+        }).encode("utf-8")
+        hub_req = urllib.request.Request(
+            "http://127.0.0.1:8110/v1/send",
+            data=hub_payload,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {hub_token}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(hub_req, timeout=5) as resp:
+                resp.read()
+            return
+        except Exception as exc:
+            logger.warning("parsin-notify-hub send failed, falling back to direct bot API: %s", exc)
+
+    # 2. Fallback: Direct Telegram Bot API (Polbot)
     bot_token = _resolve_telegram_bot_token()
     if bot_token:
         tg_payload = json.dumps({
@@ -175,6 +215,31 @@ def send_telegram_photo_alert(
         return
 
     def _run() -> None:
+        # 1. Primary: Parsin Notify Hub queued photo delivery
+        hub_token = _resolve_notify_hub_token()
+        if hub_token:
+            import base64
+            hub_payload = json.dumps({
+                "app": "tanzim",
+                "chat_id": chat_id,
+                "priority": "normal",
+                "filename": filename,
+                "caption": caption[:1000],
+                "photo_base64": base64.b64encode(image_bytes).decode("ascii"),
+            }).encode("utf-8")
+            hub_req = urllib.request.Request(
+                "http://127.0.0.1:8110/v1/send-photo",
+                data=hub_payload,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {hub_token}"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(hub_req, timeout=15) as resp:
+                    resp.read()
+                return
+            except Exception as exc:
+                logger.warning("parsin-notify-hub send-photo failed, falling back to direct bot API: %s", exc)
+
         boundary = f"----TanzimPhoto{uuid.uuid4().hex}"
         crlf = b"\r\n"
         body = bytearray()
