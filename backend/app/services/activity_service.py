@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import StoreActivity, User
@@ -55,13 +56,36 @@ def record_store_activity(
     client_occurred_at: datetime | None = None,
 ) -> StoreActivity:
     context = active_store_context(db, actor)
+    effective_op_id = operation_id or str(uuid.uuid4())
+    existing = (
+        db.scalar(
+            select(StoreActivity).where(
+                StoreActivity.store_id == context.store.id,
+                StoreActivity.actor_user_id == actor.id,
+                StoreActivity.operation_id == effective_op_id,
+            )
+        )
+        if operation_id is not None
+        else None
+    )
+    if existing is not None:
+        existing.target_entity = target_entity
+        existing.target_id = str(target_id) if target_id is not None else None
+        existing.action = action
+        existing.before_json = _safe(before)
+        existing.after_json = _safe(after)
+        existing.outcome = outcome
+        if client_occurred_at is not None:
+            existing.client_occurred_at = client_occurred_at
+        return existing
+
     item = StoreActivity(
         store_id=context.store.id,
         actor_user_id=actor.id,
         actor_membership_id=context.membership.id,
         actor_display_name=" ".join(part for part in (actor.first_name, actor.last_name) if part).strip() or actor.username,
         actor_role_name="مالک" if context.is_owner else (context.membership.role.name if context.membership.role else ""),
-        operation_id=operation_id or str(uuid.uuid4()),
+        operation_id=effective_op_id,
         target_entity=target_entity,
         target_id=str(target_id) if target_id is not None else None,
         action=action,

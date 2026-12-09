@@ -45,6 +45,23 @@ def ingest_client_logs(
 ):
     ip = request.client.host if request.client else None
     ua = request.headers.get("user-agent")
+    resolved_user_id: int | None = None
+    resolved_store_id: int | None = None
+    auth_header = request.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        try:
+            from ..models import User
+            from ..security import decode_access_token
+
+            token_data = decode_access_token(auth_header.split(" ", 1)[1].strip())
+            sub = token_data.get("sub") if isinstance(token_data, dict) else None
+            if sub:
+                u = db.get(User, int(sub))
+                if u is not None:
+                    resolved_user_id = u.id
+                    resolved_store_id = u.active_store_id
+        except Exception:
+            pass
 
     recorded = 0
     for item in payload.items[:20]:
@@ -56,6 +73,8 @@ def ingest_client_logs(
             source=item.source or "frontend",
             event=item.event,
             message=item.message,
+            user_id=resolved_user_id,
+            store_id=resolved_store_id,
             request_id=item.request_id,
             path=item.path,
             status_code=item.status_code,
