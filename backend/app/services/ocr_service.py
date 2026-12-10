@@ -50,12 +50,12 @@ STOP_WORDS = {
 }
 
 COLUMN_PATTERNS = {
-    "name": re.compile(r"^(?!.*کد)(?=.*(شرح|نام|کالا|محصول|جنس|قطعه|اقلام|خدمات))"),
-    "qty": re.compile(r"(تعداد|مقدار|وزن|متراژ|تعداد\s*کارتن|تعداد\s*جزء|تعداد\s*کل)"),
+    "name": re.compile(r"^(?!.*(کد|ردیف|شماره))(?=.*(شرح|نام|کالا|محصول|جنس|قطعه|اقلام|خدمات|نوع|مدل|عنوان|توضیح))"),
+    "qty": re.compile(r"(تعداد|مقدار|وزن|متراژ|تعداد\s*کارتن|تعداد\s*جزء|تعداد\s*کل|مجموع\s*تعداد)"),
     "unit": re.compile(r"^\s*واحد(\s*(اندازه|سنجش)\S*)?\s*$"),
-    "price": re.compile(r"((^|[\s(])فی($|[\s()])|قیمت\s*واحد|بهای\s*واحد|مبلغ\s*واحد|نرخ|فی\s*واحد)"),
+    "price": re.compile(r"^(?!.*تخفیف)(?!.*مالیات).*((^|[\s(])فی($|[\s()])|قیمت\s*واحد|بهای\s*واحد|مبلغ\s*واحد|نرخ|فی\s*واحد)"),
     "total": re.compile(
-        r"(مبلغ(?!\s*واحد)|جمع(?!\s*کل)|قیمت\s*(کل|کالا|نهایی)|بهای\s*(کل|کالا)|"
+        r"^(?!.*تخفیف)(?!.*مالیات).*(مبلغ(?!\s*واحد)|جمع(?!\s*کل)|قیمت\s*(کل|کالا|نهایی)|بهای\s*(کل|کالا)|"
         r"ارزش(?:\s*(کل|کالا))?|مبلغ\s*(کل|کالا|نهایی)|بهای\s*خالص|^کل(?:\s|$|\()|^مبلغ(?:\s|$|\()|^قیمت(?:\s|$|\())"
     ),
 }
@@ -236,10 +236,8 @@ def _preprocess_invoice_image(image_bytes: bytes) -> bytes:
             max_edge = 1800
             if max(img.width, img.height) > max_edge:
                 img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-            img = ImageOps.autocontrast(img, cutoff=0.5)
-            img = ImageEnhance.Sharpness(img).enhance(1.25)
             out = io.BytesIO()
-            img.save(out, format="JPEG", quality=90, optimize=True)
+            img.save(out, format="JPEG", quality=92, optimize=True)
             return out.getvalue()
     except Exception:
         return image_bytes
@@ -385,10 +383,10 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
             if "total" in col_map and col_map["total"] < len(cells):
                 line_total = parse_persian_number(cells[col_map["total"]])
 
-            # Reconcile price and total
-            if unit_price is None and line_total is not None and qty > 0:
+            # Reconcile price and total (treat zero unit_price as missing when line_total > 0)
+            if (unit_price is None or unit_price <= 0) and line_total is not None and line_total > 0 and qty > 0:
                 unit_price = line_total / qty
-            elif line_total is None and unit_price is not None and qty > 0:
+            elif (line_total is None or line_total <= 0) and unit_price is not None and unit_price > 0 and qty > 0:
                 line_total = unit_price * qty
 
             if unit_price is None:
@@ -733,12 +731,22 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice
             last_error = exc
 
     if ocr_text:
-        # If raw OCR text lacks a clean markdown table, refine with trained DongiGPT prompt
-        if "|" not in ocr_text or len(parse_ocr_text(ocr_text).get("lines", [])) == 0:
+        parsed_preview = parse_ocr_text(ocr_text)
+        preview_lines = parsed_preview.get("lines") or []
+        zero_or_missing_price = sum(1 for ln in preview_lines if not ln.get("unit_price") or ln.get("unit_price", 0) <= 0)
+        needs_refinement = (
+            "|" not in ocr_text
+            or len(preview_lines) == 0
+            or (len(preview_lines) >= 2 and zero_or_missing_price / len(preview_lines) > 0.35)
+        )
+        if needs_refinement:
             try:
                 refined = refine_ocr_with_dongi_llm(ocr_text, invoice_type=invoice_type)
-                if refined and len(parse_ocr_text(refined).get("lines", [])) > 0:
-                    return refined
+                if refined:
+                    refined_lines = parse_ocr_text(refined).get("lines", [])
+                    refined_missing = sum(1 for ln in refined_lines if not ln.get("unit_price") or ln.get("unit_price", 0) <= 0)
+                    if refined_lines and (len(preview_lines) == 0 or refined_missing < zero_or_missing_price):
+                        return refined
             except Exception as refine_err:
                 logger.warning("DongiGPT OCR LLM refinement skipped: %s", refine_err)
         return ocr_text

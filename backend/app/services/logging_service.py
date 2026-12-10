@@ -317,30 +317,57 @@ def notify_ocr_completed(
     total_amount = parsed.get("printed_total") or sum(int(ln.get("line_total") or 0) for ln in lines)
     cur_label = "ریال" if parsed.get("currency") == "rial" else "تومان"
     supplier = parsed.get("supplier_name") or parsed.get("buyer_name") or "نامشخص در تصویر"
-    inv_no = parsed.get("invoice_number") or "-"
+    inv_no = parsed.get("invoice_no") or parsed.get("invoice_number") or "-"
+
+    def _line_name(ln: dict[str, Any]) -> str:
+        return str(
+            ln.get("name_raw")
+            or ln.get("matched_product_name")
+            or ln.get("name")
+            or ln.get("raw_name")
+            or "-"
+        ).strip() or "-"
+
+    def _format_item_line(ln: dict[str, Any]) -> str:
+        nm = _line_name(ln)[:38]
+        qty = format_fa_number(ln.get("quantity") or 0)
+        unit_lbl = str(ln.get("unit_label") or "").strip()
+        qty_part = f"{qty} {unit_lbl}".strip() if unit_lbl else qty
+        up = ln.get("unit_price")
+        lt = ln.get("line_total")
+        price_str = format_fa_number(up if up is not None else (lt or 0))
+        return f"• {nm} — {qty_part} × {price_str}"
+
+    items_summary_lines = [_format_item_line(ln) for ln in lines[:10]]
+    if len(lines) > 10:
+        items_summary_lines.append(f"… و {format_fa_number(len(lines) - 10)} قلم دیگر")
+    items_block = "\n".join(items_summary_lines)
+
+    fields_map: dict[str, Any] = {
+        "فروشگاه": store_label,
+        "🏢 طرف حساب / پخش": supplier,
+        "📋 شماره فاکتور": inv_no,
+        "📦 اقلام شناسایی‌شده": f"{format_fa_number(len(lines))} قلم",
+        "⚠️ نیازمند بررسی": f"{format_fa_number(review_cnt)} قلم",
+        "💰 جمع مبلغ فاکتور": f"{format_fa_number(total_amount)} {cur_label}",
+        "⏱️ زمان پردازش هوش مصنوعی": f"{duration_sec:.1f} ثانیه",
+    }
+    if items_block:
+        fields_map["📝 اقلام استخراج‌شده"] = f"\n{items_block}"
 
     send_shagerd_telegram_alert(
         event_type="ocr",
         title="📋 پیش‌نویس فاکتور آمادهٔ بازبینی است",
-        fields={
-            "فروشگاه": store_label,
-            "🏢 طرف حساب / پخش": supplier,
-            "📋 شماره فاکتور": inv_no,
-            "📦 اقلام شناسایی‌شده": f"{format_fa_number(len(lines))} قلم",
-            "⚠️ نیازمند بررسی": f"{format_fa_number(review_cnt)} قلم",
-            "💰 جمع مبلغ فاکتور": f"{format_fa_number(total_amount)} {cur_label}",
-            "⏱️ زمان پردازش هوش مصنوعی": f"{duration_sec:.1f} ثانیه",
-        },
+        fields=fields_map,
         db=db,
         user_id=user_id,
         store_id=store_id,
         dedupe=False,
     )
     if image_bytes:
-        item_preview = "\n".join(
-            f"• {str(ln.get('name') or ln.get('raw_name') or '-')[:40]} — {format_fa_number(ln.get('quantity') or 0)} × {format_fa_number(ln.get('unit_price') or 0)}"
-            for ln in lines[:8]
-        )
+        item_preview = "\n".join(_format_item_line(ln) for ln in lines[:8])
+        if len(lines) > 8:
+            item_preview += f"\n… و {format_fa_number(len(lines) - 8)} قلم دیگر"
         caption = (
             f"🖼️ تصویر فاکتور OCR ({'خرید' if invoice_type == 'purchase' else 'فروش'})\n"
             f"🏪 فروشگاه: {store_label}\n"

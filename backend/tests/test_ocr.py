@@ -238,3 +238,50 @@ def test_dongi_ocr_requires_server_token(monkeypatch):
     monkeypatch.setattr(ocr_service.settings, "DONGI_OCR_TOKEN", "")
     with pytest.raises(RuntimeError, match="DONGI_OCR_NOT_CONFIGURED"):
         ocr_service.request_dongi_ocr(b"\xff\xd8\xffimage")
+
+
+def test_parse_ocr_reconciles_zero_unit_price_from_line_total():
+    from app.services.ocr_service import parse_ocr_text
+
+    md = (
+        "| ردیف | نوع کالا | تعداد | فی | مبلغ کل |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        "| 1 | مبل راحتی ال هفت نفره | 2 | 0 | 30000000 |\n"
+    )
+    parsed = parse_ocr_text(md, currency_preference="toman")
+    assert len(parsed["lines"]) == 1
+    assert parsed["lines"][0]["name_raw"] == "مبل راحتی ال هفت نفره"
+    assert parsed["lines"][0]["unit_price"] == 15000000
+    assert parsed["lines"][0]["line_total"] == 30000000
+
+
+def test_notify_ocr_completed_includes_item_names(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.database import Base
+    from app.services import logging_service
+
+    captured = []
+    monkeypatch.setattr(logging_service, "send_shagerd_telegram_alert", lambda **kw: captured.append(("alert", kw)))
+    monkeypatch.setattr(logging_service, "send_telegram_photo_alert", lambda img, cap: captured.append(("photo", cap)))
+
+    eng = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(bind=eng)
+    with sessionmaker(bind=eng)() as db:
+        logging_service.notify_ocr_completed(
+            db,
+            store_id=None,
+            user_id=None,
+            phone="09120000000",
+            invoice_type="purchase",
+            parsed={
+                "supplier_name": "سرای آرا",
+                "currency": "toman",
+                "lines": [{"name_raw": "مبل چستر طوسی", "quantity": 1, "unit_label": "دست", "unit_price": 21200000, "line_total": 21200000}],
+            },
+            duration_sec=4.2,
+            image_bytes=b"\xff\xd8\xffimg",
+        )
+    assert len(captured) == 2
+    assert "مبل چستر طوسی" in captured[0][1]["fields"]["📝 اقلام استخراج‌شده"]
+    assert "مبل چستر طوسی" in captured[1][1]
