@@ -20,7 +20,7 @@ import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-me
 import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-storage";
 import { getCategories } from "../../api/categories.api";
 import { categoryKeys } from "../../query/query-keys";
-import { ApiError } from "@/shared/api/api-error";
+import { formatIndustryErrorMessage } from "../../mutations/use-industry";
 
 type IndustryFormProps = {
   mode?: "onboarding" | "settings";
@@ -51,6 +51,9 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
     user?.industry_id != null ||
       stateQuery.data?.sector_code != null ||
       stateQuery.data?.taxonomy_version != null,
+  );
+  const legacyReviewRequired = Boolean(
+    !domainLocked && stateQuery.data?.has_historical_inventory_usage,
   );
 
   useEffect(() => {
@@ -106,14 +109,15 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
       notifyToast.success("حوزه کاری فروشگاه ثبت شد.");
       void navigate({ to: "/dashboard", replace: true });
     },
+    onError: (err) => {
+      setConfirmOpen(false);
+      notifyToast.error(formatIndustryErrorMessage(err));
+    },
   });
 
-  const serverError =
-    setIndustryMutation.error instanceof ApiError
-      ? setIndustryMutation.error.message
-      : setIndustryMutation.isError
-        ? "خطا در ارتباط با سرور"
-        : null;
+  const serverError = setIndustryMutation.isError
+    ? formatIndustryErrorMessage(setIndustryMutation.error)
+    : null;
 
   const selectedLabel = legacy
     ? (industries.data ?? []).find((item) => String(item.id) === industry)?.name ?? ""
@@ -174,6 +178,43 @@ function IndustryForm({ mode = "onboarding" }: IndustryFormProps) {
             >
               ورود یا ساخت حساب با حوزه کاری دیگر
             </Button>
+          </Flex>
+        </Box>
+      </Flex>
+    );
+  }
+
+  if (legacyReviewRequired) {
+    return (
+      <Flex className="industry-selector-shell" data-embedded={embedded || undefined} data-mode={mode}>
+        <Box className="industry-selector-form w-full">
+          <Flex direction="column" gapY="4" className="industry-selector-panel">
+            <Box className="industry-selector-heading">
+              <span className="industry-selector-icon" aria-hidden="true">
+                <LockClosedIcon width="22" height="22" />
+              </span>
+              <Box>
+                <Heading as="h2" size="6">حوزه کاری مجموعه</Heading>
+                <Text as="p" size="2" color="gray">
+                  این فروشگاه دارای کالاها و موجودی ثبت‌شده قبلی است.
+                </Text>
+              </Box>
+            </Box>
+
+            <Callout.Root color="amber" dir="rtl" role="status">
+              <Callout.Text>
+                برای جلوگیری از تداخل یا تغییر ناخواسته در دسته‌بندی‌ها و کالاهای فعلی، انتخاب یا تغییر خودکار حوزه کاری برای فروشگاه‌های دارای کالا غیرفعال است. در صورت نیاز به تنظیم حوزه کاری با پشتیبانی تنظیم تماس بگیرید.
+              </Callout.Text>
+            </Callout.Root>
+
+            {!embedded ? (
+              <Button
+                type="button"
+                onClick={() => void navigate({ to: "/dashboard", replace: true })}
+              >
+                ورود به داشبورد
+              </Button>
+            ) : null}
           </Flex>
         </Box>
       </Flex>

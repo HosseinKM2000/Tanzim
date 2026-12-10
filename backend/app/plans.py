@@ -19,7 +19,7 @@ PLAN_CATALOG: dict[str, dict[str, Any]] = {
             "export.server": False, "backup": True, "inventory.bulk_edit": True,
             "import.xlsx": True, "labels.write": True, "personnel": False,
             "barcode.lookup": True, "barcode.manage": True, "label.print": True,
-            "sync": False},
+            "sync": True},
     },
     "starter": {
         "label": "Starter",

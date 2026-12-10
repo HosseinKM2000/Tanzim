@@ -280,12 +280,12 @@ def validate_category_for_new_intent(db: Session, store: Store, category_id: int
     category = db.get(Category, category_id)
     if category is None or category.store_id != store.id or not category.is_active:
         raise HTTPException(status_code=400, detail="CATEGORY_NOT_AVAILABLE")
+    if category.origin == "system" and category.reference_key == SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY:
+        return category
     sector = _sector_for_store(db, store)
     if category.sector_code != sector.code:
         raise HTTPException(status_code=400, detail="CATEGORY_SECTOR_MISMATCH")
     if category.origin == "system":
-        if category.reference_key == SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY:
-            return category
         reference = db.get(ReferenceCategory, category.reference_category_id)
         allowed_status = {"approved", "proposed"}
         if (

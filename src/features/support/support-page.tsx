@@ -12,13 +12,34 @@ export type SupportTicket = {
   message: string;
 };
 
+export type SupportTicketMessageRecord = {
+  id: number;
+  sender_role: "user" | "admin";
+  body: string;
+  created_at: string | null;
+};
+
+export type SupportTicketRecord = {
+  id: number;
+  kind: TicketKind;
+  subject: string;
+  status: "open" | "answered" | "closed";
+  created_at: string | null;
+  updated_at: string | null;
+  messages: SupportTicketMessageRecord[];
+};
+
 type SupportPageProps = {
   phoneNumber?: string;
   sendTicket?: (ticket: SupportTicket) => Promise<void>;
+  tickets?: SupportTicketRecord[];
+  replyTicket?: (ticketId: number, message: string) => Promise<void>;
 };
 
-export function SupportPage({ phoneNumber, sendTicket }: SupportPageProps) {
+export function SupportPage({ phoneNumber, sendTicket, tickets = [], replyTicket }: SupportPageProps) {
   const [delivery, setDelivery] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [replyBusy, setReplyBusy] = useState<number | null>(null);
 
   async function submitTicket(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,6 +121,92 @@ export function SupportPage({ phoneNumber, sendTicket }: SupportPageProps) {
           </form>
         </section>
       </div>
+
+      {tickets.length > 0 ? (
+        <section className="support-channel" style={{ marginTop: "1.25rem" }} aria-label="تیکت‌های من">
+          <div className="support-ticket-heading">
+            <span className="support-channel-icon" aria-hidden="true"><MessageSquare /></span>
+            <div>
+              <h2>تیکت‌های من و پاسخ پشتیبانی</h2>
+              <p>پاسخ تیم پشتیبانی تنظیم به‌صورت لحظه‌ای در همین بخش نمایش داده می‌شود.</p>
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem", marginTop: "1rem" }}>
+            {tickets.map((ticket) => (
+              <div
+                key={ticket.id}
+                style={{
+                  border: "1px solid var(--gray-a5, #e2e8f0)",
+                  borderRadius: "12px",
+                  padding: "0.9rem",
+                  background: "var(--color-surface, #fff)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <strong>تیکت #{ticket.id} — {ticket.subject}</strong>
+                  <span
+                    style={{
+                      fontSize: "0.78rem",
+                      padding: "2px 10px",
+                      borderRadius: "999px",
+                      background: ticket.status === "answered" ? "#dcfce7" : "#eef2ff",
+                      color: ticket.status === "answered" ? "#166534" : "#3730a3",
+                    }}
+                  >
+                    {ticket.status === "answered" ? "پاسخ داده‌شده" : ticket.status === "closed" ? "بسته‌شده" : "در انتظار پاسخ"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.75rem" }}>
+                  {ticket.messages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      style={{
+                        padding: "0.65rem 0.85rem",
+                        borderRadius: "10px",
+                        background: msg.sender_role === "admin" ? "#f0fdf4" : "#f8fafc",
+                        border: msg.sender_role === "admin" ? "1px solid #bbf7d0" : "1px solid #e2e8f0",
+                      }}
+                    >
+                      <div style={{ fontSize: "0.75rem", fontWeight: 700, marginBottom: "0.25rem", color: msg.sender_role === "admin" ? "#15803d" : "#475569" }}>
+                        {msg.sender_role === "admin" ? "پشتیبانی تنظیم" : "شما"}
+                      </div>
+                      <div style={{ whiteSpace: "pre-line", fontSize: "0.9rem" }}>{msg.body}</div>
+                    </div>
+                  ))}
+                </div>
+                {replyTicket && ticket.status !== "closed" ? (
+                  <form
+                    style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem" }}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const txt = (replyDrafts[ticket.id] ?? "").trim();
+                      if (!txt || replyBusy === ticket.id) return;
+                      setReplyBusy(ticket.id);
+                      try {
+                        await replyTicket(ticket.id, txt);
+                        setReplyDrafts((curr) => ({ ...curr, [ticket.id]: "" }));
+                      } finally {
+                        setReplyBusy(null);
+                      }
+                    }}
+                  >
+                    <input
+                      type="text"
+                      value={replyDrafts[ticket.id] ?? ""}
+                      onChange={(e) => setReplyDrafts((curr) => ({ ...curr, [ticket.id]: e.target.value }))}
+                      placeholder="پیام تکمیلی برای پشتیبانی بنویسید..."
+                      style={{ flex: 1, padding: "0.5rem 0.75rem", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                    />
+                    <button type="submit" className="support-action" disabled={replyBusy === ticket.id || !(replyDrafts[ticket.id] ?? "").trim()}>
+                      <Send aria-hidden="true" /> ارسال
+                    </button>
+                  </form>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </article>
   );
 }

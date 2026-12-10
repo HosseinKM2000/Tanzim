@@ -20,7 +20,20 @@ import { OtpLogin } from "./OtpLogin";
 
 function LoginComponent() {
   const [method, setMethod] = useState<"otp" | "password">("password");
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const userToggledMethod = useRef(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("tanzim_session_expired_notice") === "1") {
+        sessionStorage.removeItem("tanzim_session_expired_notice");
+        setSessionExpiredNotice(true);
+        notifyToast.warning("نشست ورود شما منقضی شده است؛ لطفاً دوباره با شماره موبایل وارد شوید.");
+      }
+    } catch {
+      // Ignore storage unavailability
+    }
+  }, []);
   const { data: authConfig } = useQuery({
     queryKey: ["auth-config"],
     queryFn: getAuthConfig,
@@ -68,6 +81,15 @@ function LoginComponent() {
       trustText="اطلاعات شما به‌صورت امن نگهداری می‌شود."
     >
       <section className="auth-card" aria-label="فرم ورود">
+        {sessionExpiredNotice ? (
+          <div
+            role="status"
+            dir="rtl"
+            className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 text-xs leading-6 text-amber-900"
+          >
+            <strong>نشست ورود شما منقضی شده است.</strong> لطفاً دوباره با شماره موبایل خود وارد شوید؛ تمام اطلاعات ذخیره‌شده روی گوشی شما حفظ و پس از ورود به‌صورت خودکار همگام‌سازی می‌شود.
+          </div>
+        ) : null}
         {otpEnabled ? (
           <div className="auth-method-tabs" role="tablist" aria-label="روش ورود">
             <button

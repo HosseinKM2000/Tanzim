@@ -143,7 +143,7 @@ def update_category(
         )
 
     for field, value in payload.model_dump(exclude_unset=True).items():
-        if field == "is_active" and category.origin != "custom":
+        if field == "is_active" and category.origin not in ("custom", "legacy"):
             raise HTTPException(status_code=409, detail="CATEGORY_LIFECYCLE_INVALID")
         setattr(category, field, value)
     category.version += 1

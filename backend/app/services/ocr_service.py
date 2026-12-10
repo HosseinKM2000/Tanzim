@@ -76,6 +76,66 @@ SUPPLIER_PATTERNS = [
     re.compile(r"(?:توسط|فروشگاه)\s*[:؛-]?\s*([^\n\r|،,]{3,40})"),
 ]
 
+BUYER_PATTERNS = [
+    re.compile(r"(?:خریدار|مشتری|به\s*نام|نام\s*خریدار|صورتحساب\s*آقای|صورتحساب\s*خانم|آقای|خانم)\s*[:؛-]?\s*([^\n\r|،,]{2,40})"),
+]
+
+PERSIAN_INVOICE_FEW_SHOT_PROMPT = (
+    "You are an expert Iranian (Persian) accounting and store invoice OCR specialist trained on "
+    "real Iranian printed, thermal, wholesale distribution, and handwritten purchase & sale invoices "
+    "(spare parts, hardware, electrical, home/kitchenware, cosmetics, jewelry/accessories, grocery/FMCG, wholesale, retail).\n"
+    "Your job is to extract EVERY item row accurately into a strict Markdown table:\n"
+    "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل |\n"
+    "| --- | --- | --- | --- | --- | --- |\n"
+    "Strict Rules:\n"
+    "1. Preserve exact Persian product names, brands, part numbers, sizes, colors, and pack counts (e.g. 'قوری چینی سایز ۱۲' or 'لنت جلو پراید گلد').\n"
+    "2. Convert shorthand Iranian prices accurately: '-/85' or '85/-' -> 85000; '40/000' -> 40000; '۱٬۲۵۰٬۰۰۰' -> 1250000.\n"
+    "3. Keep digits clean (never drop trailing zeros). Always cross-check arithmetic: تعداد × فی ≈ مبلغ کل.\n"
+    "4. If the invoice has both 'تعداد کارتن' and 'تعداد کل / تعداد جزء', use the billable quantity that satisfies تعداد × فی = مبلغ کل.\n"
+    "5. If there are discount (تخفیف) or VAT (ارزش افزوده / مالیات) columns, put the net unit price in فی and net line total in مبلغ کل — NEVER put the discount or tax amount as فی.\n"
+    "6. Detect unit accurately (عدد، بسته، کارتن، جعبه، دست، متر، کیلوگرم). Default to عدد if unspecified.\n"
+    "7. Detect currency carefully: look for 'ریال' or 'تومان' in header, column titles, or near 'جمع کل / قابل پرداخت'.\n"
+    "8. Include header lines above the table whenever visible:\n"
+    "   فروشنده: ...\n"
+    "   خریدار: ...\n"
+    "   شماره فاکتور: ...\n"
+    "   تاریخ: ...\n"
+    "   واحد پول: ریال یا تومان\n"
+    "   جمع کل: ...\n"
+    "9. Never invent items. Skip empty rows, stamps, signatures, bank card numbers, and phone numbers (09..., 021-...) from the table.\n\n"
+    "Example 1 (Printed Spare Parts / Hardware Invoice in Toman):\n"
+    "فروشنده: پخش قطعات یدکی پیشرو\n"
+    "خریدار: فروشگاه کمری\n"
+    "شماره فاکتور: 1405-882\n"
+    "تاریخ: 1405/09/16\n"
+    "واحد پول: تومان\n"
+    "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل |\n"
+    "| --- | --- | --- | --- | --- | --- |\n"
+    "| 1 | لنت ترمز جلو پراید گلد | 4 | دست | 420000 | 1680000 |\n"
+    "| 2 | شمع موتور بوش پایه کوتاه | 8 | عدد | 95000 | 760000 |\n"
+    "جمع کل: 2440000\n\n"
+    "Example 2 (Wholesale Distribution Invoice in Rial with VAT/Discount):\n"
+    "فروشنده: شرکت پخش سراسری بهار\n"
+    "خریدار: سوپرمارکت پرویزی\n"
+    "شماره فاکتور: 22114\n"
+    "تاریخ: 1405/09/18\n"
+    "واحد پول: ریال\n"
+    "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل |\n"
+    "| --- | --- | --- | --- | --- | --- |\n"
+    "| 1 | قوری پیرکس ایواکی سایز متوسط | 6 | عدد | 2850000 | 17100000 |\n"
+    "| 2 | فلاسک گلتیسا یک لیتری | 4 | عدد | 4200000 | 16800000 |\n"
+    "جمع کل: 33900000\n\n"
+    "Example 3 (Handwritten Market Invoice with Shorthand Prices):\n"
+    "فروشنده: پخش ابزار بازار\n"
+    "شماره فاکتور: 412\n"
+    "واحد پول: تومان\n"
+    "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل |\n"
+    "| --- | --- | --- | --- | --- | --- |\n"
+    "| 1 | چسب برق واندر مشکی | 10 | عدد | 45000 | 450000 |\n"
+    "| 2 | کلید مینیاتوری ۱۶ آمپر پارس | 5 | عدد | 185000 | 925000 |\n"
+    "جمع کل: 1375000"
+)
+
 INVOICE_NO_PATTERNS = [
     re.compile(r"(?:شماره\s*فاکتور|شماره\s*صورتحساب|شماره\s*سفارش|فاکتور\s*شماره|ش\s*فاکتور)\s*[:؛-]?\s*([A-Za-z0-9۰-۹٠-٩_-]+)"),
     re.compile(r"(?:شماره|شماره‌)\s*[:؛-]?\s*([0-9۰-۹٠-٩]{3,15})"),
@@ -567,24 +627,79 @@ def suggest_categories(lines, approved):
         logger.info("Receipt category suggestions unavailable")
 
 
-def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
-    """
-    Submits an invoice image to the Dongi OCR engine.
-    Preprocesses mobile photos (EXIF rotation, resize, contrast) and tries local 127.0.0.1:8031 first,
-    then public endpoint fallback, then multimodal vision chat fallback.
-    """
-    processed_bytes = _preprocess_invoice_image(image_bytes)
+def _call_dongi_chat(messages: list[dict[str, Any]], *, max_tokens: int = 1800, timeout: int = 45) -> str:
+    """Calls DongiGPT /api/v1/public/chat (local loopback first, public fallback)."""
     token = settings.DONGI_OCR_TOKEN
     if not token:
         raise RuntimeError("DONGI_OCR_NOT_CONFIGURED")
+    urls = [settings.DONGI_CHAT_URL, settings.DONGI_CHAT_PUBLIC_URL]
+    payload = json.dumps({
+        "model": settings.AI_VISION_MODEL,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": 0.05,
+    }).encode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    for url in urls:
+        if not url:
+            continue
+        try:
+            req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                reply = (
+                    data.get("reply")
+                    or data.get("content")
+                    or (data.get("message") or {}).get("content")
+                    or (((data.get("choices") or [{}])[0].get("message") or {}).get("content"))
+                    or ""
+                )
+                if reply:
+                    return str(reply)
+        except Exception as exc:
+            logger.warning("DongiGPT chat call to %s failed: %s", url, exc)
+    raise RuntimeError("DongiGPT chat unavailable")
+
+
+def refine_ocr_with_dongi_llm(raw_text: str, invoice_type: str = "purchase") -> str:
+    """Refines messy/handwritten raw OCR text into a strict Persian invoice Markdown table."""
+    kind_fa = "فاکتور فروش (مشتری/خریدار)" if invoice_type == "sale" else "فاکتور خرید (فروشنده/پخش)"
+    return _call_dongi_chat(
+        [
+            {"role": "system", "content": PERSIAN_INVOICE_FEW_SHOT_PROMPT},
+            {
+                "role": "user",
+                "content": (
+                    f"این متن خام استخراج‌شده از عکس یک {kind_fa} است. "
+                    "آن را تمیز کن و دقیقاً به جدول Markdown استاندارد با ستون‌های "
+                    "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل | تبدیل کن:\n\n"
+                    f"{raw_text[:8000]}"
+                ),
+            },
+        ],
+        max_tokens=1800,
+        timeout=30,
+    )
+
+
+def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice_type: str = "purchase") -> str:
+    """Calls DongiGPT OCR API (local first, public fallback) with LLM refinement and vision fallback."""
+    token = settings.DONGI_OCR_TOKEN
+    if not token:
+        raise RuntimeError("DONGI_OCR_NOT_CONFIGURED")
+
+    processed_bytes = _preprocess_invoice_image(image_bytes)
     urls = [settings.DONGI_OCR_URL, settings.DONGI_OCR_PUBLIC_URL]
 
     boundary = "----TanzimOcrFormBoundary" + base64.b64encode(b"tanzim").decode()
     body_parts: list[bytes] = []
     # format=markdown
     body_parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"format\"\r\n\r\nmarkdown\r\n".encode())
-    # preprocess=off
-    body_parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"preprocess\"\r\n\r\noff\r\n".encode())
+    # preprocess=auto
+    body_parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"preprocess\"\r\n\r\nauto\r\n".encode())
     # file
     body_parts.append(
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
@@ -599,6 +714,7 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
     }
 
     last_error: Exception | None = None
+    ocr_text: str | None = None
     for url in urls:
         if not url:
             continue
@@ -610,73 +726,57 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg") -> str:
                 if isinstance(result, dict):
                     result = result.get("markdown") or result.get("text")
                 if result:
-                    return str(result)
+                    ocr_text = str(result)
+                    break
         except Exception as exc:
             logger.warning("OCR call to %s failed: %s", url, exc)
             last_error = exc
 
-    # If OCR endpoint fails, try multimodal vision chat
+    if ocr_text:
+        # If raw OCR text lacks a clean markdown table, refine with trained DongiGPT prompt
+        if "|" not in ocr_text or len(parse_ocr_text(ocr_text).get("lines", [])) == 0:
+            try:
+                refined = refine_ocr_with_dongi_llm(ocr_text, invoice_type=invoice_type)
+                if refined and len(parse_ocr_text(refined).get("lines", [])) > 0:
+                    return refined
+            except Exception as refine_err:
+                logger.warning("DongiGPT OCR LLM refinement skipped: %s", refine_err)
+        return ocr_text
+
+    # If OCR endpoint fails, try multimodal vision chat directly
     try:
-        return request_gemini_vision_invoice(processed_bytes)
+        return request_gemini_vision_invoice(processed_bytes, invoice_type=invoice_type)
     except Exception as gemini_err:
-        logger.error("Gemini vision fallback failed: %s", gemini_err)
+        logger.error("Multimodal vision fallback failed: %s", gemini_err)
 
     if last_error:
         raise RuntimeError(f"OCR processing failed: {last_error}")
     raise RuntimeError("OCR service did not return text")
 
 
-def request_gemini_vision_invoice(image_bytes: bytes) -> str:
-    """Uses DongiGPT multimodal vision model to parse Persian invoice images directly."""
-    token = settings.DONGI_OCR_TOKEN
-    urls = [settings.DONGI_CHAT_URL, settings.DONGI_CHAT_PUBLIC_URL]
+def request_gemini_vision_invoice(image_bytes: bytes, invoice_type: str = "purchase") -> str:
+    """Uses DongiGPT multimodal vision model with few-shot Persian invoice training prompt."""
     b64_img = base64.b64encode(image_bytes).decode("utf-8")
     data_url = f"data:image/jpeg;base64,{b64_img}"
+    kind_fa = "فاکتور فروش (نام مشتری/خریدار مهم است)" if invoice_type == "sale" else "فاکتور خرید (نام فروشنده/شرکت پخش مهم است)"
 
-    system_prompt = (
-        "You are an expert Iranian (Persian) accounting invoice & receipt reader. "
-        "Extract every line item accurately into a strict Markdown table:\n"
-        "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل |\n"
-        "| --- | --- | --- | --- | --- | --- |\n"
-        "Preserve Persian product names, expand shorthand numbers if clear, keep exact Rial/Toman currency label, "
-        "and include فروشنده، شماره فاکتور، تاریخ، و جمع کل above or below the table."
-    )
-
-    payload = json.dumps({
-        "model": settings.AI_VISION_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
+    return _call_dongi_chat(
+        [
+            {"role": "system", "content": PERSIAN_INVOICE_FEW_SHOT_PROMPT},
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": "لطفاً این فاکتور را بخوانید و جدول اقلام و مشخصات را استخراج کنید."},
+                    {
+                        "type": "text",
+                        "text": f"لطفاً این {kind_fa} را با دقت بخوان و جدول اقلام و مشخصات فاکتور را مطابق الگوی استاندارد استخراج کن.",
+                    },
                     {"type": "image_url", "image_url": {"url": data_url}},
                 ],
             },
         ],
-        "max_tokens": 1500,
-        "temperature": 0.1,
-    }).encode("utf-8")
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-    }
-
-    for url in urls:
-        if not url:
-            continue
-        try:
-            req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                reply = data.get("reply") or data.get("content") or (data.get("message") or {}).get("content") or ""
-                if reply:
-                    return str(reply)
-        except Exception as exc:
-            logger.warning("Gemini vision chat call to %s failed: %s", url, exc)
-
-    raise RuntimeError("Multimodal AI vision processing unavailable")
+        max_tokens=1800,
+        timeout=45,
+    )
 
 
 def get_sample_invoice_result(db: Session, store_id: int) -> dict[str, Any]:

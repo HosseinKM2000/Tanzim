@@ -7,6 +7,7 @@ import { getToken } from "@/shared/api/token-store";
 import { AuthContext } from "./auth-context";
 import { accessState } from "@/shared/access/access-state";
 import { storagePersistenceService } from "@/shared/lib/infrastructure/storage/storage-persistence.service";
+import { recoverPhonePartitionIfNeeded } from "@/shared/lib/infrastructure/sync/phone-partition-recovery.service";
 
 function readAccountSnapshot(revision: number) {
   // Storage reads must be refreshed when accessState publishes a change.
@@ -33,7 +34,16 @@ export function AuthProvider({
   const effectiveUser = hasToken ? user ?? cachedUser : null;
 
   useEffect(() => {
-    if (token && token === getToken() && user) accessState.saveUser(user);
+    if (token && token === getToken() && user) {
+      const previous = accessState.user();
+      accessState.saveUser(user);
+      if (
+        previous &&
+        (previous.id !== user.id || (previous.store_id ?? previous.id) !== (user.store_id ?? user.id))
+      ) {
+        void recoverPhonePartitionIfNeeded(user, previous).catch(() => undefined);
+      }
+    }
   }, [token, user]);
 
   useEffect(() => {

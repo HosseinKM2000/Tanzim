@@ -452,10 +452,13 @@ export function InvoicesPage() {
               {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-product-search"><BarcodeCaptureField key={`${accessState.user()?.id}:${accessState.user()?.store_id}`} value={barcode} onValueChange={setBarcode} onScan={(value) => void findBarcode(value)} placeholder="جست‌وجوی محصول (نام، کد یا بارکد)…"/><Button aria-label="اسکن محصول" type="button" variant="soft" onClick={() => void findBarcode()}><ScanLine /><span className="invoice-scan-desktop">اسکن بارکد</span><span className="invoice-scan-mobile">اسکن</span></Button></div> : null}
               <div className="invoice-table-actions">
                 {online && canPost && <ReceiptScan type={type} onRead={scan => {
-                  if (!title) setTitle(scan.invoice_no ? `فاکتور ${scan.invoice_no}` : "فاکتور اسکن‌شده");
-                  if (!counterparty && scan.supplier_name && type === "purchase") chooseCounterparty(scan.supplier_name);
+                  if (!title) setTitle(scan.invoice_no ? `فاکتور ${type === "sale" ? "فروش" : "خرید"} ${scan.invoice_no}` : `فاکتور ${type === "sale" ? "فروش" : "خرید"} اسکن‌شده`);
+                  const scannedParty = type === "sale" ? (scan.buyer_name || scan.supplier_name) : scan.supplier_name;
+                  if (!counterparty && scannedParty) chooseCounterparty(scannedParty);
                   setLines(current => [...current.filter(hasLineInput),
-                    ...scan.lines.map(row => ({ productId: "", suggestedProductId: row.matched_product_id ?? undefined,
+                    ...scan.lines.map(row => ({
+                      productId: row.matched_product_id && (row.match_score ?? 0) >= 0.72 ? String(row.matched_product_id) : "",
+                      suggestedProductId: row.matched_product_id ?? undefined,
                       scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: row.unit_price == null ? "" : String(row.unit_price),
                       unit: row.unit === "pack" ? "pack" as const : "unit" as const }))]);
                 }} />}

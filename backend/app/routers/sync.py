@@ -612,9 +612,15 @@ def _apply_category(db: DbSession, user: User, operation: SyncOperationIn) -> Sy
         raise ValueError("CATEGORY_DESCRIPTION_INVALID")
     category.description = description
     if "is_active" in payload:
-        if category.origin != "custom" or not isinstance(payload["is_active"], bool):
+        if not isinstance(payload["is_active"], bool):
             raise ValueError("CATEGORY_LIFECYCLE_INVALID")
-        category.is_active = payload["is_active"]
+        if category.origin == "system":
+            if payload["is_active"] != category.is_active:
+                raise ValueError("CATEGORY_LIFECYCLE_INVALID")
+        elif category.origin in ("custom", "legacy"):
+            category.is_active = payload["is_active"]
+        else:
+            raise ValueError("CATEGORY_LIFECYCLE_INVALID")
     if not created:
         category.version += 1
     db.flush()
@@ -1140,7 +1146,16 @@ async def _apply_product_operation(
         ):
             category = ensure_system_default_category(db, store)
         else:
-            category = validate_category_for_new_intent(db, store, requested_category_id)
+            try:
+                category = validate_category_for_new_intent(db, store, requested_category_id)
+            except HTTPException as error:
+                if (
+                    str(error.detail) == "CATEGORY_NOT_AVAILABLE"
+                    and store.taxonomy_version != active_taxonomy_version()
+                ):
+                    category = ensure_system_default_category(db, store)
+                else:
+                    raise ValueError(str(error.detail)) from error
     else:
         category = None
         if (
@@ -1224,8 +1239,21 @@ async def _apply_product_operation(
             _create_embedded_external_barcodes(
                 db, store=store, product=item, category=category, payload=external_barcodes,
             )
-        elif store.taxonomy_version == active_taxonomy_version():
+        elif (
+            store.taxonomy_version == active_taxonomy_version()
+            or (
+                internal_barcode is not None
+                and category is not None
+                and category.taxonomy_version == active_taxonomy_version()
+                and category.sector_code
+                and category.code
+            )
+        ):
             assert category is not None
+            if store.taxonomy_version is None and category.taxonomy_version == active_taxonomy_version():
+                store.taxonomy_version = active_taxonomy_version()
+                store.taxonomy_adopted_at = accepted_at
+                store.taxonomy_adopted_by_user_id = current_user.id
             if internal_barcode is not None:
                 if (
                     not isinstance(internal_barcode, dict)
@@ -1247,6 +1275,9 @@ async def _apply_product_operation(
                     )
                 except HTTPException as error:
                     raise ValueError(str(error.detail)) from error
+            elif not category.code or not category.sector_code:
+                # System default category ("سایر دسته‌بندی‌ها") has no barcode namespace; skip internal barcode issuance
+                pass
             elif operation.execution_mode == "solo":
                 raise ValueError("INTERNAL_BARCODE_COMMAND_REQUIRED")
             else:
@@ -1500,31 +1531,115 @@ async def push_batch(
             if res.status == "applied" and operations_by_id.get(res.operation_id) is not None
         ]
         if applied_ops:
+            from ..services.central_logger_service import format_fa_number
             from ..services.logging_service import send_shagerd_telegram_alert
+
+            st_obj = db.get(Store, current_user.store_id)
+            st_name = st_obj.name if st_obj and st_obj.name else f"فروشگاه #{current_user.store_id}"
+            store_label = f"{st_name} ({current_user.phone})" if current_user.phone else st_name
+            req_ip = http_request.client.host if http_request.client else None
+            req_ua = http_request.headers.get("user-agent")
+
             invoice_ops = [(op, res) for op, res in applied_ops if op.entity == "invoice"]
-            other_ops = [(op, res) for op, res in applied_ops if op.entity != "invoice"]
-            if invoice_ops:
-                first_op, first_res = invoice_ops[0]
-                rec = first_res.record if isinstance(first_res.record, dict) else {}
-                inv_action = "لغو فاکتور" if first_op.operation == "CANCEL" else "ثبت فاکتور"
+            product_creates = [(op, res) for op, res in applied_ops if op.entity == "product" and op.operation == "CREATE"]
+            other_ops = [
+                (op, res)
+                for op, res in applied_ops
+                if op.entity != "invoice" and not (op.entity == "product" and op.operation == "CREATE")
+            ]
+
+            for op, res in invoice_ops[:5]:
+                rec = res.record if isinstance(res.record, dict) else {}
+                inv_type = str(rec.get("invoice_type") or (op.payload or {}).get("invoice_type") or "sale")
+                if op.operation == "CANCEL":
+                    inv_title = "🗑️ لغو فاکتور"
+                    ev_type = "admin"
+                elif inv_type == "purchase":
+                    inv_title = "📥 فاکتور خرید جدید در انبار ثبت شد"
+                    ev_type = "purchase"
+                else:
+                    inv_title = "📤 فاکتور فروش جدید ثبت شد"
+                    ev_type = "sale"
+                lines_list = rec.get("lines") if isinstance(rec.get("lines"), list) else ((op.payload or {}).get("lines") or [])
+                total_amt = int(rec.get("total_amount") or 0)
+                counterparty_name = rec.get("counterparty_name") or (rec.get("counterparty") or {}).get("name") or "-"
                 send_shagerd_telegram_alert(
-                    event_type="payment" if first_op.operation != "CANCEL" else "admin",
-                    title=f"{inv_action} ({len(invoice_ops)} مورد)",
+                    event_type=ev_type,
+                    title=inv_title,
                     fields={
-                        "کاربر": current_user.username,
-                        "فروشگاه": f"#{current_user.store_id}",
-                        "عنوان/نوع": rec.get("title") or rec.get("invoice_type") or "-",
-                        "مبلغ کل": f"{int(rec.get('total_amount') or 0):,} تومان" if rec.get("total_amount") is not None else "-",
+                        "فروشگاه": store_label,
+                        "🏢 طرف حساب": counterparty_name,
+                        "📋 شماره/عنوان فاکتور": rec.get("invoice_number") or rec.get("title") or "-",
+                        "📦 تعداد اقلام": f"{format_fa_number(len(lines_list))} قلم",
+                        "💵 مبلغ خالص پرداختی": f"{format_fa_number(total_amt)} تومان",
                     },
                     db=db,
                     user_id=current_user.id,
                     store_id=current_user.store_id,
                     path="/api/sync/batch",
                     status_code=200,
+                    ip_address=req_ip,
+                    user_agent=req_ua,
+                    dedupe=False,
                 )
+
+            if 1 <= len(product_creates) <= 3:
+                for op, res in product_creates:
+                    p = op.payload or {}
+                    rec = res.record if isinstance(res.record, dict) else {}
+                    prod_name = rec.get("custom_label") or p.get("custom_label") or (p.get("catalog_product") or {}).get("name") or "-"
+                    qty = rec.get("quantity", p.get("quantity", 0))
+                    sale_p = rec.get("sale_price", rec.get("price", p.get("sale_price", p.get("price"))))
+                    buy_p = rec.get("purchase_price", p.get("purchase_price"))
+                    fields_map: dict[str, object] = {
+                        "فروشگاه": store_label,
+                        "📦 نام کالا": str(prod_name)[:80],
+                        "🔢 موجودی": f"{format_fa_number(qty)} عدد",
+                    }
+                    if buy_p is not None:
+                        fields_map["💵 قیمت خرید"] = f"{format_fa_number(buy_p)} تومان"
+                    if sale_p is not None:
+                        fields_map["💰 قیمت فروش"] = f"{format_fa_number(sale_p)} تومان"
+                    send_shagerd_telegram_alert(
+                        event_type="inventory",
+                        title="📦 کالای جدید در انبار ثبت شد",
+                        fields=fields_map,
+                        db=db,
+                        user_id=current_user.id,
+                        store_id=current_user.store_id,
+                        path="/api/sync/batch",
+                        status_code=200,
+                        ip_address=req_ip,
+                        user_agent=req_ua,
+                        dedupe=False,
+                    )
+            elif len(product_creates) > 3:
+                sample_names = [
+                    str((op.payload or {}).get("custom_label") or ((op.payload or {}).get("catalog_product") or {}).get("name") or "")[:40]
+                    for op, _ in product_creates[:4]
+                ]
+                sample_names = [n for n in sample_names if n]
+                send_shagerd_telegram_alert(
+                    event_type="inventory",
+                    title="📦 ورود گروهی کالا به انبار",
+                    fields={
+                        "فروشگاه": store_label,
+                        "🔢 تعداد کالاهای جدید": f"{format_fa_number(len(product_creates))} کالا",
+                        "نمونه اقلام": "، ".join(sample_names) if sample_names else "-",
+                    },
+                    db=db,
+                    user_id=current_user.id,
+                    store_id=current_user.store_id,
+                    path="/api/sync/batch",
+                    status_code=200,
+                    ip_address=req_ip,
+                    user_agent=req_ua,
+                    dedupe=False,
+                )
+
             if other_ops:
                 entities_summary = ", ".join(sorted({op.entity for op, _ in other_ops}))
-                sample_names: list[str] = []
+                sample_names = []
                 for op, _ in other_ops[:3]:
                     p = op.payload or {}
                     nm = p.get("custom_label") or p.get("name")
@@ -1532,11 +1647,10 @@ async def push_batch(
                         sample_names.append(str(nm)[:40])
                 send_shagerd_telegram_alert(
                     event_type="inventory",
-                    title="تغییر موجودی / همگام‌سازی کالا",
+                    title="🔄 به‌روزرسانی انبار و دسته‌بندی",
                     fields={
-                        "کاربر": current_user.username,
-                        "فروشگاه": f"#{current_user.store_id}",
-                        "تعداد عملیات": len(other_ops),
+                        "فروشگاه": store_label,
+                        "🔢 تعداد عملیات": format_fa_number(len(other_ops)),
                         "بخش‌ها": entities_summary,
                         "نمونه اقلام": "، ".join(sample_names) if sample_names else "-",
                     },
@@ -1545,6 +1659,9 @@ async def push_batch(
                     store_id=current_user.store_id,
                     path="/api/sync/batch",
                     status_code=200,
+                    ip_address=req_ip,
+                    user_agent=req_ua,
+                    dedupe=True,
                 )
     except Exception:
         pass

@@ -91,7 +91,7 @@ def test_final_plan_matrix_keeps_local_core_free_and_team_multi_user_only() -> N
     assert free["capabilities"]["export.local"] is True
     assert free["capabilities"]["backup"] is True
     assert free["capabilities"]["barcode.lookup"] is True
-    assert free["capabilities"]["sync"] is False
+    assert free["capabilities"]["sync"] is True
     assert free["capabilities"]["export.server"] is False
     assert PLAN_CATALOG["personal"]["limits"]["inventory_items"] == 3000
     assert PLAN_CATALOG["pro"]["limits"]["inventory_items"] == 15000

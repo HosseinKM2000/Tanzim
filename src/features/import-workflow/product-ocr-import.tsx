@@ -88,7 +88,9 @@ export function ProductOcrImport() {
     resetReview();
     try {
       const account = captureSyncAccountContext();
-      const raw = method === "mock" ? await extractMockRows(scenario) : await extractProductRowsFromImage(file!);
+      const raw = method === "mock"
+        ? await extractMockRows(scenario)
+        : await extractProductRowsFromImage(file!, "auto", direction === "decrease" ? "sale" : "purchase");
       assertSyncAccountCurrent(account);
       const inventory = await inventoryService.getAll({ include_hidden: false });
       assertSyncAccountCurrent(account);

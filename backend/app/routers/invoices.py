@@ -70,8 +70,10 @@ def get_invoice(invoice_id: int, current_user: CurrentProductReader, db: DbSessi
 class InvoiceOcrRequest(BaseModel):
     sample: bool = False
     image_base64: str | None = Field(default=None, max_length=8_400_000)
+    image: str | None = Field(default=None, max_length=8_400_000)
     markdown: str | None = Field(default=None, max_length=100_000)
     currency_preference: str = "auto"
+    currency: str | None = None
     invoice_type: Literal["purchase", "sale"] = "purchase"
 
 
@@ -91,10 +93,13 @@ def process_invoice_ocr(
     if payload.sample:
         return get_sample_invoice_result(db, current_user.store_id)
 
+    raw_image = payload.image_base64 or payload.image
+    currency_pref = payload.currency or payload.currency_preference
+
     if payload.markdown:
         raw_text = payload.markdown
-    elif payload.image_base64:
-        image_data = payload.image_base64
+    elif raw_image:
+        image_data = raw_image
         if "," in image_data:
             image_data = image_data.split(",", 1)[1]
         try:
@@ -105,8 +110,17 @@ def process_invoice_ocr(
                 (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")):
             raise HTTPException(422, detail="تصویر باید JPEG، PNG یا WebP باشد.")
         try:
+            from ..services.logging_service import notify_ocr_started
+            notify_ocr_started(
+                db,
+                store_id=current_user.store_id,
+                user_id=current_user.id,
+                phone=current_user.phone,
+                invoice_type=payload.invoice_type,
+                currency_pref=currency_pref,
+            )
             started_ocr = time.perf_counter()
-            raw_text = request_dongi_ocr(image_bytes)
+            raw_text = request_dongi_ocr(image_bytes, invoice_type=payload.invoice_type)
             duration_ms = round((time.perf_counter() - started_ocr) * 1000)
         except RuntimeError as exc:
             try:
@@ -133,13 +147,23 @@ def process_invoice_ocr(
     else:
         raise HTTPException(400, detail="IMAGE_OR_SAMPLE_REQUIRED")
 
-    parsed = parse_ocr_text(raw_text, currency_preference=payload.currency_preference)
+    parsed = parse_ocr_text(raw_text, currency_preference=currency_pref)
     parsed["lines"] = match_products_to_inventory(
         db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
     )
-    if payload.image_base64:
+    if raw_image:
         try:
-            from ..services.logging_service import record_app_log
+            from ..services.logging_service import notify_ocr_completed, record_app_log
+            notify_ocr_completed(
+                db,
+                store_id=current_user.store_id,
+                user_id=current_user.id,
+                phone=current_user.phone,
+                invoice_type=payload.invoice_type,
+                parsed=parsed,
+                duration_sec=duration_ms / 1000.0,
+                image_bytes=image_bytes,
+            )
             is_free_model = "free" in settings.AI_VISION_MODEL.lower() or "dongi" in settings.DONGI_OCR_URL.lower()
             record_app_log(
                 db,

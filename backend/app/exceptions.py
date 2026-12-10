@@ -14,21 +14,27 @@ logger = logging.getLogger("tanzim.api")
 
 async def global_exception_handler(request: Request, exc: Exception):
     request_id = getattr(request.state, "request_id", "unavailable")
-    frame = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+    frames = traceback.extract_tb(exc.__traceback__) if exc.__traceback__ else []
+    frame = frames[-1] if frames else None
     location = f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" if frame else "unavailable"
+    trace_tail = " -> ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in frames[-3:]) or "unavailable"
+    orig = getattr(exc, "orig", None)
+    detail_msg = (str(orig) if orig is not None else str(exc)).replace("\n", " ").strip()[:500]
     logger.error(
-        "Unhandled API error request_id=%s method=%s path=%s error_type=%s location=%s",
+        "Unhandled API error request_id=%s method=%s path=%s error_type=%s location=%s detail=%s trace=%s",
         request_id,
         request.method,
         request.url.path,
         type(exc).__name__,
         location,
+        detail_msg,
+        trace_tail,
     )
     send_telewhat_alert(
         level="critical",
         source="backend",
         event="unhandled_exception",
-        message=f"{request.method} {request.url.path} -> {type(exc).__name__} @ {location}",
+        message=f"{request.method} {request.url.path} -> {type(exc).__name__} @ {location} | {detail_msg[:260]}",
         request_id=request_id,
         path=request.url.path,
         status_code=500,
