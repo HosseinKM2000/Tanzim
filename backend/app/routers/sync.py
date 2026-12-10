@@ -1112,7 +1112,6 @@ async def _apply_product_operation(
     )
     if (
         created
-        and settings.CATALOG_ON_DEMAND_ADOPTION_ENABLED
         and isinstance(catalog_id, int)
         and not isinstance(catalog_id, bool)
         and catalog_id > 0

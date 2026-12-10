@@ -251,6 +251,47 @@ class SyncApiTest(unittest.TestCase):
             )))
             self.assertEqual([item.id for item in assignments], [first_id])
 
+    def test_duplicate_catalog_create_returns_conflict_even_when_adoption_flag_disabled(self) -> None:
+        with SessionLocal() as db:
+            catalog = CatalogProduct(
+                industry_id=self.industry_id,
+                name=f"Shared FlagOff {uuid.uuid4().hex[:8]}",
+                is_shared=True,
+                is_active=True,
+            )
+            db.add(catalog)
+            db.commit()
+            catalog_id = catalog.id
+
+        first_id = 1_700_000_091_101
+        second_id = 1_700_000_091_102
+        first = {
+            "operation_id": "flagoff-dup-1",
+            "entity": "product",
+            "entity_id": first_id,
+            "operation": "CREATE",
+            "payload": {"quantity": 3, "custom_label": "اولیه", "catalog_product": {"id": catalog_id, "name": "Shared"}},
+        }
+        second = {
+            "operation_id": "flagoff-dup-2",
+            "entity": "product",
+            "entity_id": second_id,
+            "operation": "CREATE",
+            "payload": {"quantity": 9, "custom_label": "تکراری", "catalog_product": {"id": catalog_id, "name": "Shared"}},
+        }
+        with patch.object(settings, "CATALOG_ON_DEMAND_ADOPTION_ENABLED", False):
+            r1 = self.push([first])
+            r2 = self.push([second])
+
+        self.assertEqual(r1.status_code, 200, r1.text)
+        self.assertEqual(r2.status_code, 200, r2.text)
+        self.assertEqual(r1.json()["results"][0]["status"], "applied")
+        dup = r2.json()["results"][0]
+        self.assertEqual(dup["status"], "conflict")
+        self.assertEqual(dup["error"], "CATALOG_ALREADY_ADOPTED")
+        self.assertEqual(dup["entity_id"], first_id)
+        self.assertEqual(dup["record"]["id"], first_id)
+
     def test_on_demand_catalog_adoption_rejects_inactive_reference_without_writes(self) -> None:
         with SessionLocal() as db:
             catalog = CatalogProduct(
