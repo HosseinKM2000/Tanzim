@@ -88,7 +88,7 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
     expect(card.style.getPropertyValue("--inventory-swipe-x")).toBe("");
     fireEvent.click(card);
     expect(mockNavigate).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
     expect(mockUpdate).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("textbox", { name: "تعداد موجودی" }), { target: { value: "۱۲۳۴۵۶۷" } });
     expect(screen.getByRole("textbox", { name: "تعداد موجودی" })).toHaveValue("1,234,567");
@@ -101,7 +101,7 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
     expect(mockUpdate).toHaveBeenCalledExactlyOnceWith({ id: 42, input: { quantity: 0, sale_price: 200000 } });
   });
 
-  it("ignores vertical, short, and cancelled gestures and hides a forbidden sale price", () => {
+  it("ignores vertical, short, and incomplete cancelled gestures and hides a forbidden sale price", async () => {
     mockPermission.mockImplementation((permission) => permission !== "products.sale_price.view");
     render(<ProductCard product={makeProduct()} viewMode="grid" />);
     const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
@@ -114,15 +114,27 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
     pointer(card, "pointerup", 200, 105);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     pointer(card, "pointerdown", 240, 100);
-    pointer(card, "pointermove", 150, 100);
-    pointer(card, "pointercancel", 150, 100);
+    pointer(card, "pointermove", 205, 100);
+    pointer(card, "pointercancel", 205, 100);
     expect(card.style.getPropertyValue("--inventory-swipe-x")).toBe("");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     pointer(card, "pointerdown", 240, 100);
     pointer(card, "pointermove", 150, 100);
     pointer(card, "pointerup", 150, 100);
-    expect(screen.getByRole("textbox", { name: "تعداد موجودی" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "تعداد موجودی" })).toBeVisible());
     expect(screen.queryByRole("textbox", { name: "قیمت فروش (تومان)" })).not.toBeInTheDocument();
+  });
+
+  it("completes an established mobile swipe when the browser cancels the pointer", async () => {
+    render(<ProductCard product={makeProduct()} viewMode="compact" />);
+    const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
+
+    pointer(card, "pointerdown", 240, 100);
+    pointer(card, "pointermove", 145, 105);
+    pointer(card, "pointercancel", 145, 105);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
   });
 
   it("navigates to edit page when clicking product title in comfortable mode", () => {
