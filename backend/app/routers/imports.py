@@ -1,5 +1,8 @@
 import base64
-
+import json
+import time
+import uuid
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -69,6 +72,33 @@ def process_product_import_ocr(
     parsed["lines"] = match_products_to_inventory(
         db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
     )
+    if settings.ENVIRONMENT != "test":
+        try:
+            now_utc = datetime.now(timezone.utc)
+            ext = "png" if image_bytes.startswith(b"\x89PNG\r\n\x1a\n") else ("webp" if image_bytes.startswith(b"RIFF") else "jpg")
+            archive_dir = settings.UPLOAD_DIR / "ocr_invoices" / now_utc.strftime("%Y-%m-%d")
+            archive_dir.mkdir(parents=True, exist_ok=True)
+            stem = f"store_{current_user.store_id}_{now_utc.strftime('%H%M%S')}_{uuid.uuid4().hex[:8]}"
+            (archive_dir / f"{stem}.{ext}").write_bytes(image_bytes)
+            (archive_dir / f"{stem}.json").write_text(
+                json.dumps(
+                    {
+                        "store_id": current_user.store_id,
+                        "user_id": current_user.id,
+                        "phone": current_user.phone,
+                        "invoice_type": payload.invoice_type,
+                        "currency_preference": payload.currency_preference,
+                        "duration_sec": round(elapsed, 3),
+                        "raw_text": raw_text,
+                        "parsed": parsed,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
     try:
         notify_ocr_completed(
             db,
