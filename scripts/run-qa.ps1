@@ -40,6 +40,35 @@ function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Failure) {
     $result.Output
 }
 
+function Test-LocalPort([int]$port) {
+    $client = [Net.Sockets.TcpClient]::new()
+    try {
+        $connection = $client.ConnectAsync('127.0.0.1', $port)
+        return $connection.Wait(500) -and $client.Connected
+    } catch {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
+
+function Test-RunningQaStack {
+    try {
+        $module = (Invoke-WebRequest -Uri 'http://localhost:5174/src/shared/api/client.ts' -UseBasicParsing -TimeoutSec 5).Content
+        if ($module -notmatch '"VITE_API_URL"\s*:\s*"/api"' -or
+            $module -notmatch '"VITE_DEV_API_PROXY_TARGET"\s*:\s*"http://127\.0\.0\.1:8021"') {
+            return $false
+        }
+        $backend = Invoke-RestMethod -Uri 'http://127.0.0.1:8021/api/health' -TimeoutSec 5
+        $frontend = Invoke-RestMethod -Uri 'http://localhost:5174/api/health' -TimeoutSec 5
+        return $backend.status -eq 'ok' -and $backend.database -eq 'connected' -and
+            $frontend.status -eq 'ok' -and $frontend.database -eq 'connected' -and
+            $frontend.schema_version -eq $backend.schema_version
+    } catch {
+        return $false
+    }
+}
+
 foreach ($required in @($qaEnvPath, $passwordsPath, $handoffPath)) {
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
         throw "Required local QA file is missing: $required"
@@ -54,15 +83,35 @@ if ($pg.POSTGRES_DB -ne $databaseName -or -not $pg.POSTGRES_USER -or -not $pg.PO
 $handoff = [IO.File]::ReadAllText($handoffPath, [Text.Encoding]::UTF8)
 $adminUsername = 'HosseinKM2000'
 $adminPassword = $null
+$qaProbeUsername = 'qa-gate7-tax-auto-owner'
+$qaProbePassword = $null
 foreach ($section in ($handoff -split '(?m)^##\s+')) {
     $fields = [regex]::Matches($section, '(?m)^-\s*[^:\r\n]+:\s*`([^`]+)`\s*$')
     if ($fields.Count -ge 2 -and $fields[0].Groups[1].Value -eq $adminUsername) {
         $adminPassword = $fields[1].Groups[1].Value
-        break
+    }
+    if ($fields.Count -ge 2 -and $fields[0].Groups[1].Value -eq $qaProbeUsername) {
+        $qaProbePassword = $fields[1].Groups[1].Value
     }
 }
-if (-not $adminPassword) {
-    throw 'QA administrator credentials were not found in the local handoff; no password was generated or printed.'
+if (-not $adminPassword -or -not $qaProbePassword) {
+    throw 'Required QA credentials were not found in the local handoff; no password was generated or printed.'
+}
+
+function Test-RunningQaBackend {
+    try {
+        $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8021/api/health' -TimeoutSec 5
+        if ($health.status -ne 'ok' -or $health.database -ne 'connected') { return $false }
+        $body = @{
+            username = $qaProbeUsername
+            password = $qaProbePassword
+            device_fingerprint = 'qa-launcher-local-probe'
+        } | ConvertTo-Json -Compress
+        $response = Invoke-WebRequest -Uri 'http://127.0.0.1:8021/api/auth/login' -Method Post -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 5
+        return $response.StatusCode -eq 200
+    } catch {
+        return $false
+    }
 }
 
 $docker = (Get-Command docker.exe -ErrorAction Stop).Source
@@ -148,6 +197,26 @@ try {
 if ($VerifyOnly) {
     Write-Output 'QA is ready. Run run-qa.bat without options to start the application UI.'
     exit 0
+}
+
+$frontendBusy = Test-LocalPort 5174
+$backendBusy = Test-LocalPort 8021
+if ($frontendBusy -or $backendBusy) {
+    if ($frontendBusy -and $backendBusy -and (Test-RunningQaStack) -and (Test-RunningQaBackend)) {
+        Write-Output 'The verified QA frontend and backend are already running at http://localhost:5174/auth/login.'
+        exit 0
+    }
+    if (-not $frontendBusy -and $backendBusy -and (Test-RunningQaBackend)) {
+        Write-Output 'The verified QA backend is already running. Starting only the QA frontend at http://localhost:5174/auth/login.'
+        Push-Location $root
+        try {
+            & npm.cmd run dev
+            exit $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
+    }
+    throw 'Port 5174 or 8021 is occupied by a different or incomplete stack. Stop that local process and rerun the QA launcher; no process was replaced.'
 }
 
 Write-Output 'Starting local QA from its persistent volume. Press Ctrl+C to stop the app services; data is retained.'
