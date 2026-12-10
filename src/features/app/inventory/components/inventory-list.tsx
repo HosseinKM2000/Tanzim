@@ -252,7 +252,18 @@ const InventoryList = () => {
       {selectionMode ? <Flex align="center" gap="2" wrap="wrap" className="inventory-toolbar min-w-0">
         <Flex align="center" gap="2" role="status" aria-live="polite">
           <Text weight="bold">{selectedIds.size.toLocaleString("fa-IR")} انتخاب</Text>
-          <Button type="button" size="2" variant="soft" color="gray" aria-label="خروج از حالت انتخاب" onClick={selection.clear}><Cross2Icon /> پاک‌کردن</Button>
+          <Button
+            type="button"
+            size="2"
+            variant="soft"
+            color="red"
+            className="inventory-clear-selection-button"
+            aria-label="لغو همه انتخاب‌ها و خروج از حالت انتخاب"
+            onClick={selection.clear}
+          >
+            <Cross2Icon width="18" height="18" />
+            لغو انتخاب‌ها
+          </Button>
         </Flex>
       </Flex> : null}
 
