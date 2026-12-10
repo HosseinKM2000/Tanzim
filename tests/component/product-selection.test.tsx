@@ -41,4 +41,11 @@ describe("product selection state", () => {
     act(() => result.current.remove([11]));
     expect([...result.current.selectedIds]).toEqual([22]);
   });
+
+  it("adds all visible product ids without dropping an existing hidden selection", () => {
+    const { result } = renderHook(() => useProductSelection());
+    act(() => result.current.enter(11));
+    act(() => result.current.selectMany([22, 33, 22]));
+    expect([...result.current.selectedIds]).toEqual([11, 22, 33]);
+  });
 });
