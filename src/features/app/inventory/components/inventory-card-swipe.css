@@ -1,0 +1,17 @@
+.inventory-card[data-swipe-enabled] {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  translate: var(--inventory-swipe-x, 0) 0;
+  transition: translate 180ms ease-out, box-shadow 150ms ease, scale 150ms ease;
+}
+
+.inventory-card[data-swiping] {
+  cursor: grabbing;
+  transition-duration: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inventory-card[data-swipe-enabled] {
+    transition-duration: 0s;
+  }
+}

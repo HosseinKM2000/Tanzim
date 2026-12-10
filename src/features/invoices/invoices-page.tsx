@@ -1,0 +1,578 @@
+import { liveQuery } from "dexie";
+import { productKeys } from "@/features/app/inventory/query/query-keys";
+import { dashboardKeys } from "@/features/app/dashboard/query/dashboard-query-keys";
+import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
+import { ReceiptScan } from "./receipt-scan";
+import { createProductInitialValues } from "@/features/app/inventory/form/product-form.initial";
+import { inventoryService } from "@/features/app/inventory/services/inventory-service";
+import { getCategories } from "@/features/setting/api/categories.api";
+import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
+import { toast } from "sonner";
+import productPlaceholder from "@/assets/product-placeholder.svg";
+import { MAX_PRODUCT_QUANTITY } from "@/features/app/inventory/domain/inventory-quantity";
+import { inventoryRepository } from "@/features/app/inventory/services/inventory.repository";
+import type { Product } from "@/features/app/inventory/types";
+import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
+import { counterpartiesApi, counterpartyKeys } from "@/features/counterparties/api";
+import { accessState } from "@/shared/access/access-state";
+import { useEntitlementAccess } from "@/shared/access/use-entitlement";
+import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
+import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
+import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
+import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
+import { diagnosticErrorCode, userErrorMessage } from "@/shared/lib/presentation/user-error";
+import { Button } from "@/shared/ui/button/button";
+import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
+import { Form } from "@/shared/ui/form/form";
+import { SelectInput } from "@/shared/ui/form/input/select-input";
+import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon, TrashIcon } from "@radix-ui/react-icons";
+import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  clearContextualReturn,
+  getContextualReturn,
+  setContextualReturn,
+} from "@/shared/lib/navigation/contextual-return";
+
+import { lookupInvoiceBarcode } from "./invoice-barcode-selection";
+import { sanitizeScannedValue } from "@/features/barcode/domain/barcode";
+import { refreshInvoiceHistory } from "./invoice-history";
+import { invoiceOutput } from "./invoice-output";
+import { invoiceRepository } from "./invoice-repository";
+import { invoiceService } from "./invoice-service";
+import { archiveInvoice, standaloneInvoice, validDocumentLine } from "./invoice-standalone";
+import type { Invoice, InvoiceCommandLine } from "./types";
+import "./invoice-tabs.css";
+
+type DraftLine = { scannedName?: string; suggestedProductId?: number; categoryId?: number; productId: string; quantity: string; price: string; priceSuggested?: boolean; unit: "unit" | "pack" };
+type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
+const emptyLine = (): DraftLine => ({ productId: "", quantity: "1", price: "", unit: "unit" });
+const hasLineInput = (line: DraftLine) => Boolean(line.productId || line.scannedName || line.price || line.quantity !== "1" || line.unit !== "unit");
+const number = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
+const toman = (value: number | null) => value == null ? "قابل مشاهده نیست" : `${number(value)} تومان`;
+const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.${invoice.invoice_type}`)
+  && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
+  && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
+
+const INVOICE_STATUS_META = {
+  draft: { label: "پیش‌نویس", icon: FileTextIcon },
+  archived: { label: "بایگانی محلی · بدون تغییر موجودی", icon: FileTextIcon },
+  proforma: { label: "پیش‌فاکتور", icon: FileTextIcon },
+  accepted: { label: "تأییدشده", icon: Check },
+  cancelled: { label: "باطل‌شده", icon: X },
+  pending: { label: "در انتظار همگام‌سازی", icon: Clock3 },
+  cancel_pending: { label: "لغو در انتظار", icon: Clock3 },
+  rejected: { label: "پذیرفته‌نشده", icon: CircleAlert },
+  conflict: { label: "نیازمند بررسی", icon: CircleAlert },
+} as const;
+
+function InvoiceProductThumb({ product }: { product?: Product }) {
+  const imagePath = product?.image_url?.startsWith("local://")
+    ? product.image_url
+    : product?.media_preview_url ?? product?.image_url ?? product?.catalog_product?.image_url ?? null;
+  const resolved = useResolvedImage(imagePath);
+  const name = product?.custom_label?.trim() || product?.catalog_product?.name?.trim() || "محصول";
+  return <img className="invoice-product-thumb" src={resolved.src ?? productPlaceholder} alt={imagePath ? name : ""} />;
+}
+
+export function InvoicesPage() {
+  const access = useEntitlementAccess();
+  const online = useOnline();
+  const queryClient = useQueryClient();
+  const canPost = accessState.hasStorePermission("invoices.post");
+  const canView = !access.requiresOnlineVerification && accessState.hasStorePermission("invoices.view");
+  const canPurchase = canView && accessState.canUse("invoices.purchase") && accessState.hasStorePermission("products.purchase_price.view");
+  const canSale = canView && accessState.canUse("invoices.sale") && accessState.hasStorePermission("products.sale_price.view");
+  const canEdit = canPurchase || canSale;
+  const [tab, setTab] = useState("create");
+  const activeTab = canEdit ? tab : "history";
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const parties = useQuery({
+    queryKey: counterpartyKeys.all,
+    queryFn: counterpartiesApi.list,
+    enabled: online && accessState.hasStorePermission("counterparties.view"),
+  });
+  const [products, setProducts] = useState<Product[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [selectedType, setSelectedType] = useState<"purchase" | "sale" | null>(null);
+  const [quoteId, setQuoteId] = useState<number>();
+  const [title, setTitle] = useState("");
+  const [counterparty, setCounterparty] = useState("");
+  const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
+  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  const [barcode, setBarcode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [outputBusy, setOutputBusy] = useState<number | null>(null);
+  const [highlightedLine, setHighlightedLine] = useState<number | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [successInvoice, setSuccessInvoice] = useState<Invoice | null>(null);
+  const commitInFlight = useRef(false);
+
+  const type: Invoice["invoice_type"] = selectedType === "sale" && canSale
+    ? "sale"
+    : selectedType === "purchase" && canPurchase
+      ? "purchase"
+      : canSale ? "sale" : "purchase";
+
+  const load = async () => {
+    try { await refreshInvoiceHistory(); } catch { /* local history remains available */ }
+    const [storedProducts, storedInvoices] = await Promise.all([inventoryRepository.getAll(), invoiceRepository.getAll()]);
+    setProducts(storedProducts.filter((item) => !item.deleted_at && !item.is_hidden));
+    setInvoices(storedInvoices);
+  };
+  useEffect(() => {
+    let active = true;
+    void refreshInvoiceHistory().catch(() => undefined)
+      .then(() => Promise.all([inventoryRepository.getAll(), invoiceRepository.getAll()]))
+      .then(([storedProducts, storedInvoices]) => {
+        if (!active) return;
+        setProducts(storedProducts.filter((item) => !item.deleted_at && !item.is_hidden));
+        setInvoices(storedInvoices);
+      });
+    return () => { active = false; };
+  }, [access.requiresOnlineVerification]);
+
+  const categories = useQuery({ queryKey: ["receipt-categories", accessState.user()?.id, accessState.user()?.store_id],
+    queryFn: getCategories, enabled: online && lines.some(line => Boolean(line.scannedName)) });
+  const approvedCategories = (categories.data ?? []).filter(item => item.is_active !== false && item.origin !== "custom" && item.approval_status !== "proposed");
+  async function createScannedProduct(index: number) {
+    const row = lines[index];
+    if (!row.scannedName?.trim() || row.productId || commitInFlight.current || type !== "purchase") return;
+    commitInFlight.current = true; setBusy(true);
+    try {
+      const scope = captureSyncAccountContext();
+      const initial = createProductInitialValues();
+      initial.catalog_product.name = row.scannedName.trim();
+      const price = row.price === "" ? null : Number(row.price);
+      if (price !== null && (!Number.isSafeInteger(price) || price < 0)) throw new Error("قیمت نامعتبر است.");
+      const category = approvedCategories.find(item => item.id === row.categoryId);
+      const product = await inventoryService.create({ ...initial, custom_label: initial.catalog_product.name,
+        category_id: category?.id ?? null, quantity: 0, price_missing: true, purchase_price: price });
+      assertSyncAccountCurrent(scope);
+      setProducts(items => [...items.filter(item => item.id !== product.id), product]);
+      updateLine(index, { productId: String(product.id) });
+      toast.success("کالا ثبت شد. تعداد هنگام تأیید نهایی فاکتور اضافه می‌شود.");
+    } catch (cause) { toast.error(userErrorMessage(cause, "ساخت کالا انجام نشد.")); }
+    finally { commitInFlight.current = false; setBusy(false); }
+  }
+
+  useEffect(() => {
+    const subscription = liveQuery(() => invoiceRepository.getAll()).subscribe({
+      next: rows => { setInvoices(rows); setSuccessInvoice(current => current ? rows.find(row => row.id === current.id) ?? current : null); },
+      error: () => { /* The next account mount reopens its local history. */ },
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const total = useMemo(() => lines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.price) || 0), 0), [lines]);
+  const totalItems = useMemo(() => lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0), [lines]);
+  const documentLines = lines.map((line) => {
+    const product = products.find((item) => item.id === Number(line.productId));
+    return {
+      product_id: product?.id ?? null,
+      product_name: line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "",
+      quantity: Number(line.quantity),
+      unit: line.unit === "pack" ? "بسته" as const : "عدد" as const,
+      pack_size: line.unit === "pack" && product?.catalog_product?.is_packaged ? product.catalog_product.pack_size ?? null : null,
+      unit_price: line.price.trim() ? Number(line.price) : null,
+    };
+  });
+  const documentReady = lines.length <= 100 && documentLines.every(validDocumentLine);
+  const stockReady = canPost && Boolean(title.trim()) && documentReady && documentLines.every(line =>
+    line.product_id !== null && (line.unit === "عدد" || (line.pack_size ?? 0) > 0));
+  const dirty = Boolean(title || counterparty || barcode || lines.some(hasLineInput));
+  const documentInput: Parameters<typeof archiveInvoice>[0] = {
+    invoice_type: type, title, counterparty_id: counterpartyId, counterparty, lines: documentLines,
+  };
+  const stockEffects = new Map<number, { name: string; quantity: number }>();
+  for (const line of documentLines) {
+    if (line.product_id === null) continue;
+    const product = products.find(item => item.id === line.product_id);
+    const previous = stockEffects.get(line.product_id);
+    stockEffects.set(line.product_id, {
+      name: product?.custom_label || product?.catalog_product?.name || line.product_name,
+      quantity: (previous?.quantity ?? 0) + line.quantity * (line.pack_size ?? 1),
+    });
+  }
+
+  const updateLine = (index: number, patch: Partial<DraftLine>) => setLines((current) => current.map((line, position) => position === index ? { ...line, ...patch } : line));
+  const selectProduct = (index: number, value: string) => {
+    const product = products.find((item) => item.id === Number(value));
+    const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
+    const line = lines[index];
+    const useSuggestion = line.priceSuggested || line.price === "";
+    updateLine(index, {
+      productId: value,
+      price: useSuggestion ? String(suggested ?? "") : line.price,
+      priceSuggested: Boolean(useSuggestion && suggested != null),
+    });
+  };
+  const changeQuantity = (index: number, delta: number) => updateLine(index, { quantity: String(Math.min(MAX_PRODUCT_QUANTITY, Math.max(1, (Number(lines[index].quantity) || 1) + delta))) });
+  const setInvoiceType = (next: "purchase" | "sale") => {
+    setSelectedType(next);
+    setLines(current => current.map(line => {
+      if (!line.priceSuggested) return line;
+      const product = products.find(item => item.id === Number(line.productId));
+      const price = next === "purchase" ? product?.purchase_price : product?.sale_price;
+      return { ...line, price: String(price ?? "") };
+    }));
+  };
+  const chooseCounterparty = (value: string) => {
+    setCounterparty(value);
+    const matches = (parties.data ?? []).filter((item) => item.name === value);
+    setCounterpartyId(matches.length === 1 ? matches[0].id : null);
+  };
+  const buildPayload = (): InvoiceCommandLine[] => lines.map((line) => {
+    const product = products.find((item) => item.id === Number(line.productId));
+    return {
+      product_id: Number(line.productId),
+      ...(line.scannedName?.trim() ? { product_name: line.scannedName.trim() } : {}),
+      quantity: Number(line.quantity),
+      unit: line.unit,
+      pack_size: line.unit === "pack" ? product?.catalog_product?.pack_size ?? null : null,
+      unit_price: line.price === "" ? Number.NaN : Number(line.price),
+    };
+  });
+
+  const findBarcode = async (scanned = barcode) => {
+    const normalized = sanitizeScannedValue(scanned);
+    if (!normalized) return;
+    setBarcode("");
+    try {
+      const result = await lookupInvoiceBarcode(normalized, products, type);
+      if (result.kind === "unknown") throw new Error("محصولی با این بارکد پیدا نشد");
+      if (result.kind === "ambiguous") throw new Error("این بارکد چند محصول دارد؛ محصول را دستی انتخاب کنید.");
+      if (result.kind === "retired") throw new Error("این بارکد بازنشسته شده و نمی‌تواند ردیف فاکتور را انتخاب کند.");
+      const scannedProductId = String(result.product.id);
+      const existing = lines.findIndex((line) => line.productId === scannedProductId && line.unit === "unit");
+      const empty = lines.findIndex((line) => !hasLineInput(line));
+      const target = existing >= 0 ? existing : empty >= 0 ? empty : lines.length;
+      const price = type === "purchase" ? result.product.purchase_price : result.product.sale_price;
+      const scannedCount = result.barcode.scan_quantity || 1;
+      setLines(current => {
+        const index = current.findIndex(line => line.productId === scannedProductId && line.unit === "unit");
+        if (index >= 0) return current.map((line, position) => position === index
+          ? { ...line, quantity: String((Number(line.quantity) || 0) + scannedCount) } : line);
+        const blank = current.findIndex(line => !hasLineInput(line));
+        const scanned = { ...emptyLine(), quantity: String(scannedCount), productId: scannedProductId, price: String(price ?? ""), priceSuggested: price != null };
+        return blank < 0 ? [...current, scanned] : current.map((line, position) => position === blank ? scanned : line);
+      });
+      setHighlightedLine(target); setTimeout(() => setHighlightedLine(null), 1600);
+      setError(null); setErrorCode(null);
+    } catch (cause) {
+      setError(userErrorMessage(cause, "خواندن بارکد انجام نشد."));
+      setErrorCode(diagnosticErrorCode(cause));
+      setBarcode(current => current || normalized);
+    }
+  };
+
+  const commit = async (archive = false) => {
+    if (commitInFlight.current || (archive ? !canPost || !documentReady || !title.trim() || quoteId != null : !stockReady)) return;
+    commitInFlight.current = true;
+    setBusy(true); setError(null); setErrorCode(null);
+    try {
+      const invoice = archive ? await archiveInvoice(documentInput)
+        : await invoiceService.post({ ...documentInput, lines: buildPayload() }, { quoteId });
+      if (!archive) {
+        void queryClient.invalidateQueries({ queryKey: productKeys.all });
+        void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+        if (online && accessState.canUse("sync")) void syncService.sync().catch(() => undefined);
+      }
+      setReviewOpen(false); setSuccessInvoice(invoice); setQuoteId(undefined);
+      localStorage.removeItem(draftKey); setHasDraft(false);
+      setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([emptyLine()]); setBarcode("");
+      await load();
+    } catch (cause) {
+      setReviewOpen(false);
+      setError(userErrorMessage(cause, "ثبت فاکتور انجام نشد."));
+      setErrorCode(diagnosticErrorCode(cause));
+    } finally { commitInFlight.current = false; setBusy(false); }
+  };
+  const runOutput = async (invoice: Invoice, action: OutputAction, receipt = false) => {
+    setOutputBusy(invoice.id); setError(null); setErrorCode(null);
+    try { await invoiceOutput[action](invoice, receipt); }
+    catch (cause) { setError(userErrorMessage(cause, "ساخت سند انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }
+    finally { setOutputBusy(null); }
+  };
+  const exportDraft = async (action: "download" | "spreadsheet") => {
+    try { await runOutput(standaloneInvoice(documentInput, "draft"), action); }
+    catch (cause) { setError(userErrorMessage(cause, "ساخت سند انجام نشد.")); }
+  };
+
+  const resetDraft = () => {
+    setQuoteId(undefined); setSelectedType(null);
+    setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([emptyLine()]); setBarcode("");
+    setError(null); setErrorCode(null);
+  };
+  const actor = accessState.user();
+  const draftKey = `invoice-draft:${actor?.id}:${actor?.store_id}`;
+  const [hasDraft, setHasDraft] = useState(() => Boolean(localStorage.getItem(draftKey)));
+  const saveDraft = () => {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, counterparty, counterpartyId, lines, quoteId }));
+      setHasDraft(true); toast.success("پیش‌نویس روی دستگاه ذخیره شد.");
+    } catch { toast.error("ذخیرهٔ پیش‌نویس روی دستگاه ممکن نشد."); }
+  };
+  const restoreDraft = () => {
+    try {
+      const draft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+      if (!draft || !Array.isArray(draft.lines) || !(draft.type === "sale" ? canSale : canPurchase)) throw new Error();
+      setTitle(draft.title); setSelectedType(draft.type); setCounterparty(draft.counterparty); setCounterpartyId(draft.counterpartyId);
+      setLines(draft.lines); setQuoteId(draft.quoteId);
+    } catch { toast.error("پیش‌نویس قابل بازکردن نیست."); }
+  };
+  const openQuote = (quote: Invoice) => {
+    setTab("create");
+    tabListRef.current?.scrollIntoView({ block: "start" });
+    setQuoteId(quote.id); setTitle(quote.title); setSelectedType(quote.invoice_type);
+    setCounterparty(quote.counterparty ?? ""); setCounterpartyId(quote.counterparty_id ?? null);
+    setLines(quote.lines.map(row => ({ productId: row.product_id == null ? "" : String(row.product_id),
+      scannedName: row.product_name, quantity: String(row.quantity),
+      price: String(row.unit_price ?? ""), unit: row.unit === "بسته" ? "pack" : "unit" })));
+  };
+
+  const navigate = useNavigate();
+  const canManageCounterparties = online && accessState.hasStorePermission("counterparties.manage");
+
+  useEffect(() => {
+    const contextual = getContextualReturn();
+    if (!contextual || contextual.entityType !== "counterparty" || contextual.createdEntityId == null) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+      if (saved && Array.isArray(saved.lines)) {
+        setTitle(saved.title ?? "");
+        if (saved.type === "sale" ? canSale : canPurchase) setSelectedType(saved.type);
+        setLines(saved.lines);
+        setQuoteId(saved.quoteId ?? null);
+      }
+    } catch {
+      // Ignore malformed draft
+    }
+    setCounterpartyId(contextual.createdEntityId);
+    if (contextual.createdEntityName) setCounterparty(contextual.createdEntityName);
+    clearContextualReturn();
+  }, [canPurchase, canSale, draftKey]);
+
+  const startAddCounterparty = () => {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, counterparty, counterpartyId, lines, quoteId }));
+      setHasDraft(true);
+    } catch {
+      // Ignore storage failure
+    }
+    setContextualReturn({
+      entityType: "counterparty",
+      returnTo: "/tools/invoices",
+      field: "counterparty_id",
+      prefillName: counterparty.trim() || undefined,
+    });
+    void navigate({ to: "/tools/counterparties" });
+  };
+
+  const errorNotice = error ? <Box className="invoice-form-error" role="alert"><Text as="p" color="red">{error}</Text>{errorCode ? <details className="sync-diagnostic"><summary>جزئیات برای پشتیبانی</summary><code dir="ltr">{errorCode}</code></details> : null}</Box> : null;
+
+  return <Box dir="rtl" className="invoice-page mx-auto w-full">
+    <Heading as="h1" className="invoice-page-title">فاکتورها</Heading>
+    {!canPurchase && !canSale ? <Card><Heading size="4">فاکتورهای تاریخی</Heading><Text as="p" mt="2">ثبت فاکتور در طرح یا نقش فعلی فعال نیست؛ سوابق قبلی برای مشاهده باقی می‌مانند.</Text>
+      {canView && canPost && access.status === "active" && !accessState.canUse("invoices.sale") && !accessState.canUse("invoices.purchase") &&
+        <Button type="button" variant="soft" mt="2" onClick={() => notifySubscriptionRestriction(new Error("CAPABILITY_REQUIRED:invoices.sale"))}>بررسی دسترسی فاکتور فروش</Button>}
+    </Card> : null}
+    <Tabs.Root value={activeTab} onValueChange={setTab} dir="rtl">
+      <Tabs.List ref={tabListRef} className="invoice-tabs" aria-label="بخش‌های فاکتور">
+        <Tabs.Trigger value="create" disabled={!canEdit}><PlusIcon aria-hidden="true" /> ایجاد و ثبت فاکتور</Tabs.Trigger>
+        <Tabs.Trigger value="history"><ReaderIcon aria-hidden="true" /> فاکتورهای ثبت‌شده</Tabs.Trigger>
+      </Tabs.List>
+      {canEdit && <Tabs.Content value="create" forceMount hidden={activeTab !== "create"} className="invoice-editor-tab">
+      <Form onSubmit={(event) => { event.preventDefault(); if (stockReady) setReviewOpen(true); }} isSubmitting={busy} isDirty={dirty} className="invoice-create-layout">
+        <main className="invoice-editor">
+          <Card size="3" className="invoice-panel invoice-basics">
+            <div className="invoice-basic-field invoice-type-field">
+              <span className="invoice-field-label"><Package /> نوع فاکتور</span>
+              <div className="invoice-type-switch" role="group" aria-label="نوع فاکتور">
+                <button type="button" data-active={type === "sale"} disabled={!canSale} onClick={() => setInvoiceType("sale")}><ShoppingCart />فروش</button>
+                <button type="button" data-active={type === "purchase"} disabled={!canPurchase} onClick={() => setInvoiceType("purchase")}><CubeIcon />خرید</button>
+              </div>
+            </div>
+            <label className="invoice-basic-field"><span className="invoice-field-label"><FileTextIcon /> عنوان فاکتور <b>*</b></span><input aria-label="عنوان فاکتور" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} placeholder={type === "sale" ? "مثلاً فروش حضوری" : "مثلاً خرید روزانه"}/></label>
+            <div className="invoice-basic-field">
+              <span className="invoice-field-label"><UserRound /> {type === "sale" ? "مشتری / طرف حساب" : "تأمین‌کننده / طرف حساب"} <small>(اختیاری)</small></span>
+              <Flex gap="2" align="center">
+                <Box className="grow">
+                  <SelectInput
+                    size="3"
+                    value={
+                      counterpartyId != null
+                        ? String(counterpartyId)
+                        : counterparty
+                          ? "__legacy__"
+                          : "none"
+                    }
+                    onValueChange={(value) => {
+                      if (value === "none") {
+                        setCounterpartyId(null);
+                        setCounterparty("");
+                        return;
+                      }
+                      if (value === "__legacy__") return;
+                      const selected = (parties.data ?? []).find((item) => String(item.id) === value);
+                      if (selected) {
+                        setCounterpartyId(selected.id);
+                        setCounterparty(selected.name);
+                      }
+                    }}
+                    options={[
+                      { label: "بدون طرف حساب", value: "none" },
+                      ...(counterpartyId == null && counterparty
+                        ? [{ label: counterparty, value: "__legacy__" }]
+                        : []),
+                      ...(parties.data ?? []).map((item) => ({
+                        label: `${item.name} (${item.kind === "organization" ? "مجموعه" : "فرد"})`,
+                        value: String(item.id),
+                      })),
+                    ]}
+                  />
+                </Box>
+                {canManageCounterparties ? (
+                  <Button type="button" size="2" variant="soft" onClick={startAddCounterparty} leftIcon={<PlusIcon />}>
+                    افزودن
+                  </Button>
+                ) : null}
+              </Flex>
+            </div>
+          </Card>
+
+          <Card size="3" className="invoice-panel invoice-products-panel">
+            <div className="invoice-products-heading"><Heading size="5"><Boxes /> کالاهای فاکتور</Heading><Badge color="violet" size="2"><CubeIcon /><span className="invoice-count-desktop">{number(lines.length)} قلم کالا</span><span className="invoice-count-mobile">{number(lines.length)} ردیف</span></Badge></div>
+            <div className="invoice-products-toolbar">
+              {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-product-search"><BarcodeCaptureField key={`${accessState.user()?.id}:${accessState.user()?.store_id}`} value={barcode} onValueChange={setBarcode} onScan={(value) => void findBarcode(value)} placeholder="جست‌وجوی محصول (نام، کد یا بارکد)…"/><Button aria-label="اسکن محصول" type="button" variant="soft" onClick={() => void findBarcode()}><ScanLine /><span className="invoice-scan-desktop">اسکن بارکد</span><span className="invoice-scan-mobile">اسکن</span></Button></div> : null}
+              <div className="invoice-table-actions">
+                {online && canPost && <ReceiptScan type={type} onRead={scan => {
+                  if (!title) setTitle(scan.invoice_no ? `فاکتور ${type === "sale" ? "فروش" : "خرید"} ${scan.invoice_no}` : `فاکتور ${type === "sale" ? "فروش" : "خرید"} اسکن‌شده`);
+                  const scannedParty = type === "sale" ? (scan.buyer_name || scan.supplier_name) : scan.supplier_name;
+                  if (!counterparty && scannedParty) chooseCounterparty(scannedParty);
+                  setLines(current => [...current.filter(hasLineInput),
+                    ...scan.lines.map(row => ({
+                      productId: row.matched_product_id && (row.match_score ?? 0) >= 0.72 ? String(row.matched_product_id) : "",
+                      suggestedProductId: row.matched_product_id ?? undefined,
+                      scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: row.unit_price == null ? "" : String(row.unit_price),
+                      unit: row.unit === "pack" ? "pack" as const : "unit" as const }))]);
+                }} />}
+                <Button type="button" variant="soft" onClick={() => setLines(current => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف</Button>
+              </div>
+            </div>
+            <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد (تومان)</span><span>جمع ردیف (تومان)</span><span /></div>
+            <div className="invoice-lines">{lines.map((line, index) => {
+              const product = products.find((item) => item.id === Number(line.productId));
+              const suggestion = products.find((item) => item.id === line.suggestedProductId);
+              const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
+              return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
+                <div className="invoice-line-index">{number(index + 1)}</div>
+                <label className="invoice-line-product"><span>محصول</span><div className="invoice-product-select"><InvoiceProductThumb product={product}/><div className="invoice-product-choice"><select aria-label={`محصول ردیف ${index + 1}`} value={line.productId} onChange={(event) => selectProduct(index, event.target.value)}><option value="">انتخاب محصول</option>{products.map((item) => <option key={item.id} value={item.id}>{item.custom_label || item.catalog_product?.name || `#${item.id}`}</option>)}</select>{product ? <small>کد: {number(product.catalog_product_id || product.id)}</small> : null}</div></div></label>
+                <div className="invoice-scan-review">
+                  <label>شرح کالا در فاکتور <input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "نام کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
+                  {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
+                  {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
+                    <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
+                      <option value="">بدون دسته</option>{approvedCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select></label>
+                    <Button type="button" disabled={busy} variant="soft" onClick={() => void createScannedProduct(index)}>تأیید ساخت کالا با موجودی صفر</Button>
+                  </>}
+                </div>
+                <label className="invoice-line-quantity"><span>تعداد</span><div className="invoice-stepper"><button type="button" aria-label={`یک واحد بیشتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, 1)}><PlusIcon /></button><input aria-label={`تعداد ردیف ${index + 1}`} type="number" min="1" max={MAX_PRODUCT_QUANTITY} step="1" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })}/><button type="button" aria-label={`یک واحد کمتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, -1)}><MinusIcon /></button></div></label>
+                <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
+                <label className="invoice-line-price"><span>قیمت هر واحد (تومان)</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step="1" value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
+                <div className="invoice-line-total"><span>جمع ردیف</span><strong>{toman(lineTotal)}</strong></div>
+                <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.length === 1 ? [emptyLine()] : current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
+              </article>;
+            })}</div>
+            <button type="button" className="invoice-add-line" onClick={() => setLines((current) => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف جدید</button>
+            <div className="invoice-table-totals"><span><Package /> جمع اقلام این صفحه: <b>{number(totalItems)}</b></span><span><Database /> جمع مبلغ این صفحه: <b>{toman(total)}</b></span></div>
+          </Card>
+        </main>
+
+        <aside className="invoice-summary"><Card size="3" className="invoice-summary-card">
+          <Heading size="5"><Calculator /> خلاصه فاکتور</Heading>
+          <dl><div><dt><Database /> تعداد ردیف‌ها</dt><dd>{number(lines.length)}</dd></div><div><dt><Package /> تعداد کل اقلام</dt><dd>{number(totalItems)}</dd></div><div className="invoice-summary-total"><dt><Database /> جمع فاکتور</dt><dd>{toman(total)}</dd></div></dl>
+          {!documentReady ? <div className="invoice-validation-note"><strong>ردیف‌های سند را کامل کنید</strong><span>شرح کالا، تعداد و قیمت معتبر برای دریافت خروجی لازم است.</span></div>
+            : canPost && !stockReady ? <div className="invoice-validation-note"><span>برای اعمال موجودی، عنوان، کالای انبار و واحد هر ردیف را بررسی کنید.</span></div> : null}
+          <div className="invoice-summary-actions">
+            <Button type="button" variant="soft" disabled={!documentReady || outputBusy !== null} onClick={() => void exportDraft("download")}>پیش‌نویس PDF</Button>
+            <Button type="button" variant="soft" disabled={!documentReady || outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}>پیش‌نویس Excel</Button>
+          </div>
+          {canPost && quoteId == null && <Button type="button" variant="soft" disabled={busy || !title.trim() || !documentReady} onClick={() => void commit(true)}>بایگانی محلی بدون تغییر موجودی</Button>}
+          {canPost && <Button type="submit" className="invoice-submit" disabled={busy || !stockReady}><CheckIcon /> بررسی و ثبت قطعی</Button>}
+          <div className="invoice-summary-actions"><Button type="button" variant="soft" onClick={saveDraft}><Save /> ذخیره برای ادامه بعداً</Button>{hasDraft && <Button type="button" variant="soft" onClick={restoreDraft}>بازکردن پیش‌نویس</Button>}<Button type="button" variant="soft" onClick={resetDraft}><X /> انصراف</Button></div>
+        </Card></aside>
+        {errorNotice}
+      </Form>
+      </Tabs.Content>}
+
+      <Tabs.Content value="history">
+        {errorNotice}
+        <InvoiceHistory onQuote={openQuote} invoices={invoices} canOutput={!access.requiresOnlineVerification && accessState.hasStorePermission("invoices.view")} outputBusy={outputBusy} onOutput={runOutput} onReload={load} onError={(cause) => { setError(userErrorMessage(cause, "لغو فاکتور انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }}/>
+      </Tabs.Content>
+    </Tabs.Root>
+    <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="تأیید ثبت فاکتور" description={type === "purchase" ? "با تأیید نهایی، تعداد اقلام خرید به موجودی اضافه می‌شود." : "با تأیید نهایی، تعداد اقلام فروش از موجودی کم می‌شود."} confirmLabel="تأیید و ثبت" variant="warning" loading={busy} disabled={!stockReady} details={<div>
+      <div className="invoice-confirm-summary"><span>ردیف‌ها: <b>{number(lines.length)}</b></span><span>جمع: <b>{toman(total)}</b></span></div>
+      <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">{Array.from(stockEffects, ([id, effect]) =>
+        <li key={id} className="wrap-anywhere">{effect.name} · {type === "purchase" ? "افزایش" : "کاهش"} {number(effect.quantity)} عدد</li>)}</ul>
+    </div>} onConfirm={() => void commit()}/>
+    <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center"><Button variant="soft" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "spreadsheet")}>Excel</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="gray" className="w-full">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>
+  </Box>;
+}
+
+function InvoiceHistory({ invoices, canOutput, outputBusy, onOutput, onReload, onError, onQuote }: {
+  invoices: Invoice[];
+  onQuote: (invoice: Invoice) => void;
+  canOutput: boolean;
+  outputBusy: number | null;
+  onOutput: (invoice: Invoice, action: OutputAction, receipt?: boolean) => Promise<void>;
+  onReload: () => Promise<void>;
+  onError: (error: unknown) => void;
+}) {
+  return <section className="invoice-history">
+    <div className="invoice-history-heading"><Layers3 /><Heading as="h2" size="5">تاریخچه فاکتورها</Heading></div>
+    <div className="invoice-history-grid">{invoices.length ? invoices.map((invoice) => <InvoiceHistoryCard onQuote={onQuote} key={invoice.id} invoice={invoice} canOutput={canOutput} outputBusy={outputBusy} onOutput={onOutput} onReload={onReload} onError={onError} />) : <div className="invoice-history-empty"><FileTextIcon /><strong>هنوز فاکتوری ثبت نشده است</strong><span>فاکتورهای ثبت‌شده در این بخش نمایش داده می‌شوند.</span></div>}</div>
+  </section>;
+}
+
+function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload, onError, onQuote }: {
+  invoice: Invoice;
+  onQuote: (invoice: Invoice) => void;
+  canOutput: boolean;
+  outputBusy: number | null;
+  onOutput: (invoice: Invoice, action: OutputAction, receipt?: boolean) => Promise<void>;
+  onReload: () => Promise<void>;
+  onError: (error: unknown) => void;
+}) {
+  const [receipt, setReceipt] = useState(false);
+  const access = useEntitlementAccess();
+  const status = INVOICE_STATUS_META[invoice.status] ?? { label: "در انتظار", icon: Clock3 };
+  const StatusIcon = status.icon;
+  const dateTime = formatJalaliDateTime(invoice.posted_at).split(" ");
+  const date = dateTime[0] ?? "—";
+  const time = dateTime[1] ?? "—";
+  const mayOutput = !access.requiresOnlineVerification && canOutput && canUseInvoiceOutput(invoice);
+  const mayCancel = !access.requiresOnlineVerification && accessState.hasStorePermission("invoices.cancel")
+    && accessState.canUse(`invoices.${invoice.invoice_type}`)
+    && ["accepted", "pending"].includes(invoice.status);
+
+  return <article className="invoice-history-card" data-status={invoice.status}>
+    <div className="invoice-history-card-main">
+      <div className="invoice-history-identity"><strong>{invoice.title}</strong><span><ShoppingCart />{invoice.invoice_type === "purchase" ? "خرید" : "فروش"}</span></div>
+      <div className="invoice-history-meta"><span><CalendarDays />{date}<b>{time}</b></span><span><UserRound />طرف حساب: {invoice.counterparty || "بدون طرف حساب"}</span></div>
+      <div className="invoice-history-amount"><span><Coins />جمع:</span><strong>{toman(invoice.total_amount)}</strong></div>
+      <div className="invoice-history-status"><StatusIcon />{status.label}</div>
+    </div>
+    {(mayOutput || mayCancel) ? <div className="invoice-history-actions">
+      {mayOutput ? <>{invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}<Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}>Excel</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>{invoice.status === "accepted" && <Button type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}>لینک مشتری (۷ روز)</Button>}</> : null}
+      {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button type="button" onClick={() => onQuote(invoice)}>بازبینی برای اعمال موجودی</Button>}
+      {mayCancel ? <Button className="invoice-history-cancel" color="red" variant="soft" onClick={() => void invoiceService.cancel(invoice.id).then(onReload).catch(onError)}><Trash2 /> لغو کامل فاکتور</Button> : null}
+    </div> : null}
+  </article>;
+}
