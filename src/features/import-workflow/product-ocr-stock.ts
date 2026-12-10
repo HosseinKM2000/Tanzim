@@ -36,11 +36,13 @@ export async function validateProductOcrStock(rows: ReviewRow[], options: OcrSto
   const newRows = rows.filter(row => row.state === "NEW");
   if (newRows.length) {
     accessState.requireStorePermission("products.create");
-    if (options.direction === "decrease") throw new Error("برای کاهش موجودی، همهٔ ردیف‌ها باید با کالاهای موجود تطبیق داشته باشند.");
+    if (options.direction === "decrease" && newRows.some(row => (row.quantityValue ?? 0) > 0)) {
+      throw new Error("برای کاهش تعداد یک کالای جدید، ابتدا آن را با موجودی صفر ثبت کنید و سپس موجودی را اصلاح کنید.");
+    }
     accessState.requireInventoryCapacity(products.length + newRows.length - 1);
   }
   for (const row of rows) {
-    if (row.state === "INVALID" || row.state === "AMBIGUOUS" || row.quantityValue == null) {
+    if (row.state === "INVALID" || row.state === "AMBIGUOUS") {
       throw new Error("ردیف‌های نیازمند اصلاح را بررسی کنید.");
     }
     const newProduct = row.state === "NEW";

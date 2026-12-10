@@ -248,7 +248,7 @@ const InventoryList = () => {
   );
 
   return (
-    <Flex direction="column" className="inventory-list-shell h-full min-h-0 overflow-hidden p-4 gap-4">
+    <Flex direction="column" data-selection-mode={selectionMode || undefined} className="inventory-list-shell h-full min-h-0 overflow-hidden p-4 gap-4">
       {selectionMode ? <Flex align="center" gap="2" wrap="wrap" className="inventory-toolbar min-w-0">
         <Flex align="center" gap="2" role="status" aria-live="polite">
           <Text weight="bold">{selectedIds.size.toLocaleString("fa-IR")} انتخاب</Text>
@@ -296,7 +296,7 @@ const InventoryList = () => {
             </Flex>
           )}
           {products.length > 0 && (
-            <div ref={parentRef} className="h-full overflow-y-auto overscroll-contain scrollbar-thin">
+            <div ref={parentRef} className="inventory-products-scroll h-full overflow-y-auto overscroll-contain scrollbar-thin">
               {viewMode === "grid" ? (
                 <div className="inventory-compact-grid grid grid-cols-3 gap-2 pb-4 sm:gap-3">
                   {products.map(productCard)}
@@ -325,7 +325,9 @@ const InventoryList = () => {
 
       {selectionMode && <BulkSelectionActions
         selectedCount={selectedIds.size}
+        allVisibleSelected={products.length > 0 && products.every((product) => selectedIds.has(product.id))}
         deleting={bulkDeleteProducts.isPending}
+        onSelectAll={() => selection.selectMany(products.map((product) => product.id))}
         onEdit={() => setBulkOpen(true)}
         onDelete={() => setBulkDeleteOpen(true)}
         {...(canPrintLabels ? { onPrint: () => setLabelPrintOpen(true) } : {})}

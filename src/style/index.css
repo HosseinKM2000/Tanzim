@@ -1865,6 +1865,10 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
   transform: translateX(-50%);
 }
 
+.inventory-list-shell[data-selection-mode] .inventory-products-scroll {
+  padding-block-end: 4.5rem;
+}
+
 @media (min-width: 1024px) {
   .inventory-list-workspace {
     direction: ltr;
@@ -5479,7 +5483,8 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .bulk-selection-actions {
     width: calc(100dvw - 1rem);
     max-width: calc(100dvw - 1rem);
-    justify-content: stretch;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: .35rem !important;
     padding: .3rem;
     border-radius: 12px;
@@ -5489,7 +5494,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
     height: 2.5rem !important;
     justify-content: center;
     padding-inline: .45rem !important;
-    flex: 1 1 0;
+    width: 100%;
     font-size: clamp(.7rem, 3.3vw, .8rem) !important;
   }
   .bulk-selection-actions .bulk-selection-button span {
@@ -5497,6 +5502,8 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .bulk-selection-actions .bulk-selection-button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .inventory-list-shell[data-selection-mode] .inventory-products-scroll { padding-block-end: 6.5rem; }
   .page-guide { gap: .5rem; margin-bottom: .75rem; padding: .55rem; }
   .page-guide-heading { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 2.6rem; gap: .55rem; padding-inline: 0; }
   .page-guide-page-icon { width: 2.35rem; height: 2.35rem; }

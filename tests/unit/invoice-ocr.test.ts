@@ -43,8 +43,9 @@ describe("Invoice OCR Service", () => {
     expect(spy).toHaveBeenCalledWith("/invoices/ocr", {
       method: "POST",
       json: {
+        image_base64: undefined,
         sample: true,
-        currency: "toman",
+        currency_preference: "toman",
         invoice_type: "purchase",
       },
     });

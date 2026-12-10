@@ -1,11 +1,13 @@
 import { Flex } from "@radix-ui/themes";
-import { MixerHorizontalIcon, ReaderIcon, TrashIcon } from "@radix-ui/react-icons";
+import { CheckCircledIcon, MixerHorizontalIcon, ReaderIcon, TrashIcon } from "@radix-ui/react-icons";
 
 import { Button } from "@/shared/ui/button/button";
 
 type Props = {
   selectedCount: number;
+  allVisibleSelected: boolean;
   deleting?: boolean;
+  onSelectAll: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onPrint?: () => void;
@@ -13,7 +15,9 @@ type Props = {
 
 export function BulkSelectionActions({
   selectedCount,
+  allVisibleSelected,
   deleting = false,
+  onSelectAll,
   onEdit,
   onDelete,
   onPrint,
@@ -27,6 +31,17 @@ export function BulkSelectionActions({
       className="bulk-selection-actions fixed z-60"
       aria-label="عملیات گروهی محصولات"
     >
+      <Button
+        type="button"
+        color="violet"
+        variant="outline"
+        aria-label="انتخاب همه محصولات نمایش‌داده‌شده"
+        className="bulk-selection-button bulk-selection-button--select-all"
+        disabled={allVisibleSelected}
+        onClick={onSelectAll}
+      >
+        <CheckCircledIcon width="18" height="18" /><span>{allVisibleSelected ? "همه انتخاب شدند" : "انتخاب همه"}</span>
+      </Button>
       {onPrint ? <Button
         type="button"
         color="green"

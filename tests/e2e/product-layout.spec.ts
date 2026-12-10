@@ -6,6 +6,8 @@ async function seedOfflineUser(page: Page) {
     const now = new Date().toISOString();
     const user = {
       id: 7111,
+      store_id: 7111,
+      membership_id: 7112,
       first_name: "Product",
       last_name: "Layout",
       username: "product-layout",
@@ -25,8 +27,9 @@ async function seedOfflineUser(page: Page) {
     };
     localStorage.setItem("access_token", JSON.stringify("product-layout-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(user));
-    localStorage.setItem(`inventory-entitlement-v2:${user.id}`, JSON.stringify({
+    localStorage.setItem(`inventory-entitlement-v2:${user.id}:${user.store_id}`, JSON.stringify({
       user_id: user.id,
+      store_id: user.store_id,
       plan: "pro",
       label: "Pro",
       status: "active",
@@ -42,14 +45,36 @@ async function seedOfflineUser(page: Page) {
       limits: { inventory_items: null },
     }));
   });
-  await page.route("http://localhost:8000/api/**", (route) => route.abort());
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me") {
+      return route.fulfill({ json: {
+        id: 7111, store_id: 7111, membership_id: 7112, first_name: "Product", last_name: "Layout",
+        username: "product-layout", email: null, phone: null, industry_id: 1, plan: "pro", is_active: true,
+        is_admin: false, role: "USER", is_system_admin: false, is_store_owner: false,
+        store_operating_mode: "solo", store_policy_version: 1,
+        store_permissions: ["products.view", "products.create", "products.edit", "products.delete", "products.quantity.change", "products.sale_price.view", "products.sale_price.change", "barcodes.lookup", "barcodes.manage", "labels.print"],
+      } });
+    }
+    if (path === "/api/health") return route.fulfill({ json: { status: "ok", database: "connected" } });
+    if (path === "/api/plans/current") {
+      const now = new Date().toISOString();
+      return route.fulfill({ json: {
+        user_id: 7111, store_id: 7111, plan: "pro", label: "Pro", status: "active", account_status: "active",
+        started_at: null, expires_at: "2099-01-01T00:00:00.000Z", server_time: now, synced_at: now,
+        capabilities: { "inventory.read": true, "inventory.write": true, "barcode.lookup": true, "barcode.manage": true, "label.print": true },
+        limits: { inventory_items: null },
+      } });
+    }
+    return route.fulfill({ status: 404, json: { detail: "Not Found" } });
+  });
 }
 
 async function seedProduct(page: Page, options: { name?: string; packaged?: boolean; categoryName?: string; barcode?: string; barcodeSymbology?: "code128" | "datamatrix"; barcodeSource?: "manufacturer" | "tanzim"; salePrice?: number; quantity?: number } = {}) {
   await page.goto("/dashboard");
   await page.evaluate(async ({ name, packaged, categoryName, barcode, barcodeSymbology, barcodeSource, salePrice, quantity }) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -95,7 +120,7 @@ async function seedMixedCompactProducts(page: Page) {
   await page.goto("/dashboard");
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -886,6 +911,7 @@ test("long press selection covers the card and bulk actions stay inside mobile v
   expect(checkBox.y).toBeLessThan(cardBox.y + cardBox.height * .25);
 
   const bulkActions = page.locator(".bulk-selection-actions");
+  await expect(page.getByRole("button", { name: "انتخاب همه محصولات نمایش‌داده‌شده" })).toBeVisible();
   const bulkBox = (await bulkActions.boundingBox())!;
   expect(bulkBox.x).toBeGreaterThanOrEqual(0);
   expect(bulkBox.x + bulkBox.width).toBeLessThanOrEqual(320);
