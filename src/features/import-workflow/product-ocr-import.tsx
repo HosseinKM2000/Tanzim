@@ -15,6 +15,8 @@ import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { buildReviewRows, extractMockRows, summarizeReview, type ExtractedRow, type MockOcrScenario, type StockDirection } from "./mock-ocr-domain";
 import { isMockOcrCommitEnabled, isMockOcrVisible } from "./mock-ocr-flags";
+import { apiFetch } from "@/shared/api/client";
+import type { OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
 import { extractProductRowsFromImage } from "./product-ocr.service";
 import { applyProductOcrStock, validateProductOcrStock } from "./product-ocr-stock";
 
@@ -58,6 +60,45 @@ export function ProductOcrImport() {
   const locked = completed.size > 0 || uncertain.size > 0;
 
   useEffect(() => () => { if (imageUrl.current) URL.revokeObjectURL(imageUrl.current); }, []);
+
+  useEffect(() => {
+    const draftId = new URLSearchParams(window.location.search).get("ocrDraft")?.trim();
+    if (!draftId || !/^[A-Za-z0-9_-]{4,64}$/.test(draftId) || networkService.isOffline()) return;
+    let cancelled = false;
+    setBusy(true);
+    void (async () => {
+      try {
+        const res = await apiFetch<{ invoice_type?: "purchase" | "sale"; parsed?: OcrInvoiceResult }>(
+          `/imports/ocr/draft/${encodeURIComponent(draftId)}`,
+        );
+        if (cancelled || !res?.parsed?.lines?.length) return;
+        const invType = res.invoice_type === "sale" ? "sale" : "purchase";
+        const mapped: ExtractedRow[] = res.parsed.lines.map((line, index) => ({
+          sourceId: `draft-${index + 1}`,
+          name: line.name_raw,
+          quantity: String(line.quantity),
+          salePrice: invType === "sale" && line.unit_price != null ? String(line.unit_price) : "",
+          purchasePrice: invType === "purchase" && line.unit_price != null ? String(line.unit_price) : "",
+          productId: line.matched_product_id ?? undefined,
+        }));
+        const inventory = await inventoryService.getAll({ include_hidden: false });
+        if (cancelled) return;
+        setDirection(invType === "sale" ? "decrease" : "increase");
+        setExtracted(mapped);
+        setProducts(inventory);
+        setSource("image");
+        setStatus({
+          text: `پیش‌نویس اصلاح‌شده فاکتور آماده بازبینی است (${mapped.length.toLocaleString("fa-IR")} قلم). در صورت تایید می‌توانید ثبت کنید.`,
+          success: true,
+        });
+      } catch {
+        // Ignore missing/expired draft silently
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const resetReview = () => {
     setExtracted([]);

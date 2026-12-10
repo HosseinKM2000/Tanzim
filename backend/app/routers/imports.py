@@ -113,3 +113,21 @@ def process_product_import_ocr(
     except Exception:
         pass
     return parsed
+
+
+@router.get("/ocr/draft/{draft_id}")
+def get_ocr_draft(
+    draft_id: str,
+    current_user: CurrentProductReader,
+    db: DbSession,
+) -> dict:
+    import re
+    permissions = effective_permissions(active_store_context(db, current_user))
+    if StorePermission.IMPORT_USE.value not in permissions:
+        raise HTTPException(403, detail=f"PERMISSION_REQUIRED:{StorePermission.IMPORT_USE.value}")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", draft_id):
+        raise HTTPException(400, detail="INVALID_DRAFT_ID")
+    draft_path = settings.UPLOAD_DIR / "ocr_drafts" / f"store_{current_user.store_id}_{draft_id}.json"
+    if not draft_path.is_file():
+        raise HTTPException(404, detail="OCR_DRAFT_NOT_FOUND")
+    return json.loads(draft_path.read_text(encoding="utf-8"))
