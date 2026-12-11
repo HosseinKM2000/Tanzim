@@ -2,12 +2,13 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "npm: dev (8000)",
       "type": "npm",
       "script": "dev",
       "options": {
         "env": {
           "VITE_API_URL": "/api",
-          "VITE_DEV_API_PROXY_TARGET": "http://127.0.0.1:8021"
+          "VITE_DEV_API_PROXY_TARGET": "http://127.0.0.1:8000"
         }
       },
       "isBackground": true,
@@ -23,13 +24,12 @@
           "endsPattern": ".*Local:.*"
         }
       },
-      "label": "npm: dev",
-      "detail": "Starts Vite dev server on http://localhost:5174"
+      "detail": "Starts Vite dev server on http://localhost:5174 proxying /api to 127.0.0.1:8000"
     },
     {
-      "label": "Start FastAPI Backend",
+      "label": "Start FastAPI Backend (8000)",
       "type": "shell",
-      "command": "${workspaceFolder}/.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8021 --app-dir backend",
+      "command": "${workspaceFolder}/backend/.venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir backend",
       "options": {
         "cwd": "${workspaceFolder}",
         "env": {

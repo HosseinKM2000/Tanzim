@@ -2,22 +2,23 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Backend QA: FastAPI 8021 (debugpy)",
+      "name": "Backend: FastAPI 8000 (debugpy)",
       "type": "debugpy",
       "request": "launch",
+      "python": "${workspaceFolder}/backend/.venv/Scripts/python.exe",
       "module": "uvicorn",
       "args": [
         "app.main:app",
         "--host",
         "127.0.0.1",
         "--port",
-        "8021"
+        "8000"
       ],
       "jinja": true,
       "justMyCode": true,
       "subProcess": true,
       "cwd": "${workspaceFolder}/backend",
-      "envFile": "${workspaceFolder}/.env.qa-taxonomy-backend.local",
+      "envFile": "${workspaceFolder}/backend/.env",
       "env": {
         "PYTHONPATH": "${workspaceFolder}/backend",
         "PYTHONUNBUFFERED": "1"
@@ -40,48 +41,162 @@
       ]
     },
     {
-      "name": "Frontend: Chrome (Vite)",
+      "name": "Frontend: Chrome (Vite -> 8000)",
       "type": "chrome",
       "request": "launch",
       "url": "http://localhost:5174",
       "webRoot": "${workspaceFolder}/src",
       "sourceMaps": true,
-      "preLaunchTask": "npm: dev",
-      "runtimeArgs": ["--auto-open-devtools-for-tabs"],
-      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
+      "preLaunchTask": "npm: dev (8000)",
+      "runtimeArgs": [
+        "--auto-open-devtools-for-tabs"
+      ],
+      "skipFiles": [
+        "<node_internals>/**",
+        "**/node_modules/**"
+      ],
       "sourceMapPathOverrides": {
         "/src/*": "${workspaceFolder}/src/*"
       }
     },
     {
-      "name": "Frontend: Edge (Vite)",
+      "name": "Frontend: Edge (Vite -> 8000)",
       "type": "msedge",
       "request": "launch",
       "url": "http://localhost:5174",
       "webRoot": "${workspaceFolder}/src",
       "sourceMaps": true,
-      "preLaunchTask": "npm: dev",
-      "runtimeArgs": ["--auto-open-devtools-for-tabs"],
-      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
+      "preLaunchTask": "npm: dev (8000)",
+      "runtimeArgs": [
+        "--auto-open-devtools-for-tabs"
+      ],
+      "skipFiles": [
+        "<node_internals>/**",
+        "**/node_modules/**"
+      ],
       "sourceMapPathOverrides": {
         "/src/*": "${workspaceFolder}/src/*"
       }
+    },
+    {
+      "name": "Pytest: Debug Backend Sync Tests",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/backend/.venv/Scripts/python.exe",
+      "module": "pytest",
+      "args": [
+        "-c",
+        "pytest.ini",
+        "tests/test_sync.py",
+        "tests/test_legacy_category_sync.py",
+        "-v",
+        "--no-cov"
+      ],
+      "justMyCode": true,
+      "cwd": "${workspaceFolder}/backend",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/backend",
+        "PYTHONUNBUFFERED": "1",
+        "ENVIRONMENT": "test"
+      },
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Pytest: Debug Current Backend Test File",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/backend/.venv/Scripts/python.exe",
+      "module": "pytest",
+      "args": [
+        "-c",
+        "${workspaceFolder}/backend/pytest.ini",
+        "${file}",
+        "-v",
+        "--no-cov"
+      ],
+      "justMyCode": true,
+      "cwd": "${workspaceFolder}/backend",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/backend",
+        "PYTHONUNBUFFERED": "1",
+        "ENVIRONMENT": "test"
+      },
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Vitest: Debug Frontend Sync Unit Tests",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
+      "args": [
+        "run",
+        "tests/unit/sync.service.test.ts",
+        "tests/unit/product-sync.test.ts",
+        "tests/unit/sync-listener.test.ts",
+        "tests/unit/sync-presentation.test.ts"
+      ],
+      "cwd": "${workspaceFolder}",
+      "autoAttachChildProcesses": true,
+      "console": "integratedTerminal",
+      "skipFiles": [
+        "<node_internals>/**",
+        "**/node_modules/**"
+      ]
+    },
+    {
+      "name": "Vitest: Debug Current Test File",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
+      "args": [
+        "run",
+        "${relativeFile}"
+      ],
+      "cwd": "${workspaceFolder}",
+      "autoAttachChildProcesses": true,
+      "console": "integratedTerminal",
+      "skipFiles": [
+        "<node_internals>/**",
+        "**/node_modules/**"
+      ]
+    },
+    {
+      "name": "Playwright: Debug Sync E2E (sync-resolution-real)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/@playwright/test/cli.js",
+      "args": [
+        "test",
+        "tests/e2e/sync-resolution-real.spec.ts",
+        "--project=chromium-desktop",
+        "--headed"
+      ],
+      "cwd": "${workspaceFolder}",
+      "autoAttachChildProcesses": true,
+      "env": {
+        "PWDEBUG": "1"
+      },
+      "console": "integratedTerminal",
+      "skipFiles": [
+        "<node_internals>/**",
+        "**/node_modules/**"
+      ]
     }
   ],
   "compounds": [
     {
-      "name": "Full Stack QA 8021: Chrome + FastAPI",
+      "name": "Full Stack Debug: Chrome + FastAPI 8000",
       "configurations": [
-        "Backend QA: FastAPI 8021 (debugpy)",
-        "Frontend: Chrome (Vite)"
+        "Backend: FastAPI 8000 (debugpy)",
+        "Frontend: Chrome (Vite -> 8000)"
       ],
       "stopAll": true
     },
     {
-      "name": "Full Stack QA 8021: Edge + FastAPI",
+      "name": "Full Stack Debug: Edge + FastAPI 8000",
       "configurations": [
-        "Backend QA: FastAPI 8021 (debugpy)",
-        "Frontend: Edge (Vite)"
+        "Backend: FastAPI 8000 (debugpy)",
+        "Frontend: Edge (Vite -> 8000)"
       ],
       "stopAll": true
     }
