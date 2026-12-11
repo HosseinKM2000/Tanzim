@@ -17,9 +17,12 @@ frontend/backend dependencies, and seed the administrator once as documented in
 run-dev.bat
 ```
 
-It starts PostgreSQL 18.6, applies Alembic migrations, and opens the API at
-`http://localhost:8000` and frontend at `http://localhost:5173` in separate
-windows. Validate prerequisites without starting either process with:
+When a local QA account handoff exists, this starts the isolated QA database
+and opens the API at `http://127.0.0.1:8021` and frontend at
+`http://localhost:5174`. Use `run-dev.bat --development` to intentionally
+start the separate development database and API on port `8000`. Without a
+local QA handoff, the development stack starts by default. Validate
+development prerequisites without starting either process with:
 
 ```bat
 run-dev.bat --check

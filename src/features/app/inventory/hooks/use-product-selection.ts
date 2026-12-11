@@ -31,6 +31,11 @@ export function useProductSelection(onAccountChange?: () => void) {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   }), []);
+  const selectMany = useCallback((ids: Iterable<number>) => setSelectedIds((current) => {
+    const next = new Set(current);
+    for (const id of ids) next.add(id);
+    return next.size === current.size ? current : next;
+  }), []);
   const retainAvailable = useCallback((available: ReadonlySet<number>) => {
     setSelectedIds((current) => {
       const next = new Set([...current].filter((id) => available.has(id)));
@@ -43,5 +48,5 @@ export function useProductSelection(onAccountChange?: () => void) {
     return next;
   }), []);
 
-  return { selectedIds, selectionMode: selectedIds.size > 0, enter, toggle, clear, retainAvailable, remove };
+  return { selectedIds, selectionMode: selectedIds.size > 0, enter, toggle, selectMany, clear, retainAvailable, remove };
 }

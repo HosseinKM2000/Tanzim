@@ -226,6 +226,7 @@ export function ProductOcrImport() {
         <Text weight="bold">بازبینی تغییرات موجودی</Text>
         <Badge color={blocked ? "red" : "green"}>{pending.length.toLocaleString("fa-IR")} ردیف برای ثبت</Badge>
       </Flex>
+      <Text as="p" size="2" color="gray" mt="2">فقط نام کالا الزامی است؛ تعداد خالی صفر و قیمت خالی «ثبت‌نشده» در نظر گرفته می‌شود.</Text>
       <div className="ocr-review-rows">
         {rows.map((row, index) => {
           const done = completed.has(row.sourceId);
@@ -249,6 +250,7 @@ export function ProductOcrImport() {
               {rowFields.map(([field, label]) => <label key={field}>
                 <span>{label}</span>
                 <TextField.Root aria-label={`${label} ردیف ${index + 1}`} value={field === "name" ? (extracted[index]?.name ?? "") : row[field]}
+                  placeholder={field === "name" ? "نام کالا" : "اختیاری"}
                   inputMode={field === "name" ? undefined : "numeric"} disabled={readOnly || row.excluded}
                   onChange={event => {
                     const value = event.currentTarget.value;

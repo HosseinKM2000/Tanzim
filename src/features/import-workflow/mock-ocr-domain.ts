@@ -64,7 +64,7 @@ export function buildReviewRows(extracted: ExtractedRow[], products: Product[], 
     const name = normalizeImportText(row.name);
     const nameError = productNameError(name);
     if (nameError) errors.push(nameError);
-    const quantityValue = parseInteger(row.quantity, "تعداد", true, errors);
+    const quantityValue = parseInteger(row.quantity, "تعداد", false, errors);
     const salePriceValue = parseInteger(row.salePrice, "قیمت فروش", false, errors);
     const purchasePriceValue = parseInteger(row.purchasePrice, "قیمت خرید", false, errors);
     if (quantityValue != null && quantityValue > MAX_PRODUCT_QUANTITY) errors.push(PRODUCT_QUANTITY_LIMIT_MESSAGE);

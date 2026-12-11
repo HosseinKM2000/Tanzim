@@ -5,6 +5,20 @@ rem Run a single service when this file is called by one of the child windows.
 if /I "%~1"=="backend" goto run_backend
 if /I "%~1"=="frontend" goto run_frontend
 
+rem A local QA credential handoff belongs to the isolated QA database. Keep the
+rem default launcher aligned with those credentials; --development opts into the
+rem separate development database when that is intentionally needed.
+if /I "%~1"=="--development" goto run_development
+if /I "%~1"=="--check" goto run_development
+if exist "%~dp0docs\qa-readiness\.qa-accounts-login.local.md" (
+    echo [INFO] Local QA accounts found. Starting the isolated QA environment.
+    echo [INFO] Use run-dev.bat --development for the separate development database.
+    call "%~dp0run-qa.bat"
+    exit /b %errorlevel%
+)
+
+:run_development
+
 cd /d "%~dp0"
 title Tanzim Development Launcher
 

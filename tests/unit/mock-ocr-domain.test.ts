@@ -29,6 +29,30 @@ describe("mock OCR import domain", () => {
     expect(summarizeReview(duplicate).INVALID).toBe(1);
   });
 
+  it("requires only the product name and accepts missing or zero stock and prices", () => {
+    const [missingOptional] = buildReviewRows([
+      { sourceId: "missing-optional", name: "کالای سریع", quantity: "", salePrice: "", purchasePrice: "" },
+    ], []);
+    expect(missingOptional).toMatchObject({
+      state: "NEW",
+      quantityValue: null,
+      salePriceValue: null,
+      purchasePriceValue: null,
+      errors: [],
+    });
+
+    const [zeroOptional] = buildReviewRows([
+      { sourceId: "zero-optional", name: "کالای صفر", quantity: "0", salePrice: "0", purchasePrice: "0" },
+    ], []);
+    expect(zeroOptional).toMatchObject({
+      state: "NEW",
+      quantityValue: 0,
+      salePriceValue: 0,
+      purchasePriceValue: 0,
+      errors: [],
+    });
+  });
+
   it("rejects unsafe quantities and detects duplicate mutations against the same product", () => {
     const inventory = [product(1, "فیلتر")];
     const source = [
