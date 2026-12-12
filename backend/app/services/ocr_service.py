@@ -10,9 +10,11 @@ import io
 import json
 import logging
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from PIL import Image, ImageEnhance, ImageOps
@@ -58,7 +60,14 @@ COLUMN_PATTERNS = {
         r"^(?!.*تخفیف)(?!.*مالیات).*(مبلغ(?!\s*واحد)|جمع(?!\s*کل)|قیمت\s*(کل|کالا|نهایی)|بهای\s*(کل|کالا)|"
         r"ارزش(?:\s*(کل|کالا))?|مبلغ\s*(کل|کالا|نهایی)|بهای\s*خالص|^کل(?:\s|$|\()|^مبلغ(?:\s|$|\()|^قیمت(?:\s|$|\())"
     ),
+    "barcode": re.compile(r"(بارکد|باركد|کد\s*کالا|کدکالا|شناسه\s*کالا|کد\s*محصول)"),
 }
+
+OCR_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+OCR_MAX_PAGES = 5
+OCR_SERVER_MAX_EDGE = 2048
+OCR_DEADLINE_SECONDS = 80
+OCR_CHUNK_CHARS = 6000
 
 UNIT_LABELS = {
     "unit": "عدد",
@@ -102,7 +111,8 @@ PERSIAN_INVOICE_FEW_SHOT_PROMPT = (
     "   تاریخ: ...\n"
     "   واحد پول: ریال یا تومان\n"
     "   جمع کل: ...\n"
-    "9. Never invent items. Skip empty rows, stamps, signatures, bank card numbers, and phone numbers (09..., 021-...) from the table.\n\n"
+    "9. Never invent items. Skip empty rows, stamps, signatures, bank card numbers, and phone numbers (09..., 021-...) from the table.\n"
+    "10. If a barcode or product code is visible, put the digits in a بارکد column or at the start of the product name as [6260000000000].\n\n"
     "Example 1 (Printed Spare Parts / Hardware Invoice in Toman):\n"
     "فروشنده: پخش قطعات یدکی پیشرو\n"
     "خریدار: فروشگاه کمری\n"
@@ -221,26 +231,152 @@ def _token_similarity(q_tokens: list[str], target_tokens: list[str]) -> float:
 
 
 def _preprocess_invoice_image(image_bytes: bytes) -> bytes:
-    """
-    Normalizes mobile invoice photos before OCR/vision dispatch:
-    - Applies EXIF orientation so rotated phone photos become upright
-    - Bounds longest edge to 1800px to reduce upload latency while keeping small digits crisp
-    - Gently boosts contrast and sharpness for faded thermal/paper receipts
-    Falls back to original bytes if input is not a decodable raster image (e.g. unit-test fixtures).
-    """
+    """Orient, enhance once, and shrink only when the longest edge exceeds the server ceiling."""
     if not image_bytes:
         return image_bytes
     try:
         with Image.open(io.BytesIO(image_bytes)) as raw:
             img = ImageOps.exif_transpose(raw).convert("RGB")
-            max_edge = 1800
-            if max(img.width, img.height) > max_edge:
-                img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+            img = ImageOps.autocontrast(img, cutoff=0.5)
+            img = ImageEnhance.Contrast(img).enhance(1.12)
+            img = ImageEnhance.Sharpness(img).enhance(1.6)
+            if max(img.width, img.height) > OCR_SERVER_MAX_EDGE:
+                img.thumbnail((OCR_SERVER_MAX_EDGE, OCR_SERVER_MAX_EDGE), Image.Resampling.LANCZOS)
             out = io.BytesIO()
-            img.save(out, format="JPEG", quality=92, optimize=True)
+            img.save(out, format="JPEG", quality=90, optimize=True)
             return out.getvalue()
     except Exception:
         return image_bytes
+
+
+def _ratios_close(left: float, right: float, tolerance: float = 0.04) -> bool:
+    if left <= 0 or right <= 0:
+        return False
+    return abs((left / right) - 1) <= tolerance
+
+
+def _line_barcode(cells: list[str], col_map: dict[str, int], name_raw: str) -> str | None:
+    if "barcode" in col_map and col_map["barcode"] < len(cells):
+        digits = re.sub(r"\D", "", latin_digits(cells[col_map["barcode"]]))
+        if len(digits) >= 4:
+            return digits
+    bracket = re.search(r"\[(\d{4,})\]", name_raw)
+    if bracket:
+        return bracket.group(1)
+    inline = re.search(r"\b(\d{8,14})\b", name_raw)
+    return inline.group(1) if inline else None
+
+
+def arithmetic_score(parsed: dict[str, Any]) -> float:
+    lines = parsed.get("lines") or []
+    if not lines:
+        return 0.0
+    verified = sum(1 for line in lines if line.get("verified") and (line.get("unit_price") or 0) > 0)
+    score = verified / len(lines)
+    printed = parsed.get("printed_total") or 0
+    calculated = parsed.get("calculated_total") or 0
+    if printed and calculated and _ratios_close(float(printed), float(calculated), 0.02):
+        score += 1
+    elif printed and calculated:
+        score -= 0.5
+    return score
+
+
+def _refresh_quality(parsed: dict[str, Any]) -> dict[str, Any]:
+    lines = parsed.get("lines") or []
+    valid = [line for line in lines if line.get("name_raw") and (line.get("unit_price") or 0) > 0]
+    warnings = list(parsed.get("quality", {}).get("warnings") or [])
+    printed = parsed.get("printed_total") or 0
+    calculated = parsed.get("calculated_total") or 0
+    if printed and calculated and not _ratios_close(float(printed), float(calculated), 0.02):
+        warnings.append("جمع ردیف‌ها با جمع کل فاکتور هم‌خوان نیست")
+    if any(line.get("needs_review") for line in lines):
+        warnings.append("برخی ردیف‌ها نیاز به بررسی دارند")
+    parsed["quality"] = {
+        "ok": len(valid) >= 1,
+        "warnings": list(dict.fromkeys(warnings)),
+        "message": "فاکتور با موفقیت خوانده شد" if valid else "جدول اقلام فاکتور یافت نشد. لطفاً عکس واضح‌تری ارسال کنید.",
+    }
+    return parsed
+
+
+def fix_price_scale(parsed: dict[str, Any]) -> dict[str, Any]:
+    """Align line prices with the printed invoice total when the scale is off by 10 or 1000."""
+    lines = [line for line in (parsed.get("lines") or []) if (line.get("line_total") or 0) > 0]
+    calculated = sum(line.get("line_total") or 0 for line in lines)
+    printed = parsed.get("printed_total")
+    reasons = list(parsed.get("review_reasons") or [])
+    if printed and calculated:
+        factor = None
+        direction = None
+        for candidate in (10, 1000):
+            if _ratios_close(float(calculated), float(printed) * candidate):
+                factor, direction = candidate, "divide"
+                break
+            if _ratios_close(float(calculated) * candidate, float(printed)):
+                factor, direction = candidate, "multiply"
+                break
+        if factor and direction:
+            for line in lines:
+                if direction == "divide":
+                    if line.get("unit_price"):
+                        line["unit_price"] = int(round(line["unit_price"] / factor))
+                    line["line_total"] = int(round((line.get("line_total") or 0) / factor))
+                else:
+                    if line.get("unit_price"):
+                        line["unit_price"] = int(round(line["unit_price"] * factor))
+                    line["line_total"] = int(round((line.get("line_total") or 0) * factor))
+                line_reasons = list(line.get("review_reasons") or [])
+                line_reasons.append("مقیاس قیمت با جمع فاکتور اصلاح شد")
+                line["review_reasons"] = line_reasons
+                line["needs_review"] = True
+            reasons.append("اختلاف ۱۰ برابری ریال و تومان اصلاح شد" if factor == 10 else "قیمت‌های کوتاه‌نویسی‌شده (هزارگان) اصلاح شد")
+            parsed["calculated_total"] = sum((line.get("line_total") or 0) for line in (parsed.get("lines") or []))
+            parsed["price_scale_factor"] = factor if direction == "multiply" else round(1 / factor, 4)
+    parsed["review_reasons"] = reasons
+    for line in parsed.get("lines") or []:
+        uncertain = not line.get("verified") or (line.get("confidence") or 0) < 0.85 or bool(line.get("review_reasons"))
+        line["needs_review"] = bool(line.get("needs_review") or uncertain)
+        line.setdefault("review_reasons", [])
+        line.setdefault("barcode", line.get("barcode"))
+    return _refresh_quality(parsed)
+
+
+def _text_chunks(text: str, size: int = OCR_CHUNK_CHARS) -> list[str]:
+    if len(text) <= size:
+        return [text]
+    chunks: list[str] = []
+    start = 0
+    while start < len(text):
+        end = min(len(text), start + size)
+        if end < len(text):
+            break_at = text.rfind("\n", start, end)
+            if break_at > start + size // 2:
+                end = break_at
+        chunks.append(text[start:end])
+        start = max(end, start + 1)
+    return chunks
+
+
+def _past_deadline(started: float | None) -> bool:
+    return started is not None and time.perf_counter() - started > OCR_DEADLINE_SECONDS
+
+
+def decode_invoice_image(payload: str) -> bytes:
+    encoded = payload.split(",", 1)[-1].strip()
+    try:
+        image_bytes = base64.b64decode(encoded, validate=True)
+    except Exception as exc:
+        raise ValueError("INVALID_BASE64_IMAGE") from exc
+    if len(image_bytes) > OCR_MAX_IMAGE_BYTES:
+        raise ValueError("OCR_IMAGE_TOO_LARGE")
+    if not (
+        image_bytes.startswith(b"\xff\xd8\xff")
+        or image_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+        or (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")
+    ):
+        raise ValueError("OCR_IMAGE_FORMAT_UNSUPPORTED")
+    return image_bytes
 
 
 def _html_tables_to_markdown(text: str) -> str:
@@ -265,7 +401,7 @@ def _html_tables_to_markdown(text: str) -> str:
     return re.sub(r"<table[^>]*>.*?</table>", _convert_table, text, flags=re.IGNORECASE | re.DOTALL)
 
 
-def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str, Any]:
+def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_type: str = "purchase") -> dict[str, Any]:
     """
     Parses OCR raw text / markdown into structured invoice lines and metadata.
     Handles markdown tables, HTML tables, tab-delimited text, or free-form invoice rows.
@@ -298,6 +434,16 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
         if match:
             invoice_date = latin_digits(match.group(1).strip())
             break
+
+    buyer_name: str | None = None
+    if invoice_type == "sale":
+        for pattern in BUYER_PATTERNS:
+            match = pattern.search(plain_text)
+            if match:
+                candidate = match.group(1).strip()
+                if candidate:
+                    buyer_name = candidate
+                    break
 
     # Determine currency
     currency = "toman"
@@ -358,6 +504,7 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
                 continue
             if re.search(r"^(جمع|مجموع|تخفیف|قابل\s*پرداخت|مالیات|مانده)", name_raw):
                 continue
+            barcode = _line_barcode(cells, col_map, name_raw)
 
             # Quantity
             qty = 1.0
@@ -392,7 +539,7 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
             if unit_price is None:
                 lines.append({"name_raw": name_raw, "quantity": qty, "unit": "pack" if "بسته" in unit_str else "unit",
                               "unit_label": unit_str, "unit_price": None, "line_total": None, "verified": False,
-                              "confidence": 0.5})
+                              "confidence": 0.5, "barcode": barcode, "review_reasons": ["قیمت ردیف خوانده نشد"], "needs_review": True})
                 continue
 
             # Currency conversion: if rial, convert to toman (divide by 10)
@@ -422,6 +569,9 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
                 "line_total": l_total_int,
                 "verified": verified,
                 "confidence": confidence,
+                "barcode": barcode,
+                "review_reasons": [] if verified else ["جمع ردیف با تعداد ضربدر فی هم‌خوان نیست"],
+                "needs_review": not verified or confidence < 0.85,
             })
 
     # If table mode didn't find lines, attempt line-by-line fallback parsing
@@ -433,19 +583,18 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto") -> dict[str
     if printed_total is not None and currency == "rial":
         printed_total = int(round(printed_total / 10.0))
 
-    return {
+    return fix_price_scale({
         "supplier_name": supplier_name,
+        "buyer_name": buyer_name,
         "invoice_no": invoice_no,
         "invoice_date": invoice_date,
         "currency": "toman",
         "printed_total": printed_total,
         "calculated_total": calculated_total,
         "lines": lines,
-        "quality": {
-            "ok": len(lines) > 0,
-            "message": "فاکتور با موفقیت خوانده شد" if lines else "جدول اقلام فاکتور یافت نشد. لطفاً عکس واضح‌تری ارسال کنید.",
-        },
-    }
+        "review_reasons": [],
+        "quality": {"ok": False, "warnings": [], "message": ""},
+    })
 
 
 def _fallback_line_parser(raw_lines: list[str], currency: str) -> list[dict[str, Any]]:
@@ -481,6 +630,9 @@ def _fallback_line_parser(raw_lines: list[str], currency: str) -> list[dict[str,
                     "line_total": total,
                     "verified": True,
                     "confidence": 0.8,
+                    "barcode": None,
+                    "review_reasons": [],
+                    "needs_review": True,
                 })
     return items
 
@@ -502,6 +654,7 @@ def match_products_to_inventory(
         .options(
             joinedload(InventoryItem.catalog_product),
             joinedload(InventoryItem.labels),
+            joinedload(InventoryItem.barcodes),
         )
         .where(
             InventoryItem.store_id == store_id,
@@ -530,40 +683,48 @@ def match_products_to_inventory(
 
         best_product: InventoryItem | None = None
         best_score = 0.0
+        raw_barcode = re.sub(r"\D", "", str(item.get("barcode") or ""))
+        if raw_barcode:
+            for prod in store_products:
+                for code in prod.barcodes or []:
+                    if code.is_active and re.sub(r"\D", "", code.value or "") == raw_barcode:
+                        best_product = prod
+                        best_score = 1.0
+                        break
+                if best_score == 1.0:
+                    break
 
-        for prod in store_products:
-            prod_name = prod.custom_label or (prod.catalog_product.name if prod.catalog_product else "") or ""
-            prod_part = getattr(prod.catalog_product, "part_number", None) or getattr(prod.catalog_product, "brand", None) or ""
-            prod_sku = getattr(prod, "sku", None) or ""
-            prod_note = getattr(prod, "note", None) or ""
+        if best_product is None:
+            for prod in store_products:
+                prod_name = prod.custom_label or (prod.catalog_product.name if prod.catalog_product else "") or ""
+                prod_part = getattr(prod.catalog_product, "part_number", None) or getattr(prod.catalog_product, "brand", None) or ""
+                prod_sku = getattr(prod, "sku", None) or ""
+                prod_note = getattr(prod, "note", None) or ""
 
-            # 1. Exact match on part number or SKU
-            if prod_part and prod_part.lower() in cleaned_raw.lower():
-                best_score = 0.98
-                best_product = prod
-                break
-            if prod_sku and prod_sku.lower() in cleaned_raw.lower():
-                best_score = 0.98
-                best_product = prod
-                break
+                if prod_part and prod_part.lower() in cleaned_raw.lower():
+                    best_score = 0.98
+                    best_product = prod
+                    break
+                if prod_sku and prod_sku.lower() in cleaned_raw.lower():
+                    best_score = 0.98
+                    best_product = prod
+                    break
 
-            # 2. Token similarity match
-            target_str = normalize_persian_text(f"{prod_name} {prod_part} {prod_note}")
-            target_tokens = [
-                t for t in re.split(r"[\s،,-]+", target_str)
-                if t and t not in STOP_WORDS and len(t) >= 2
-            ]
+                target_str = normalize_persian_text(f"{prod_name} {prod_part} {prod_note}")
+                target_tokens = [
+                    t for t in re.split(r"[\s،,-]+", target_str)
+                    if t and t not in STOP_WORDS and len(t) >= 2
+                ]
 
-            score = _token_similarity(raw_tokens, target_tokens)
-            # Glued words check e.g. "کوکاکولا" vs "کوکا کولا" or "پژو۲۰۶" vs "پژو ۲۰۶"
-            glued_raw = re.sub(r"\s+", "", cleaned_raw)
-            glued_target = re.sub(r"\s+", "", target_str)
-            if len(glued_target) >= 4 and (glued_target in glued_raw or glued_raw in glued_target):
-                score = max(score, 0.92)
+                score = _token_similarity(raw_tokens, target_tokens)
+                glued_raw = re.sub(r"\s+", "", cleaned_raw)
+                glued_target = re.sub(r"\s+", "", target_str)
+                if len(glued_target) >= 4 and (glued_target in glued_raw or glued_raw in glued_target):
+                    score = max(score, 0.92)
 
-            if score > best_score:
-                best_score = score
-                best_product = prod
+                if score > best_score:
+                    best_score = score
+                    best_product = prod
 
         # Enrich line item with matched product metadata
         item_copy = dict(item)
@@ -635,7 +796,7 @@ def _call_dongi_chat(messages: list[dict[str, Any]], *, max_tokens: int = 1800, 
         "model": settings.AI_VISION_MODEL,
         "messages": messages,
         "max_tokens": max_tokens,
-        "temperature": 0.05,
+        "temperature": 0,
     }).encode("utf-8")
     headers = {
         "Authorization": f"Bearer {token}",
@@ -662,29 +823,56 @@ def _call_dongi_chat(messages: list[dict[str, Any]], *, max_tokens: int = 1800, 
     raise RuntimeError("DongiGPT chat unavailable")
 
 
-def refine_ocr_with_dongi_llm(raw_text: str, invoice_type: str = "purchase") -> str:
+def refine_ocr_with_dongi_llm(raw_text: str, invoice_type: str = "purchase", started: float | None = None) -> str:
     """Refines messy/handwritten raw OCR text into a strict Persian invoice Markdown table."""
     kind_fa = "فاکتور فروش (مشتری/خریدار)" if invoice_type == "sale" else "فاکتور خرید (فروشنده/پخش)"
-    return _call_dongi_chat(
-        [
-            {"role": "system", "content": PERSIAN_INVOICE_FEW_SHOT_PROMPT},
-            {
-                "role": "user",
-                "content": (
-                    f"این متن خام استخراج‌شده از عکس یک {kind_fa} است. "
-                    "آن را تمیز کن و دقیقاً به جدول Markdown استاندارد با ستون‌های "
-                    "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل | تبدیل کن:\n\n"
-                    f"{raw_text[:8000]}"
-                ),
-            },
-        ],
-        max_tokens=1800,
-        timeout=30,
-    )
+    pieces: list[str] = []
+    for chunk in _text_chunks(raw_text):
+        if _past_deadline(started):
+            raise TimeoutError("OCR_DEADLINE")
+        pieces.append(_call_dongi_chat(
+            [
+                {"role": "system", "content": PERSIAN_INVOICE_FEW_SHOT_PROMPT},
+                {
+                    "role": "user",
+                    "content": (
+                        f"این متن خام استخراج‌شده از عکس یک {kind_fa} است. "
+                        "آن را تمیز کن و دقیقاً به جدول Markdown استاندارد با ستون‌های "
+                        "| ردیف | شرح کالا | بارکد | تعداد | واحد | فی | مبلغ کل | تبدیل کن:\n\n"
+                        f"{chunk}"
+                    ),
+                },
+            ],
+            max_tokens=1800,
+            timeout=30,
+        ))
+    return "\n".join(pieces)
 
 
-def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice_type: str = "purchase") -> str:
+def _ocr_is_weak(parsed: dict[str, Any]) -> bool:
+    lines = parsed.get("lines") or []
+    if not lines:
+        return True
+    missing = sum(1 for line in lines if not line.get("verified") or not line.get("unit_price") or line.get("unit_price", 0) <= 0)
+    if missing / len(lines) > 0.35:
+        return True
+    printed = parsed.get("printed_total") or 0
+    calculated = parsed.get("calculated_total") or 0
+    return bool(printed and calculated and not _ratios_close(float(printed), float(calculated), 0.08))
+
+
+def _prefer_consistent_text(primary: str, alternate: str | None, invoice_type: str) -> str:
+    if not alternate:
+        return primary
+    primary_score = arithmetic_score(parse_ocr_text(primary, invoice_type=invoice_type))
+    alternate_score = arithmetic_score(parse_ocr_text(alternate, invoice_type=invoice_type))
+    return alternate if alternate_score > primary_score else primary
+
+
+def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice_type: str = "purchase", started: float | None = None) -> str:
     """Calls DongiGPT OCR API (local first, public fallback) with LLM refinement and vision fallback."""
+    if _past_deadline(started):
+        raise TimeoutError("OCR_DEADLINE")
     token = settings.DONGI_OCR_TOKEN
     if not token:
         raise RuntimeError("DONGI_OCR_NOT_CONFIGURED")
@@ -731,7 +919,7 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice
             last_error = exc
 
     if ocr_text:
-        parsed_preview = parse_ocr_text(ocr_text)
+        parsed_preview = parse_ocr_text(ocr_text, invoice_type=invoice_type)
         preview_lines = parsed_preview.get("lines") or []
         zero_or_missing_price = sum(1 for ln in preview_lines if not ln.get("unit_price") or ln.get("unit_price", 0) <= 0)
         needs_refinement = (
@@ -739,21 +927,37 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice
             or len(preview_lines) == 0
             or (len(preview_lines) >= 2 and zero_or_missing_price / len(preview_lines) > 0.35)
         )
+        chosen = ocr_text
         if needs_refinement:
             try:
-                refined = refine_ocr_with_dongi_llm(ocr_text, invoice_type=invoice_type)
+                refined = refine_ocr_with_dongi_llm(ocr_text, invoice_type=invoice_type, started=started)
                 if refined:
-                    refined_lines = parse_ocr_text(refined).get("lines", [])
+                    refined_lines = parse_ocr_text(refined, invoice_type=invoice_type).get("lines", [])
                     refined_missing = sum(1 for ln in refined_lines if not ln.get("unit_price") or ln.get("unit_price", 0) <= 0)
                     if refined_lines and (len(preview_lines) == 0 or refined_missing < zero_or_missing_price):
-                        return refined
+                        chosen = refined
+            except TimeoutError:
+                raise
             except Exception as refine_err:
                 logger.warning("DongiGPT OCR LLM refinement skipped: %s", refine_err)
-        return ocr_text
+        if _ocr_is_weak(parse_ocr_text(chosen, invoice_type=invoice_type)):
+            try:
+                if _past_deadline(started):
+                    raise TimeoutError("OCR_DEADLINE")
+                vision = request_gemini_vision_invoice(processed_bytes, invoice_type=invoice_type)
+                chosen = _prefer_consistent_text(chosen, vision, invoice_type)
+            except TimeoutError:
+                raise
+            except Exception as vision_err:
+                logger.warning("Vision fallback skipped: %s", vision_err)
+        return chosen
 
-    # If OCR endpoint fails, try multimodal vision chat directly
     try:
+        if _past_deadline(started):
+            raise TimeoutError("OCR_DEADLINE")
         return request_gemini_vision_invoice(processed_bytes, invoice_type=invoice_type)
+    except TimeoutError:
+        raise
     except Exception as gemini_err:
         logger.error("Multimodal vision fallback failed: %s", gemini_err)
 
@@ -785,6 +989,74 @@ def request_gemini_vision_invoice(image_bytes: bytes, invoice_type: str = "purch
         max_tokens=1800,
         timeout=45,
     )
+
+
+def merge_ocr_pages(pages: list[dict[str, Any]], failures: list[str] | None = None) -> dict[str, Any]:
+    warnings = list(failures or [])
+    usable = [page for page in pages if page]
+    if not usable:
+        return _refresh_quality({
+            "supplier_name": None, "buyer_name": None, "invoice_no": None, "invoice_date": None,
+            "currency": "toman", "printed_total": None, "calculated_total": 0, "lines": [],
+            "review_reasons": [], "quality": {"warnings": warnings or ["هیچ صفحه‌ای خوانده نشد"]},
+        })
+    lines: list[dict[str, Any]] = []
+    for page in usable:
+        for line in page.get("lines") or []:
+            copied = dict(line)
+            copied["page"] = page.get("page")
+            lines.append(copied)
+        warnings.extend(page.get("quality", {}).get("warnings") or [])
+    return _refresh_quality({
+        "supplier_name": next((page.get("supplier_name") for page in usable if page.get("supplier_name")), None),
+        "buyer_name": next((page.get("buyer_name") for page in usable if page.get("buyer_name")), None),
+        "invoice_no": next((page.get("invoice_no") for page in usable if page.get("invoice_no")), None),
+        "invoice_date": next((page.get("invoice_date") for page in usable if page.get("invoice_date")), None),
+        "currency": "toman",
+        "printed_total": next((page.get("printed_total") for page in reversed(usable) if page.get("printed_total")), None),
+        "calculated_total": sum(line.get("line_total") or 0 for line in lines),
+        "lines": lines,
+        "review_reasons": [reason for page in usable for reason in (page.get("review_reasons") or [])],
+        "quality": {"warnings": warnings},
+    })
+
+
+def read_invoice_images(images: list[bytes], invoice_type: str = "purchase", currency_preference: str = "auto") -> dict[str, Any]:
+    started = time.perf_counter()
+    selected = images[:OCR_MAX_PAGES]
+    if not selected:
+        raise RuntimeError("OCR service did not return text")
+
+    def read_page(index: int, image: bytes) -> dict[str, Any]:
+        if _past_deadline(started):
+            raise TimeoutError("OCR_DEADLINE")
+        text = request_dongi_ocr(image, invoice_type=invoice_type, started=started)
+        parsed = parse_ocr_text(text, currency_preference=currency_preference, invoice_type=invoice_type)
+        parsed["page"] = index + 1
+        return parsed
+
+    if len(selected) == 1:
+        return read_page(0, selected[0])
+
+    pages: list[dict[str, Any]] = []
+    failures: list[str] = []
+    with ThreadPoolExecutor(max_workers=len(selected)) as pool:
+        futures = {pool.submit(read_page, index, image): index for index, image in enumerate(selected)}
+        try:
+            for future in as_completed(futures, timeout=max(1, OCR_DEADLINE_SECONDS - (time.perf_counter() - started))):
+                try:
+                    pages.append(future.result())
+                except TimeoutError:
+                    raise
+                except Exception as exc:
+                    failures.append(f"صفحه {futures[future] + 1} خوانده نشد")
+                    logger.warning("OCR page failed: %s", exc)
+        except TimeoutError:
+            if not pages:
+                raise
+            failures.append("مهلت خواندن برخی صفحه‌ها تمام شد")
+    pages.sort(key=lambda page: page.get("page") or 0)
+    return merge_ocr_pages(pages, failures)
 
 
 def get_sample_invoice_result(db: Session, store_id: int) -> dict[str, Any]:
