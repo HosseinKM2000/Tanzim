@@ -2227,7 +2227,7 @@ class SyncApiTest(unittest.TestCase):
                 "is_offer_available": False,
                 "is_active": True,
                 "features": {key: key in {"inventory.read", "inventory.write"} for key in SUBSCRIPTION_CAPABILITIES},
-                "limits": {"inventory_items": 10, "catalog_items": 10, "devices": None, "active_personnel": 0},
+                "limits": {"inventory_items": 10, "catalog_items": 10, "devices": None, "active_personnel": 0, "import_rows_per_file": 200},
                 "reason": "Automated policy test",
             },
         )
