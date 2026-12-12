@@ -71,7 +71,7 @@ type UpdatePollTarget = {
 };
 
 export function bindUpdatePolling(
-  getRegistration: () => { update: () => Promise<void> } | null,
+  getRegistration: () => { update: () => Promise<unknown> } | null,
   onWake: () => void,
   target: UpdatePollTarget = { document, window } as UpdatePollTarget,
 ) {

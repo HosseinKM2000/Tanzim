@@ -56,7 +56,12 @@ export function ocrTotalsMismatch(result: Pick<OcrInvoiceResult, "printed_total"
   return delta > Math.max(5, result.printed_total * 0.02);
 }
 
-export function lineNeedsReview(line: Pick<OcrLineItem, "verified" | "confidence" | "needs_review" | "review_reasons">) {
+export function lineNeedsReview(line: {
+  verified?: boolean;
+  confidence?: number;
+  needs_review?: boolean;
+  review_reasons?: string[];
+}) {
   return Boolean(line.needs_review || !line.verified || (line.confidence ?? 1) < 0.85 || (line.review_reasons?.length ?? 0) > 0);
 }
 
