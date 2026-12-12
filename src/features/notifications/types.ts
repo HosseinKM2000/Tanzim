@@ -33,7 +33,7 @@ export type BackupNotification = {
 export type UpdateNotification = {
   id: "app-update-ready";
   kind: "app_update_ready";
-  severity: "info";
+  severity: "info" | "warning" | "critical";
   title: string;
   description: string;
   context: string;

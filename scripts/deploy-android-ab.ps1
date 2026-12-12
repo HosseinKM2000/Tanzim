@@ -1,7 +1,8 @@
 ﻿param(
     [int]$VersionCode = 0,
     [string]$VersionName = "",
-    [string]$ReleaseNotes = "هم‌ترازی کامل با نسخه وب، ورود پیامکی و بله، و آپدیت درون‌برنامه‌ای"
+    [string]$ReleaseNotes = "هم‌ترازی کامل با نسخه وب، ورود پیامکی و بله، و آپدیت درون‌برنامه‌ای",
+    [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,6 +39,7 @@ $verObj = [ordered]@{
     slot         = $nextSlot
     apkUrl       = "https://tanzimapp.ir/android/tanzim.apk"
     releaseNotes = $ReleaseNotes
+    force        = [bool]$Force
 }
 $verJson = $verObj | ConvertTo-Json -Compress
 $verTemp = "$env:TEMP\tanzim-version-$nextSlot.json"
