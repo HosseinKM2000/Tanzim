@@ -278,6 +278,7 @@ def integration_send_notification(payload: SendNotificationRequest, db: DbSessio
         else None
     )
     created_ids: list[int] = []
+    missing_user_ids: list[int] = []
     if payload.broadcast:
         row = AppNotification(
             user_id=None,
@@ -296,7 +297,22 @@ def integration_send_notification(payload: SendNotificationRequest, db: DbSessio
         target_ids = list(dict.fromkeys(payload.user_ids))
         if not target_ids:
             raise HTTPException(status_code=422, detail="TARGET_USERS_REQUIRED")
+        # Reject unknown user ids before insert so Postgres FK never becomes a 500.
+        existing_ids = set(
+            db.scalars(select(User.id).where(User.id.in_(target_ids))).all()
+        )
+        missing_user_ids = [uid for uid in target_ids if uid not in existing_ids]
+        if not existing_ids:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "TARGET_USERS_NOT_FOUND",
+                    "missing_user_ids": missing_user_ids,
+                },
+            )
         for uid in target_ids:
+            if uid not in existing_ids:
+                continue
             row = AppNotification(
                 user_id=uid,
                 title=payload.title.strip(),
@@ -311,4 +327,9 @@ def integration_send_notification(payload: SendNotificationRequest, db: DbSessio
             db.flush()
             created_ids.append(row.id)
     db.commit()
-    return {"ok": True, "created_count": len(created_ids), "notification_ids": created_ids}
+    return {
+        "ok": True,
+        "created_count": len(created_ids),
+        "notification_ids": created_ids,
+        "missing_user_ids": missing_user_ids,
+    }
