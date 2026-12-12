@@ -30,6 +30,7 @@ export const PLAN_LIMIT_OPTIONS = [
   { key: "catalog_items", label: "حداکثر کالای کاتالوگی", description: "بخشی از سقف کل کالا و نه ظرفیتی جداگانه" },
   { key: "active_personnel", label: "حداکثر پرسنل فعال", description: "مالک در این عدد محاسبه نمی‌شود" },
   { key: "devices", label: "دستگاه فعال", description: "در همه طرح‌ها نامحدود؛ چندکاربره فقط با طرح تیم" },
+  { key: "import_rows_per_file", label: "ردیف هر فایل اکسل", description: "خالی به معنی نامحدود؛ همچنان سقف تعداد کالا اعمال می‌شود" },
 ] as const;
 
 export const FEATURE_LABELS = Object.fromEntries(

@@ -21,7 +21,7 @@ from app.services.plan_pricing import (
 def valid_policy():
     features = {key: False for key in SUBSCRIPTION_CAPABILITIES}
     features["inventory.read"] = True
-    limits = {"inventory_items": 0, "catalog_items": 0, "active_personnel": 0, "devices": None}
+    limits = {"inventory_items": 0, "catalog_items": 0, "active_personnel": 0, "devices": None, "import_rows_per_file": 0}
     return features, limits
 
 
@@ -72,7 +72,7 @@ def test_legacy_normalization_preserves_values_without_enabling_planned_work() -
     assert features["inventory.write"] is True
     assert features["dashboard.analytics"] is True
     assert features["invoices.sale"] is False
-    assert limits == {"inventory_items": 50, "catalog_items": 50, "devices": None, "active_personnel": 0}
+    assert limits == {"inventory_items": 50, "catalog_items": 50, "devices": None, "active_personnel": 0, "import_rows_per_file": 200}
 
 
 def test_local_invoices_are_available_in_every_builtin_plan() -> None:
@@ -87,7 +87,7 @@ def test_local_invoices_are_available_in_every_builtin_plan() -> None:
 
 def test_final_plan_matrix_keeps_local_core_free_and_team_multi_user_only() -> None:
     free = PLAN_CATALOG["free"]
-    assert free["limits"] == {"inventory_items": 200, "catalog_items": 100, "devices": None, "active_personnel": 0}
+    assert free["limits"] == {"inventory_items": 200, "catalog_items": 100, "devices": None, "active_personnel": 0, "import_rows_per_file": 200}
     assert free["capabilities"]["export.local"] is True
     assert free["capabilities"]["backup"] is True
     assert free["capabilities"]["barcode.lookup"] is True
@@ -96,6 +96,13 @@ def test_final_plan_matrix_keeps_local_core_free_and_team_multi_user_only() -> N
     assert PLAN_CATALOG["personal"]["limits"]["inventory_items"] == 3000
     assert PLAN_CATALOG["pro"]["limits"]["inventory_items"] == 15000
     assert PLAN_CATALOG["vip"]["limits"]["active_personnel"] == 9
+    assert PLAN_CATALOG["free"]["limits"]["import_rows_per_file"] == 200
+    assert PLAN_CATALOG["starter"]["limits"]["import_rows_per_file"] == 500
+    assert PLAN_CATALOG["personal"]["limits"]["import_rows_per_file"] == 1000
+    assert PLAN_CATALOG["pro"]["limits"]["import_rows_per_file"] == 5000
+    assert PLAN_CATALOG["vip"]["limits"]["import_rows_per_file"] is None
+    for plan in PLAN_CATALOG.values():
+        validate_policy(plan["capabilities"], plan["limits"])
     assert all(plan["limits"]["devices"] is None for plan in PLAN_CATALOG.values())
 
 

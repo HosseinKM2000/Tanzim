@@ -67,11 +67,28 @@ CAPACITY_REGISTRY: dict[str, CapacityDefinition] = {
         CapacityDefinition("active_personnel", "پرسنل فعال", "membership", 0, 100_000, False, "personnel", ("personnel.create", "personnel.reactivate")),
         # V1 keeps every tier unrestricted.  The extension point remains typed.
         CapacityDefinition("devices", "دستگاه فعال", "session", 0, 100_000, True, None, ("session.admission",)),
+        CapacityDefinition("import_rows_per_file", "ردیف هر فایل اکسل", "row", 0, 10_000_000, True, "import.xlsx", ("client.import",)),
     )
 }
 
 SUBSCRIPTION_CAPABILITIES = frozenset(CAPABILITY_REGISTRY)
 SUBSCRIPTION_CAPACITIES = frozenset(CAPACITY_REGISTRY)
+
+# Missing legacy rows default to the free-plan ceiling. VIP is explicit None.
+IMPORT_ROW_LIMITS: dict[str, int | None] = {
+    "free": 200,
+    "starter": 500,
+    "personal": 1000,
+    "pro": 5000,
+    "vip": None,
+}
+LEGACY_IMPORT_ROW_LIMIT = 200
+
+
+def default_import_rows(plan_id: str | None) -> int | None:
+    if plan_id in IMPORT_ROW_LIMITS:
+        return IMPORT_ROW_LIMITS[plan_id]
+    return LEGACY_IMPORT_ROW_LIMIT
 
 
 def registry_payload() -> dict[str, Any]:
@@ -139,4 +156,6 @@ def normalize_legacy_policy(features: dict[str, Any], limits: dict[str, Any]) ->
     if "catalog_items" not in limits:
         # Before Commercial V1 the catalog shared the inventory ceiling.
         normalized_limits["catalog_items"] = normalized_limits["inventory_items"]
+    if "import_rows_per_file" not in limits:
+        normalized_limits["import_rows_per_file"] = LEGACY_IMPORT_ROW_LIMIT
     return normalized_features, normalized_limits

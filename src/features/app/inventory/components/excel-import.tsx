@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { CheckCircledIcon, DownloadIcon, FileIcon, UploadIcon } from "@radix-ui/react-icons";
 import { Box, Callout, Card, Flex, Progress, Table, Text } from "@radix-ui/themes";
 import { Button } from "@/shared/ui/button/button";
-import { downloadImportTemplate, importProductRows, parseProductWorkbook, type ImportRow } from "../services/excel-import.service";
+import { downloadImportTemplate, fingerprintImportFile, importProductRows, lastImportedFingerprint, parseProductWorkbook, rememberImportedFingerprint, type ImportCommitResult, type ImportProgress, type ImportRow } from "../services/excel-import.service";
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import { PageGuide } from "@/features/app/layout/page-guide";
 
@@ -13,14 +13,22 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
   const [fileName, setFileName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(0);
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [complete, setComplete] = useState(false);
+  const [summary, setSummary] = useState<ImportCommitResult | null>(null);
+  const [sameFileWarning, setSameFileWarning] = useState(false);
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
   const invalid = rows.filter((row) => row.errors.length > 0).length;
 
   const choose = async (file?: File) => {
     if (!file) return;
-    setBusy(true); setError(null); setRows([]); setDone(0); setComplete(false); setFileName(file.name);
-    try { setRows(await parseProductWorkbook(file)); }
+    setBusy(true); setError(null); setRows([]); setProgress(null); setComplete(false); setSummary(null); setFileName(file.name); setSameFileWarning(false);
+    try {
+      const digest = await fingerprintImportFile(file);
+      setFingerprint(digest);
+      setSameFileWarning(digest === lastImportedFingerprint());
+      setRows(await parseProductWorkbook(file));
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : "خواندن فایل انجام نشد"); }
     finally { setBusy(false); }
   };
@@ -30,12 +38,19 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
     importing.current = true;
     setBusy(true); setError(null);
     try {
-      await importProductRows(rows, setDone); setComplete(true); syncService.schedule();
-    } catch (cause) { setError(`${done.toLocaleString("fa-IR")} ردیف ذخیره شد. ${cause instanceof Error ? cause.message : "ورود متوقف شد"}`); }
+      const result = await importProductRows(rows, setProgress);
+      setSummary(result);
+      setComplete(true);
+      if (fingerprint) rememberImportedFingerprint(fingerprint);
+      if (result.created > 0) syncService.schedule();
+    } catch (cause) {
+      const saved = progress?.done ?? 0;
+      setError(`${saved.toLocaleString("fa-IR")} ردیف پردازش شد. ${cause instanceof Error ? cause.message : "ورود متوقف شد"}`);
+    }
     finally { importing.current = false; setBusy(false); }
   };
 
-  const reset = () => { setRows([]); setFileName(""); setDone(0); setComplete(false); setError(null); if (input.current) input.current.value = ""; };
+  const reset = () => { setRows([]); setFileName(""); setProgress(null); setComplete(false); setSummary(null); setError(null); setSameFileWarning(false); setFingerprint(null); if (input.current) input.current.value = ""; };
 
   return (
     <Box dir="rtl" className="space-y-6">
@@ -55,13 +70,14 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
           {fileName && <Text size="2" color="gray">{fileName}</Text>}
         </Flex>
       </Card>
+      {sameFileWarning && <Callout.Root color="amber"><Callout.Text>این همان فایلی است که قبلاً وارد کرده‌اید. کالاهای هم‌نام دوباره ساخته نمی‌شوند و در پایان به‌عنوان تکراری شمرده می‌شوند.</Callout.Text></Callout.Root>}
       {error && <Callout.Root color="red"><Callout.Text>{error}</Callout.Text></Callout.Root>}
       {rows.length > 0 && !complete && <Card size="3">
         <Flex justify="between" align="center" gap="3" wrap="wrap"><Box><Text weight="bold">پیش‌نمایش {rows.length.toLocaleString("fa-IR")} ردیف</Text><Text as="div" size="2" color={invalid ? "red" : "green"}>{invalid ? `${invalid.toLocaleString("fa-IR")} ردیف نیاز به اصلاح دارد` : "همه ردیف‌ها معتبرند"}</Text></Box><Flex gap="2"><Button variant="soft" onClick={reset}>فایل دیگر</Button><Button disabled={invalid > 0} loading={busy} onClick={() => void commit()}>ورود محصولات</Button></Flex></Flex>
-        {busy && <Box mt="4"><Progress value={rows.length ? done / rows.length * 100 : 0} /><Text size="2">{done.toLocaleString("fa-IR")} از {rows.length.toLocaleString("fa-IR")}</Text></Box>}
+        {busy && progress && <Box mt="4"><Progress value={progress.total ? progress.done / progress.total * 100 : 0} /><Text size="2">{progress.batches > 0 ? `دسته ${progress.batch.toLocaleString("fa-IR")} از ${progress.batches.toLocaleString("fa-IR")} — ` : ""}{progress.done.toLocaleString("fa-IR")} از {progress.total.toLocaleString("fa-IR")}</Text></Box>}
         <Box mt="4" className="max-h-96 overflow-auto"><Table.Root><Table.Header><Table.Row><Table.ColumnHeaderCell>ردیف</Table.ColumnHeaderCell><Table.ColumnHeaderCell>نام</Table.ColumnHeaderCell><Table.ColumnHeaderCell>تعداد</Table.ColumnHeaderCell><Table.ColumnHeaderCell>قیمت</Table.ColumnHeaderCell><Table.ColumnHeaderCell>وضعیت</Table.ColumnHeaderCell></Table.Row></Table.Header><Table.Body>{rows.map((row) => <Table.Row key={row.row}><Table.Cell>{row.row}</Table.Cell><Table.Cell>{row.name || "—"}</Table.Cell><Table.Cell>{row.quantity}</Table.Cell><Table.Cell>{row.price.toLocaleString("fa-IR")}</Table.Cell><Table.Cell><Text color={row.errors.length ? "red" : "green"}>{row.errors.join("؛ ") || "آماده"}</Text></Table.Cell></Table.Row>)}</Table.Body></Table.Root></Box>
       </Card>}
-      {complete && <Callout.Root color="green"><CheckCircledIcon /><Callout.Text>{done.toLocaleString("fa-IR")} محصول روی دستگاه ذخیره شد و برای همگام‌سازی آماده است.</Callout.Text><Button mt="3" variant="soft" onClick={reset}>ورود فایل دیگر</Button></Callout.Root>}
+      {complete && summary && <Callout.Root color="green"><CheckCircledIcon /><Callout.Text>{`${summary.created.toLocaleString("fa-IR")} کالا ثبت شد، ${summary.updated.toLocaleString("fa-IR")} به‌روزرسانی شد، ${summary.duplicate.toLocaleString("fa-IR")} تکراری رد شد.`}</Callout.Text><Button mt="3" variant="soft" onClick={reset}>ورود فایل دیگر</Button></Callout.Root>}
     </Box>
   );
 }

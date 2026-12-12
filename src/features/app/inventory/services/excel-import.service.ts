@@ -3,6 +3,7 @@ import { barcodeRepository } from "@/features/barcode/services/barcode-repositor
 import { accessState } from "@/shared/access/access-state";
 import type { Product } from "../types";
 import { createProductInitialValues } from "../form/product-form.initial";
+import { inventoryRepository } from "./inventory.repository";
 import { inventoryService } from "./inventory-service";
 import { MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE } from "../domain/inventory-quantity";
 import {
@@ -14,9 +15,43 @@ import {
 
 export const IMPORT_HEADERS = ["نام محصول", "تعداد", "قیمت فروش", "قیمت خرید", "توضیحات", "یادداشت", "بارکد اصلی"] as const;
 const LEGACY_PRICE_HEADER = "قیمت";
-export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
-export const IMPORT_MAX_ROWS = 1000;
+export const IMPORT_MAX_BYTES = 20 * 1024 * 1024;
 const CHUNK_SIZE = 50;
+const LAST_IMPORT_FINGERPRINT_KEY = "excelImport:v1:lastFingerprint";
+
+export type ImportProgress = { done: number; total: number; batch: number; batches: number };
+export type ImportCommitResult = { created: number; updated: number; duplicate: number; batches: number };
+
+export function importRowLimit(): number | null {
+  const limit = accessState.entitlement()?.limits.import_rows_per_file;
+  if (typeof limit !== "number" && limit !== null) {
+    throw new Error("سقف ورود گروهی برای طرح شما مشخص نیست. اتصال را بررسی کنید و دوباره تلاش کنید.");
+  }
+  if (limit !== null && (!Number.isSafeInteger(limit) || limit < 0)) {
+    throw new Error("سقف ورود گروهی برای طرح شما مشخص نیست. اتصال را بررسی کنید و دوباره تلاش کنید.");
+  }
+  return limit;
+}
+
+export function importNameKey(value: string) {
+  return value.normalize("NFC").replace(/\s+/g, " ").trim().toLocaleLowerCase("fa");
+}
+
+export function partitionImportRows(rows: ImportRow[], existingNames: Iterable<string>) {
+  const known = new Set(Array.from(existingNames, importNameKey).filter(Boolean));
+  const fresh: ImportRow[] = [];
+  let duplicate = 0;
+  for (const row of rows) {
+    const key = importNameKey(row.name);
+    if (!key || known.has(key)) {
+      duplicate += 1;
+      continue;
+    }
+    known.add(key);
+    fresh.push(row);
+  }
+  return { fresh, duplicate };
+}
 
 export type ImportRow = { row: number; name: string; quantity: number; price: number; salePrice: number | null; purchasePrice: number | null; description: string; note: string; barcode: string; errors: string[] };
 
@@ -51,7 +86,7 @@ function textValue(cell: { value: unknown; hyperlinkId?: number } | undefined, e
 
 export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
   if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("فقط فایل xlsx پذیرفته می‌شود");
-  if (file.size > IMPORT_MAX_BYTES) throw new Error("حجم فایل نباید بیشتر از ۵ مگابایت باشد");
+  if (file.size > IMPORT_MAX_BYTES) throw new Error("حجم فایل نباید بیشتر از ۲۰ مگابایت باشد");
   const [{ fromBlob, loadWorkbook }, { getSheetByIndex }, { getCell, getMaxRow }] = await Promise.all([
     import("@office-kit/xlsx/io"), import("@office-kit/xlsx/workbook"), import("@office-kit/xlsx/worksheet"),
   ]);
@@ -66,7 +101,11 @@ export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
   const allowed = new Set<string>([...IMPORT_HEADERS, LEGACY_PRICE_HEADER]);
   if (headers.some((header) => !allowed.has(header)) || new Set(headers).size !== headers.length) throw new Error("ستون‌های فایل تکراری یا ناشناخته هستند");
   const maxRow = getMaxRow(sheet);
-  if (maxRow - 1 > IMPORT_MAX_ROWS) throw new Error(`حداکثر ${IMPORT_MAX_ROWS} ردیف قابل ورود است`);
+  const rowLimit = importRowLimit();
+  const rowCount = Math.max(0, maxRow - 1);
+  if (rowLimit !== null && rowCount > rowLimit) {
+    throw new Error(`حداکثر ${rowLimit.toLocaleString("fa-IR")} ردیف در هر فایل برای طرح شما قابل ورود است`);
+  }
   const rows: ImportRow[] = [];
   for (let row = 2; row <= maxRow; row += 1) {
     const errors: string[] = [];
@@ -127,20 +166,48 @@ async function validateBarcodeBatch(rows: ImportRow[]) {
   }
 }
 
-export async function importProductRows(rows: ImportRow[], onProgress?: (done: number) => void) {
+export async function fingerprintImportFile(file: File) {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function lastImportedFingerprint() {
+  try {
+    return sessionStorage.getItem(LAST_IMPORT_FINGERPRINT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberImportedFingerprint(fingerprint: string) {
+  try {
+    sessionStorage.setItem(LAST_IMPORT_FINGERPRINT_KEY, fingerprint);
+  } catch {
+    // Private browsing can reject sessionStorage. The in-page warning still covers this session.
+  }
+}
+
+export async function importProductRows(rows: ImportRow[], onProgress?: (progress: ImportProgress) => void): Promise<ImportCommitResult> {
   accessState.requireTool("import");
-  await validateBarcodeBatch(rows);
-  let done = 0;
-  for (let offset = 0; offset < rows.length; offset += CHUNK_SIZE) {
-    const sourceRows = rows.slice(offset, offset + CHUNK_SIZE);
-    const created = await inventoryService.createMany(
+  const existing = await inventoryRepository.getAll();
+  const { fresh, duplicate } = partitionImportRows(rows, existing.filter((product) => !product.deleted_at).map((product) => product.custom_label || product.catalog_product?.name || ""));
+  await validateBarcodeBatch(fresh);
+  const batches = fresh.length === 0 ? 0 : Math.ceil(fresh.length / CHUNK_SIZE);
+  let created = 0;
+  let batch = 0;
+  for (let offset = 0; offset < fresh.length; offset += CHUNK_SIZE) {
+    const sourceRows = fresh.slice(offset, offset + CHUNK_SIZE);
+    batch += 1;
+    const saved = await inventoryService.createMany(
       sourceRows.map(toProduct),
       sourceRows.map((row) => row.barcode
         ? [{ value: row.barcode, source: "manufacturer" as const, meaning: "unit" as const, scanQuantity: 1 }]
         : []),
     );
-    done += created.length; onProgress?.(done);
+    created += saved.length;
+    onProgress?.({ done: created + duplicate, total: rows.length, batch, batches });
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
   }
-  return done;
+  if (fresh.length === 0) onProgress?.({ done: duplicate, total: rows.length, batch: 0, batches: 0 });
+  return { created, updated: 0, duplicate, batches };
 }
