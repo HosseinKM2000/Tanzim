@@ -126,5 +126,36 @@ def test_integration_auth_and_subscription_management(monkeypatch):
         )
         assert notif.status_code == 200
         assert notif.json()["created_count"] == 1
+        assert notif.json()["missing_user_ids"] == []
+
+        missing = client.post(
+            "/api/integration/shagerd/notifications",
+            headers=hdr,
+            json={
+                "title": "اعلان برای کاربر حذف‌شده",
+                "body": "نباید ۵۰۰ شود.",
+                "kind": "warning",
+                "user_ids": [276],
+            },
+        )
+        assert missing.status_code == 404
+        detail = missing.json()["detail"]
+        assert detail["code"] == "TARGET_USERS_NOT_FOUND"
+        assert detail["missing_user_ids"] == [276]
+
+        partial = client.post(
+            "/api/integration/shagerd/notifications",
+            headers=hdr,
+            json={
+                "title": "اعلان مخلوط",
+                "body": "فقط کاربرهای موجود ثبت شوند.",
+                "kind": "info",
+                "user_ids": [owner_id, 276],
+            },
+        )
+        assert partial.status_code == 200
+        body = partial.json()
+        assert body["created_count"] == 1
+        assert body["missing_user_ids"] == [276]
     finally:
         app.dependency_overrides.clear()
