@@ -12,7 +12,7 @@ from sqlalchemy import text
 from .database import engine
 from .exceptions import global_exception_handler
 from .services.logging_service import send_telewhat_alert
-from .routers import admin, auth, categories, dashboard, plans, backup, industries, products, inventory, export, transactions, custom_products, catalog_products, catalog_reference, sync, labels, personnel, files, media, invoices, imports, counterparties, taxonomy, logs, profiles, notifications, support, integration_shagerd
+from .routers import admin, android_update, auth, categories, dashboard, plans, backup, industries, products, inventory, export, transactions, custom_products, catalog_products, catalog_reference, sync, labels, personnel, files, media, invoices, imports, counterparties, taxonomy, logs, profiles, notifications, support, integration_shagerd
 
 
 logger = logging.getLogger("tanzim.api")
@@ -120,6 +120,7 @@ app.include_router(profiles.router, prefix=api)
 app.include_router(notifications.router, prefix=api)
 app.include_router(support.router, prefix=api)
 app.include_router(integration_shagerd.router, prefix=api)
+app.include_router(android_update.router, prefix=api)
 
 
 @app.get("/api/health")

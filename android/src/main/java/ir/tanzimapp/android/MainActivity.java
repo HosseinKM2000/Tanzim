@@ -45,6 +45,11 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.Constraints;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
 
 import org.json.JSONObject;
 
@@ -57,6 +62,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -148,6 +154,27 @@ public class MainActivity extends AppCompatActivity {
         }
 
         checkForAppUpdate();
+        scheduleBackgroundUpdateChecks();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        checkForAppUpdate();
+    }
+
+    private void scheduleBackgroundUpdateChecks() {
+        Constraints constraints = new Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build();
+        PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(UpdateCheckWorker.class, 6, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build();
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "tanzim-android-update",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        );
     }
 
     private void bindViews() {
@@ -200,6 +227,11 @@ public class MainActivity extends AppCompatActivity {
         settings.setLoadWithOverviewMode(true);
         settings.setSupportZoom(false);
         settings.setCacheMode(isNetworkAvailable() ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        String agent = settings.getUserAgentString();
+        if (agent == null || !agent.contains("TanzimAndroid/")) {
+            settings.setUserAgentString((agent == null ? "" : agent) + " TanzimAndroid/" + BuildConfig.VERSION_CODE);
+        }
+        webView.addJavascriptInterface(new TanzimShell(), "TanzimShell");
 
         android.content.SharedPreferences prefs = getSharedPreferences("tanzim_shell_prefs", MODE_PRIVATE);
         int lastVersion = prefs.getInt("last_webview_version_code", -1);
@@ -534,5 +566,17 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         executor.shutdownNow();
+    }
+
+    public static class TanzimShell {
+        @android.webkit.JavascriptInterface
+        public int getVersionCode() {
+            return BuildConfig.VERSION_CODE;
+        }
+
+        @android.webkit.JavascriptInterface
+        public String getVersionName() {
+            return BuildConfig.VERSION_NAME;
+        }
     }
 }

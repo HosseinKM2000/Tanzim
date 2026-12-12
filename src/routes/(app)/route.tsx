@@ -6,6 +6,7 @@ import ConnectionStatus from "@/features/app/layout/connection-status";
 import DesktopSidebar from "@/features/app/layout/desktop-sidebar";
 import { PermissionOnboardingCard } from "@/features/permissions/components/permission-onboarding-card";
 import { InteractiveGuidedTour } from "@/features/onboarding/guided-tour";
+import { AndroidUpdateBanner } from "@/features/android-update/android-update-banner";
 
 import { accessState } from "@/shared/access/access-state";
 import { isAuthenticated as hasAuthToken } from "@/shared/api/token-store";
@@ -70,6 +71,7 @@ function ProtectedLayout() {
             data-scroll-restoration-id="app-shell"
             className="app-shell-content app-route-transition min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
           >
+            <AndroidUpdateBanner />
             <PermissionOnboardingCard active={showOperationalNav} />
             <Outlet />
           </main>
