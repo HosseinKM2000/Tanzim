@@ -1,4 +1,3 @@
-import base64
 import hashlib
 import hmac
 import time
@@ -17,10 +16,12 @@ from ..models import Invoice, Store
 from ..services.jalali_date import format_jalali_datetime
 from ..services.invoice_service import invoice_record
 from ..services.ocr_service import (
+    OCR_MAX_PAGES,
+    decode_invoice_image,
     get_sample_invoice_result,
     match_products_to_inventory,
     parse_ocr_text,
-    request_dongi_ocr,
+    read_invoice_images,
 )
 from ..services.store_authorization import StorePermission, effective_permissions
 from ..services.store_service import active_store_context
@@ -69,8 +70,9 @@ def get_invoice(invoice_id: int, current_user: CurrentProductReader, db: DbSessi
 
 class InvoiceOcrRequest(BaseModel):
     sample: bool = False
-    image_base64: str | None = Field(default=None, max_length=8_400_000)
-    image: str | None = Field(default=None, max_length=8_400_000)
+    image_base64: str | None = Field(default=None, max_length=12_000_000)
+    image: str | None = Field(default=None, max_length=12_000_000)
+    images_base64: list[str] | None = Field(default=None, max_length=OCR_MAX_PAGES)
     markdown: str | None = Field(default=None, max_length=100_000)
     currency_preference: str = "auto"
     currency: str | None = None
@@ -93,22 +95,26 @@ def process_invoice_ocr(
     if payload.sample:
         return get_sample_invoice_result(db, current_user.store_id)
 
-    raw_image = payload.image_base64 or payload.image
+    raw_images = list(payload.images_base64 or [])
+    if not raw_images and (payload.image_base64 or payload.image):
+        raw_images = [payload.image_base64 or payload.image or ""]
+    if any(len(item) > 12_000_000 for item in raw_images):
+        raise HTTPException(413, detail="OCR_IMAGE_TOO_LARGE")
     currency_pref = payload.currency or payload.currency_preference
+    image_bytes = b""
+    duration_ms = 0
 
     if payload.markdown:
-        raw_text = payload.markdown
-    elif raw_image:
-        image_data = raw_image
-        if "," in image_data:
-            image_data = image_data.split(",", 1)[1]
+        parsed = parse_ocr_text(payload.markdown, currency_preference=currency_pref, invoice_type=payload.invoice_type)
+    elif raw_images:
         try:
-            image_bytes = base64.b64decode(image_data, validate=True)
-        except Exception:
-            raise HTTPException(400, detail="INVALID_BASE64_IMAGE")
-        if not (image_bytes.startswith(b"\xff\xd8\xff") or image_bytes.startswith(b"\x89PNG\r\n\x1a\n") or
-                (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")):
-            raise HTTPException(422, detail="تصویر باید JPEG، PNG یا WebP باشد.")
+            images = [decode_invoice_image(item) for item in raw_images[:OCR_MAX_PAGES]]
+        except ValueError as exc:
+            code = str(exc)
+            status = 413 if code == "OCR_IMAGE_TOO_LARGE" else 422 if "FORMAT" in code else 400
+            detail = "تصویر باید JPEG، PNG یا WebP باشد." if "FORMAT" in code else code
+            raise HTTPException(status, detail=detail) from None
+        image_bytes = images[0]
         try:
             from ..services.logging_service import notify_ocr_started
             notify_ocr_started(
@@ -120,8 +126,10 @@ def process_invoice_ocr(
                 currency_pref=currency_pref,
             )
             started_ocr = time.perf_counter()
-            raw_text = request_dongi_ocr(image_bytes, invoice_type=payload.invoice_type)
+            parsed = read_invoice_images(images, invoice_type=payload.invoice_type, currency_preference=currency_pref)
             duration_ms = round((time.perf_counter() - started_ocr) * 1000)
+        except TimeoutError:
+            raise HTTPException(504, detail="خواندن تصویر بیش از حد طول کشید. لطفاً دوباره تلاش کنید.") from None
         except RuntimeError as exc:
             try:
                 from ..services.logging_service import send_shagerd_telegram_alert
@@ -146,12 +154,10 @@ def process_invoice_ocr(
             raise HTTPException(502, detail="خواندن تصویر ممکن نشد؛ دوباره تلاش کنید.") from None
     else:
         raise HTTPException(400, detail="IMAGE_OR_SAMPLE_REQUIRED")
-
-    parsed = parse_ocr_text(raw_text, currency_preference=currency_pref)
     parsed["lines"] = match_products_to_inventory(
         db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
     )
-    if raw_image:
+    if image_bytes:
         try:
             from ..services.logging_service import notify_ocr_completed, record_app_log
             notify_ocr_completed(

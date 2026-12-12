@@ -1,4 +1,3 @@
-import base64
 import json
 import time
 import uuid
@@ -10,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from ..config import settings
 from ..deps import CurrentProductReader, DbSession, require_capability
-from ..services.ocr_service import match_products_to_inventory, parse_ocr_text, request_dongi_ocr
+from ..services.ocr_service import OCR_MAX_PAGES, decode_invoice_image, match_products_to_inventory, read_invoice_images
 from ..services.store_authorization import StorePermission, effective_permissions
 from ..services.store_service import active_store_context
 
@@ -19,7 +18,8 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 
 
 class ProductOcrRequest(BaseModel):
-    image_base64: str = Field(min_length=16, max_length=8_400_000)
+    image_base64: str | None = Field(default=None, max_length=12_000_000)
+    images_base64: list[str] | None = Field(default=None, max_length=OCR_MAX_PAGES)
     currency_preference: str = Field(default="auto", pattern="^(auto|toman|rial)$")
     invoice_type: Literal["purchase", "sale"] = "purchase"
 
@@ -37,21 +37,19 @@ def process_product_import_ocr(
     if not settings.DONGI_OCR_TOKEN:
         raise HTTPException(503, detail="OCR_PROVIDER_NOT_CONFIGURED")
 
-    encoded = payload.image_base64.split(",", 1)[-1]
-    try:
-        image_bytes = base64.b64decode(encoded, validate=True)
-    except Exception:
-        raise HTTPException(400, detail="INVALID_BASE64_IMAGE") from None
-    if len(image_bytes) > 6 * 1024 * 1024:
+    encoded_images = list(payload.images_base64 or [])
+    if payload.image_base64:
+        encoded_images.insert(0, payload.image_base64)
+    if not encoded_images:
+        raise HTTPException(400, detail="IMAGE_REQUIRED")
+    if any(len(item) > 12_000_000 for item in encoded_images):
         raise HTTPException(413, detail="OCR_IMAGE_TOO_LARGE")
-    if not (
-        image_bytes.startswith(b"\xff\xd8\xff")
-        or image_bytes.startswith(b"\x89PNG\r\n\x1a\n")
-        or (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")
-    ):
-        raise HTTPException(422, detail="OCR_IMAGE_FORMAT_UNSUPPORTED")
     try:
-        import time
+        images = [decode_invoice_image(item) for item in encoded_images[:OCR_MAX_PAGES]]
+    except ValueError as exc:
+        raise HTTPException(413 if str(exc) == "OCR_IMAGE_TOO_LARGE" else 422 if "FORMAT" in str(exc) else 400, detail=str(exc)) from None
+    image_bytes = images[0]
+    try:
         from ..services.logging_service import notify_ocr_completed, notify_ocr_started
 
         notify_ocr_started(
@@ -63,12 +61,12 @@ def process_product_import_ocr(
             currency_pref=payload.currency_preference,
         )
         t0 = time.perf_counter()
-        raw_text = request_dongi_ocr(image_bytes, invoice_type=payload.invoice_type)
+        parsed = read_invoice_images(images, invoice_type=payload.invoice_type, currency_preference=payload.currency_preference)
         elapsed = time.perf_counter() - t0
+    except TimeoutError:
+        raise HTTPException(504, detail="خواندن تصویر بیش از حد طول کشید. لطفاً دوباره تلاش کنید.") from None
     except RuntimeError:
         raise HTTPException(502, detail="OCR_PROVIDER_UNAVAILABLE") from None
-
-    parsed = parse_ocr_text(raw_text, currency_preference=payload.currency_preference)
     parsed["lines"] = match_products_to_inventory(
         db, current_user.store_id, parsed.get("lines", []), invoice_type=payload.invoice_type
     )
@@ -89,7 +87,7 @@ def process_product_import_ocr(
                         "invoice_type": payload.invoice_type,
                         "currency_preference": payload.currency_preference,
                         "duration_sec": round(elapsed, 3),
-                        "raw_text": raw_text,
+                        "page_count": len(images),
                         "parsed": parsed,
                     },
                     ensure_ascii=False,

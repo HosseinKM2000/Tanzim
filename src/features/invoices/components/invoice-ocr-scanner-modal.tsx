@@ -3,6 +3,7 @@ import type { Product } from "@/features/app/inventory/types";
 import {
   compressImageForOcr,
   invoiceOcrService,
+  ocrTotalsMismatch,
   type OcrInvoiceResult,
   type OcrLineItem,
 } from "../invoice-ocr.service";
@@ -114,13 +115,13 @@ export function InvoiceOcrScannerModal({
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
       setStepIndex(OCR_STEPS.length - 1);
 
-      if (!result.quality?.ok || !result.lines || result.lines.length === 0) {
+      if (!result.lines || result.lines.length === 0) {
         throw new Error(result.quality?.message || "جدول اقلام فاکتور یافت نشد. لطفاً عکس واضح‌تری ارسال فرمایید.");
       }
 
       setOcrResult(result);
       setReviewLines(result.lines);
-      setSupplierName(result.supplier_name || "");
+      setSupplierName((invoiceType === "sale" ? result.buyer_name || result.supplier_name : result.supplier_name) || "");
       setPhase("review");
     } catch (err: unknown) {
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
@@ -492,6 +493,10 @@ export function InvoiceOcrScannerModal({
         {phase === "review" && (
           <Box>
             <Flex direction="column" gap="4">
+              {ocrResult && ocrTotalsMismatch(ocrResult) ? (
+                <Text size="2" color="amber">جمع ردیف‌ها با جمع کل فاکتور یکی نیست. پیش از ثبت، قیمت‌ها را بررسی کنید.</Text>
+              ) : null}
+              {ocrResult?.quality.warnings?.length ? <Text size="2" color="amber">{ocrResult.quality.warnings.join(" · ")}</Text> : null}
               {/* Metadata strip */}
               <Box
                 p="3"
@@ -504,7 +509,7 @@ export function InvoiceOcrScannerModal({
                 <Flex justify="between" align="center" wrap="wrap" gap="2">
                   <Flex align="center" gap="2">
                     <Text size="2" color="gray">
-                      طرف حساب / فروشنده:
+                      {invoiceType === "sale" ? "خریدار:" : "طرف حساب / فروشنده:"}
                     </Text>
                     <input
                       type="text"
@@ -646,9 +651,13 @@ export function InvoiceOcrScannerModal({
                                 fontWeight: 600,
                               }}
                             />
-                            {line.verified && (
+                            {line.verified && !line.needs_review ? (
                               <Text size="1" color="green" style={{ display: "block", marginTop: "2px" }}>
-                                ✓ تراز ریاضی
+                                ✓ تراز ریاضی · اطمینان {Math.round((line.confidence ?? 0) * 100).toLocaleString("fa-IR")}٪
+                              </Text>
+                            ) : (
+                              <Text size="1" color="amber" style={{ display: "block", marginTop: "2px" }}>
+                                نیازمند بررسی{line.review_reasons?.length ? ` — ${line.review_reasons.join("، ")}` : ""}
                               </Text>
                             )}
                           </td>
