@@ -1,14 +1,20 @@
-import type { AppRelease, AppUpdateSnapshot } from "../types";
+import type { AppRelease, AppUpdateSnapshot, AppUpdateStatus } from "../types";
 import { activateWhenSafe, type UpdateDeferral } from "./update-safety";
 
 const listeners = new Set<() => void>();
 let registration: ServiceWorkerRegistration | null = null;
 let initialized = false;
 let activation: (() => void) | null = null;
+let stopPolling: (() => void) | null = null;
+
+export const APP_UPDATE_POLL_MS = 30 * 60 * 1000;
+
+const currentBuildId = import.meta.env.VITE_BUILD_ID ?? "";
 
 let snapshot: AppUpdateSnapshot = {
   status: "idle",
-  currentVersion: import.meta.env.VITE_APP_VERSION ?? "0.12.0",
+  currentVersion: import.meta.env.VITE_APP_VERSION ?? "0.13.0",
+  currentBuildId,
   release: null,
   lastCheckedAt: null,
   canInstall: false,
@@ -20,7 +26,7 @@ function emit(patch: Partial<AppUpdateSnapshot>) {
   listeners.forEach((listener) => listener());
 }
 
-function isNewerVersion(candidate: string, current: string) {
+export function isNewerVersion(candidate: string, current: string) {
   const parse = (value: string) => value.split(".").map((part) => Number.parseInt(part, 10) || 0);
   const next = parse(candidate);
   const active = parse(current);
@@ -28,6 +34,62 @@ function isNewerVersion(candidate: string, current: string) {
     if ((next[index] ?? 0) !== (active[index] ?? 0)) return (next[index] ?? 0) > (active[index] ?? 0);
   }
   return false;
+}
+
+export function releaseMatchesInstalled(
+  release: Pick<AppRelease, "version" | "build_id">,
+  installedVersion: string,
+  installedBuildId: string,
+) {
+  if (release.build_id && installedBuildId) return release.build_id === installedBuildId;
+  return !isNewerVersion(release.version, installedVersion);
+}
+
+export function resolveUpdateStatus(input: {
+  ready: boolean;
+  installing: boolean;
+  matchesInstalled: boolean;
+}): AppUpdateStatus {
+  if (input.installing) return input.ready ? "ready" : "installing";
+  if (input.ready) return "ready";
+  if (!input.matchesInstalled) return "checking";
+  return "current";
+}
+
+type UpdatePollTarget = {
+  document: {
+    visibilityState: DocumentVisibilityState;
+    addEventListener: (type: string, listener: () => void) => void;
+    removeEventListener: (type: string, listener: () => void) => void;
+  };
+  window: {
+    addEventListener: (type: string, listener: () => void) => void;
+    removeEventListener: (type: string, listener: () => void) => void;
+    setInterval: (handler: () => void, timeout: number) => number;
+    clearInterval: (id: number) => void;
+  };
+};
+
+export function bindUpdatePolling(
+  getRegistration: () => { update: () => Promise<unknown> } | null,
+  onWake: () => void,
+  target: UpdatePollTarget = { document, window } as UpdatePollTarget,
+) {
+  const tick = () => {
+    void getRegistration()?.update();
+    onWake();
+  };
+  const onVisibility = () => {
+    if (target.document.visibilityState === "visible") tick();
+  };
+  target.document.addEventListener("visibilitychange", onVisibility);
+  target.window.addEventListener("focus", tick);
+  const timer = target.window.setInterval(tick, APP_UPDATE_POLL_MS);
+  return () => {
+    target.document.removeEventListener("visibilitychange", onVisibility);
+    target.window.removeEventListener("focus", tick);
+    target.window.clearInterval(timer);
+  };
 }
 
 async function loadRelease() {
@@ -57,10 +119,15 @@ async function checkForUpdate() {
   try {
     const [release] = await Promise.all([loadRelease(), registration?.update()]);
     const ready = Boolean(activation);
+    const installing = Boolean(registration?.installing);
     emit({
       release,
       lastCheckedAt: new Date().toISOString(),
-      status: ready ? "ready" : isNewerVersion(release.version, snapshot.currentVersion) ? "checking" : "current",
+      status: resolveUpdateStatus({
+        ready,
+        installing,
+        matchesInstalled: releaseMatchesInstalled(release, snapshot.currentVersion, snapshot.currentBuildId),
+      }),
       canInstall: ready,
       error: null,
     });
@@ -88,12 +155,18 @@ export const appUpdateService = {
   initialize() {
     if (initialized) return;
     initialized = true;
+    if (typeof document !== "undefined" && typeof window !== "undefined") {
+      stopPolling = bindUpdatePolling(() => registration, () => { void checkForUpdate(); });
+    }
     void checkForUpdate();
   },
   checkForUpdate,
   activateUpdate,
   connectRegistration(value: ServiceWorkerRegistration) {
     registration = value;
+    if (value.installing && snapshot.status === "current") {
+      emit({ status: "installing", canInstall: Boolean(activation) });
+    }
   },
   notifyUpdateReady(callback: () => void) {
     activation = callback;
@@ -129,5 +202,21 @@ export const appUpdateService = {
   subscribe(listener: () => void) {
     listeners.add(listener);
     return () => listeners.delete(listener);
+  },
+  _resetForTests() {
+    stopPolling?.();
+    stopPolling = null;
+    initialized = false;
+    registration = null;
+    activation = null;
+    snapshot = {
+      status: "idle",
+      currentVersion: import.meta.env.VITE_APP_VERSION ?? "0.13.0",
+      currentBuildId,
+      release: null,
+      lastCheckedAt: null,
+      canInstall: false,
+      error: null,
+    };
   },
 };

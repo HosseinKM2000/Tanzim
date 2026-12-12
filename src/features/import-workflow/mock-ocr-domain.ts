@@ -13,6 +13,9 @@ export type ExtractedRow = {
   salePrice: string;
   purchasePrice: string;
   productId?: number;
+  confidence?: number;
+  needsReview?: boolean;
+  reviewReasons?: string[];
 };
 
 export type ReviewRow = ExtractedRow & {

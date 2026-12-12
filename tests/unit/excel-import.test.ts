@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { workbookToBytes } from "@office-kit/xlsx/io";
 import { addWorksheet, createWorkbook } from "@office-kit/xlsx/workbook";
 import { setCell } from "@office-kit/xlsx/worksheet";
 import { makeFormula } from "@office-kit/xlsx/cell";
-import { IMPORT_HEADERS, parseProductWorkbook } from "@/features/app/inventory/services/excel-import.service";
+import { IMPORT_HEADERS, IMPORT_MAX_BYTES, parseProductWorkbook, partitionImportRows, type ImportRow } from "@/features/app/inventory/services/excel-import.service";
+
+const entitlement = vi.hoisted(() => vi.fn(() => ({ limits: { import_rows_per_file: 5000 as number | null | undefined } })));
+
+vi.mock("@/shared/access/access-state", () => ({
+  accessState: { entitlement },
+}));
 
 async function workbookFile(row: unknown[]) {
   const workbook = createWorkbook();
@@ -52,6 +58,29 @@ describe("Excel product import", () => {
   it("rejects formulas instead of evaluating imported workbook content", async () => {
     const rows = await parseProductWorkbook(await workbookFile(["محصول", makeFormula("1+1", { cachedValue: 2 })]));
     expect(rows[0].errors).toContain("فرمول، پیوند و مقدار پیچیده مجاز نیست");
+  });
+
+  it("rejects files above the shared 20MB cap and denies an unknown row ceiling", async () => {
+    const file = await workbookFile(["کالا", 1, 10, ""]);
+    Object.defineProperty(file, "size", { value: IMPORT_MAX_BYTES + 1 });
+    await expect(parseProductWorkbook(file)).rejects.toThrow("۲۰ مگابایت");
+    entitlement.mockReturnValueOnce({ limits: {} as { import_rows_per_file?: number | null } });
+    await expect(parseProductWorkbook(await workbookFile(["کالا", 1, 10, ""]))).rejects.toThrow("مشخص نیست");
+  });
+
+  it("applies the plan row ceiling and reports duplicate names before create", async () => {
+    entitlement.mockReturnValueOnce({ limits: { import_rows_per_file: 1 } });
+    const workbook = createWorkbook();
+    const sheet = addWorksheet(workbook, "محصولات");
+    IMPORT_HEADERS.forEach((header, index) => setCell(sheet, 1, index + 1, header));
+    setCell(sheet, 2, 1, "اول"); setCell(sheet, 2, 2, 1);
+    setCell(sheet, 3, 1, "دوم"); setCell(sheet, 3, 2, 1);
+    const bytes = await workbookToBytes(workbook);
+    const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    await expect(parseProductWorkbook(new File([data], "products.xlsx"))).rejects.toThrow("حداکثر");
+
+    const row = (name: string): ImportRow => ({ row: 2, name, quantity: 1, price: 1, salePrice: 1, purchasePrice: null, description: "", note: "", barcode: "", errors: [] });
+    expect(partitionImportRows([row("کالا"), row("کالا"), row("نو")], ["کالا"])).toMatchObject({ duplicate: 2, fresh: [expect.objectContaining({ name: "نو" })] });
   });
 
   it("parses the supported 1,000-row ceiling within the performance budget", async () => {

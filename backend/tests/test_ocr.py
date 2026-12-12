@@ -179,7 +179,7 @@ def test_preprocess_invoice_image_resizes_large_photos():
     Image.new("RGB", (2400, 1600), color=(240, 240, 240)).save(buf, format="JPEG")
     processed = _preprocess_invoice_image(buf.getvalue())
     with Image.open(io.BytesIO(processed)) as out:
-        assert max(out.width, out.height) <= 1800
+        assert max(out.width, out.height) <= 2048
         assert out.format == "JPEG"
 
 
@@ -253,6 +253,64 @@ def test_parse_ocr_reconciles_zero_unit_price_from_line_total():
     assert parsed["lines"][0]["name_raw"] == "مبل راحتی ال هفت نفره"
     assert parsed["lines"][0]["unit_price"] == 15000000
     assert parsed["lines"][0]["line_total"] == 30000000
+
+
+def test_fix_price_scale_corrects_rial_and_shorthand_using_todays_totals():
+    from app.services.ocr_service import fix_price_scale
+
+    inflated = {
+        "printed_total": 245_780,
+        "calculated_total": 2_457_800,
+        "lines": [
+            {"name_raw": "رله فن", "quantity": 2, "unit_price": 1_228_900, "line_total": 2_457_800, "verified": True, "confidence": 0.96},
+        ],
+        "quality": {"warnings": []},
+        "review_reasons": [],
+    }
+    scaled = fix_price_scale(inflated)
+    assert scaled["lines"][0]["unit_price"] == 122_890
+    assert scaled["lines"][0]["line_total"] == 245_780
+    assert any("۱۰" in reason for reason in scaled["review_reasons"])
+
+    shorthand = {
+        "printed_total": 22_000,
+        "calculated_total": 22,
+        "lines": [
+            {"name_raw": "رله", "quantity": 1, "unit_price": 22, "line_total": 22, "verified": True, "confidence": 0.9},
+        ],
+        "quality": {"warnings": []},
+        "review_reasons": [],
+    }
+    repaired = fix_price_scale(shorthand)
+    assert repaired["lines"][0]["unit_price"] == 22_000
+    assert any("کوتاه" in reason for reason in repaired["review_reasons"])
+
+
+def test_parse_ocr_reads_barcode_and_sale_buyer():
+    md = """
+    خریدار: فروشگاه کمری
+    جمع کل: 85000
+    | ردیف | شرح کالا | بارکد | تعداد | فی | مبلغ کل |
+    | --- | --- | --- | --- | --- | --- |
+    | 1 | رله فن پراید | 6261234567890 | 1 | 85000 | 85000 |
+    """
+    parsed = parse_ocr_text(md, currency_preference="toman", invoice_type="sale")
+    assert parsed["buyer_name"] and "کمری" in parsed["buyer_name"]
+    assert parsed["lines"][0]["barcode"] == "6261234567890"
+    assert parsed["quality"]["ok"] is True
+
+
+def test_merge_ocr_pages_keeps_partial_lines():
+    from app.services.ocr_service import merge_ocr_pages
+
+    merged = merge_ocr_pages([
+        {"page": 1, "supplier_name": "پخش آریا", "lines": [{"name_raw": "لنت", "unit_price": 1000, "line_total": 1000, "verified": True, "confidence": 0.95}], "printed_total": None, "quality": {"warnings": []}, "review_reasons": []},
+        {"page": 2, "lines": [], "quality": {"warnings": ["صفحه ناخوانا"]}, "review_reasons": [], "printed_total": 1000},
+    ], ["صفحه ۳ خوانده نشد"])
+    assert merged["quality"]["ok"] is True
+    assert len(merged["lines"]) == 1
+    assert merged["lines"][0]["page"] == 1
+    assert any("صفحه" in warning for warning in merged["quality"]["warnings"])
 
 
 def test_notify_ocr_completed_includes_item_names(monkeypatch):

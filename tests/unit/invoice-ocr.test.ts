@@ -40,15 +40,17 @@ describe("Invoice OCR Service", () => {
       invoice_type: "purchase",
     });
 
-    expect(spy).toHaveBeenCalledWith("/invoices/ocr", {
+    expect(spy).toHaveBeenCalledWith("/invoices/ocr", expect.objectContaining({
       method: "POST",
+      signal: expect.any(AbortSignal),
       json: {
         image_base64: undefined,
-        sample: true,
+        images_base64: undefined,
         currency_preference: "toman",
         invoice_type: "purchase",
+        sample: true,
       },
-    });
+    }));
 
     expect(result.quality.ok).toBe(true);
     expect(result.supplier_name).toBe("پخش پیشرو");

@@ -16,7 +16,7 @@ import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { buildReviewRows, extractMockRows, summarizeReview, type ExtractedRow, type MockOcrScenario, type StockDirection } from "./mock-ocr-domain";
 import { isMockOcrCommitEnabled, isMockOcrVisible } from "./mock-ocr-flags";
 import { apiFetch } from "@/shared/api/client";
-import type { OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
+import { OCR_MAX_IMAGE_BYTES, OCR_MAX_PAGES, ocrTotalsMismatch, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
 import { extractProductRowsFromImage } from "./product-ocr.service";
 import { applyProductOcrStock, validateProductOcrStock } from "./product-ocr-stock";
 
@@ -37,7 +37,7 @@ export function ProductOcrImport() {
   const imageUrl = useRef<string | null>(null);
   const online = useOnline();
   const [preview, setPreview] = useState<string | null>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [scenario, setScenario] = useState<MockOcrScenario>("multiple");
   const [source, setSource] = useState<"image" | "mock" | null>(null);
   const [extracted, setExtracted] = useState<ExtractedRow[]>([]);
@@ -50,6 +50,7 @@ export function ProductOcrImport() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; success?: boolean } | null>(null);
+  const [ocrResult, setOcrResult] = useState<OcrInvoiceResult | null>(null);
 
   const rows = useMemo(() => buildReviewRows(extracted, products, new Set([...excluded, ...completed, ...uncertain])), [extracted, products, excluded, completed, uncertain]);
   const summary = summarizeReview(rows);
@@ -111,19 +112,23 @@ export function ProductOcrImport() {
 
   const chooseImage = (image?: File) => {
     if (!image || working.current) return;
-    if (!image.type.startsWith("image/") || image.size > 8 * 1024 * 1024) {
+    if (!image.type.startsWith("image/") || image.size > OCR_MAX_IMAGE_BYTES) {
       setStatus({ text: "یک فایل تصویر تا ۸ مگابایت انتخاب کنید." });
+      return;
+    }
+    if (files.length >= OCR_MAX_PAGES) {
+      setStatus({ text: "حداکثر ۵ صفحه برای هر فاکتور قابل خواندن است." });
       return;
     }
     if (imageUrl.current) URL.revokeObjectURL(imageUrl.current);
     imageUrl.current = URL.createObjectURL(image);
     setPreview(imageUrl.current);
-    setFile(image);
+    setFiles((current) => [...current, image].slice(0, OCR_MAX_PAGES));
     resetReview();
   };
 
   const extract = async (method: "image" | "mock") => {
-    if (working.current || (method === "image" && (!file || networkService.isOffline()))) return;
+    if (working.current || (method === "image" && (files.length === 0 || networkService.isOffline()))) return;
     working.current = true;
     setBusy(true);
     resetReview();
@@ -131,12 +136,18 @@ export function ProductOcrImport() {
       const account = captureSyncAccountContext();
       const raw = method === "mock"
         ? await extractMockRows(scenario)
-        : await extractProductRowsFromImage(file!, "auto", direction === "decrease" ? "sale" : "purchase");
+        : await extractProductRowsFromImage(files, "auto", direction === "decrease" ? "sale" : "purchase");
       assertSyncAccountCurrent(account);
       const inventory = await inventoryService.getAll({ include_hidden: false });
       assertSyncAccountCurrent(account);
       setProducts(inventory.filter(product => !product.deleted_at));
-      setExtracted(raw);
+      if (method === "image" && raw && typeof raw === "object" && "rows" in raw) {
+        setExtracted(raw.rows);
+        setOcrResult(raw.result);
+      } else {
+        setExtracted(raw as ExtractedRow[]);
+        setOcrResult(null);
+      }
       setSource(method);
     } catch (error) {
       setStatus({ text: userErrorMessage(error, "خواندن تصویر انجام نشد.") });
@@ -196,7 +207,7 @@ export function ProductOcrImport() {
             {preview ? <img src={preview} alt="پیش‌نمایش تصویر انتخاب‌شده" /> : <><ImageIcon width="32" height="32" aria-hidden="true" /><Text size="2">هنوز تصویری انتخاب نشده است</Text></>}
           </div>
           <input ref={camera} hidden type="file" accept="image/*" capture="environment" aria-label="تصویر دوربین" onChange={event => { chooseImage(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
-          <input ref={upload} hidden type="file" accept="image/*" aria-label="فایل تصویر" onChange={event => { chooseImage(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+          <input ref={upload} hidden type="file" accept="image/*" multiple aria-label="فایل تصویر" onChange={event => { Array.from(event.currentTarget.files ?? []).forEach(chooseImage); event.currentTarget.value = ""; }} />
           <Flex gap="2" wrap="wrap">
             <Button type="button" variant="soft" disabled={busy} onClick={() => camera.current?.click()}><CameraIcon /> گرفتن عکس</Button>
             <Button type="button" variant="soft" disabled={busy} onClick={() => upload.current?.click()}><UploadIcon /> بارگذاری تصویر</Button>
@@ -207,7 +218,8 @@ export function ProductOcrImport() {
         <Flex direction="column" gap="3">
           <Text weight="bold">استخراج نام، تعداد و قیمت</Text>
           <Text size="2" color="gray">{online ? "قیمت خوانده‌شده در ستون خرید قرار می‌گیرد و قابل اصلاح است." : "خواندن تصویر به اینترنت نیاز دارد."}</Text>
-          <Button type="button" loading={busy} disabled={!file || !online || locked} onClick={() => void extract("image")}><CameraIcon /> خواندن تصویر</Button>
+          <Text size="2" color="gray">{files.length ? `${files.length.toLocaleString("fa-IR")} صفحه انتخاب شده (حداکثر ۵)` : "هنوز صفحه‌ای انتخاب نشده است"}</Text>
+          <Button type="button" loading={busy} disabled={files.length === 0 || !online || locked} onClick={() => void extract("image")}><CameraIcon /> خواندن تصویر</Button>
           {isMockOcrVisible() && <Box className="mock-ocr-test-panel">
             <Text as="p" size="1" weight="bold">حالت آزمایشی — اطلاعات نمونه</Text>
             <Select.Root value={scenario} onValueChange={(value) => setScenario(value as MockOcrScenario)}>
@@ -221,6 +233,8 @@ export function ProductOcrImport() {
     </div>
 
     {status && <Callout.Root role="status" color={status.success ? "green" : "red"}><Callout.Text>{status.text}</Callout.Text></Callout.Root>}
+    {ocrResult && ocrTotalsMismatch(ocrResult) && <Callout.Root color="amber"><Callout.Text>{`جمع ردیف‌ها (${ocrResult.calculated_total.toLocaleString("fa-IR")}) با جمع کل فاکتور (${(ocrResult.printed_total ?? 0).toLocaleString("fa-IR")}) یکی نیست. قیمت‌ها را بررسی کنید.`}</Callout.Text></Callout.Root>}
+    {ocrResult?.quality.warnings?.length ? <Callout.Root color="amber"><Callout.Text>{ocrResult.quality.warnings.join(" · ")}</Callout.Text></Callout.Root> : null}
     {rows.length > 0 && <Card size="3">
       <Flex justify="between" align="center" gap="2" wrap="wrap">
         <Text weight="bold">بازبینی تغییرات موجودی</Text>
@@ -234,6 +248,8 @@ export function ProductOcrImport() {
           const readOnly = busy || done || unknown;
           return <div key={row.sourceId} className="ocr-review-row">
             <Flex justify="between" align="center" gap="2" wrap="wrap">
+              {row.needsReview ? <Badge color="amber">نیازمند بررسی{row.reviewReasons?.length ? ` — ${row.reviewReasons[0]}` : ""}</Badge> : null}
+              {typeof row.confidence === "number" ? <Badge color="gray">{`اطمینان ${Math.round(row.confidence * 100).toLocaleString("fa-IR")}٪`}</Badge> : null}
               <Badge color={unknown || (!row.excluded && (row.state === "INVALID" || row.state === "AMBIGUOUS")) ? "red" : "violet"}>
                 {done ? "ثبت شد" : unknown ? "نیازمند بررسی نتیجه" : row.excluded ? stateLabels.EXCLUDED : stateLabels[row.state]}
               </Badge>

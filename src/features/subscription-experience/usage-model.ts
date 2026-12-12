@@ -1,7 +1,7 @@
 import type { Entitlement } from "@/shared/access/access-state";
 import type { SubscriptionPlan } from "@/features/setting/types";
 
-export type UsageKey = "inventory_items" | "catalog_items" | "active_personnel" | "devices";
+export type UsageKey = "inventory_items" | "catalog_items" | "active_personnel" | "devices" | "import_rows_per_file";
 export type UsageMeter = {
   key: UsageKey;
   label: string;
@@ -58,7 +58,10 @@ export function suitableUpgrade(
     const candidateLimit = plan.limits[need.key];
     if (currentLimit == null || candidateLimit === undefined) return false;
     const capability = need.key === "inventory_items" ? "inventory.write"
-      : need.key === "catalog_items" ? "catalog.use" : need.key === "active_personnel" ? "personnel" : undefined;
+      : need.key === "catalog_items" ? "catalog.use"
+        : need.key === "active_personnel" ? "personnel"
+          : need.key === "import_rows_per_file" ? "import.xlsx"
+            : undefined;
     if (!capability || !plan.features[capability]) return false;
     return candidateLimit === null || candidateLimit > Math.max(need.used, currentLimit);
   }).sort((a, b) => a.price_toman! - b.price_toman!)[0];

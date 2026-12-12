@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from .entitlements import SUBSCRIPTION_CAPABILITIES, normalize_legacy_policy
+from .entitlements import IMPORT_ROW_LIMITS, SUBSCRIPTION_CAPABILITIES, normalize_legacy_policy
 
 
 # Plan behavior lives here as data. Callers check capabilities/limits instead
@@ -85,6 +85,9 @@ for _definition in PLAN_CATALOG.values():
     _definition["capabilities"], _definition["limits"] = normalize_legacy_policy(
         _definition["capabilities"], _definition["limits"]
     )
+
+for _plan_id, _definition in PLAN_CATALOG.items():
+    _definition["limits"]["import_rows_per_file"] = IMPORT_ROW_LIMITS[_plan_id]
 
 # TZ-V1-02B1 approves only the invoice allocation. Other observed allocations
 # remain compatibility data until their own commercial decision is accepted.
