@@ -35,4 +35,15 @@ describe("app update notifications", () => {
   it("does not notify when the installed release is current", () => {
     expect(notificationService.deriveUpdate(state("current"))).toEqual([]);
   });
+
+  it("marks forced releases as critical even before the worker is ready", () => {
+    const forced = state("checking");
+    forced.release = { ...forced.release!, force: true, priority: "critical" };
+    expect(notificationService.deriveUpdate(forced)).toEqual([
+      expect.objectContaining({
+        severity: "critical",
+        title: "بروزرسانی اجباری تنظیم",
+      }),
+    ]);
+  });
 });

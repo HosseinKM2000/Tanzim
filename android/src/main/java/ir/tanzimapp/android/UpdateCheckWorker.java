@@ -47,17 +47,19 @@ public class UpdateCheckWorker extends Worker {
             if (remoteCode <= BuildConfig.VERSION_CODE) return Result.success();
             String versionName = json.optString("versionName", "");
             String notes = json.optString("releaseNotes", "نسخه جدید اپ تنظیم آماده نصب است.");
-            notifyUpdate(versionName, notes);
+            boolean force = json.optBoolean("force", false);
+            notifyUpdate(versionName, notes, force);
             return Result.success();
         } catch (Exception ignored) {
             return Result.retry();
         }
     }
 
-    private void notifyUpdate(String versionName, String notes) {
+    private void notifyUpdate(String versionName, String notes, boolean force) {
         Context context = getApplicationContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "به‌روزرسانی اپلیکیشن تنظیم", NotificationManager.IMPORTANCE_DEFAULT);
+            int importance = force ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT;
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "به‌روزرسانی اپلیکیشن تنظیم", importance);
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
         }
@@ -66,13 +68,16 @@ public class UpdateCheckWorker extends Worker {
         PendingIntent pendingIntent = PendingIntent.getActivity(
             context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
+        String title = force
+            ? ("بروزرسانی اجباری تنظیم (" + versionName + ")")
+            : ("نسخه جدید تنظیم (" + versionName + ")");
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("نسخه جدید تنظیم (" + versionName + ")")
+            .setContentTitle(title)
             .setContentText(notes)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(notes))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
+            .setPriority(force ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(!force)
             .setContentIntent(pendingIntent);
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.notify(NOTIFICATION_ID, builder.build());

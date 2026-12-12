@@ -2,6 +2,7 @@ import type { Product } from "@/features/app/inventory/types";
 import type { BackupStatus } from "@/features/backup/types";
 import type { BackupNotification, InventoryNotification, UpdateNotification } from "../types";
 import type { AppUpdateSnapshot } from "@/features/app-update/types";
+import { releaseMatchesInstalled } from "@/features/app-update/services/app-update.service";
 import { backupErrorMessage } from "@/features/backup/services/backup-error";
 import type { User } from "@/features/auth/types";
 import type {
@@ -149,14 +150,25 @@ export const notificationService = {
     }];
   },
   deriveUpdate(update: AppUpdateSnapshot): UpdateNotification[] {
-    if (!["ready", "deferred", "applying"].includes(update.status)) return [];
+    const release = update.release;
+    const forced = Boolean(release?.force);
+    const ready = ["ready", "deferred", "applying"].includes(update.status);
+    if (!ready && !forced) return [];
+    if (
+      release
+      && releaseMatchesInstalled(release, update.currentVersion, update.currentBuildId)
+    ) {
+      return [];
+    }
     return [{
       id: "app-update-ready",
       kind: "app_update_ready",
-      severity: "info",
-      title: "نسخه جدید تنظیم آماده است",
-      description: update.release?.summary ?? "آخرین نسخه برنامه برای نصب روی این دستگاه آماده شده است.",
-      context: update.release ? `نسخه ${update.release.version}` : "برای مشاهده جزئیات، بخش بروزرسانی را باز کنید.",
+      severity: forced || release?.priority === "critical" || release?.priority === "important"
+        ? "critical"
+        : "info",
+      title: forced ? "بروزرسانی اجباری تنظیم" : "نسخه جدید تنظیم آماده است",
+      description: release?.summary ?? "آخرین نسخه برنامه برای نصب روی این دستگاه آماده شده است.",
+      context: release ? `نسخه ${release.version}` : "برای مشاهده جزئیات، بخش بروزرسانی را باز کنید.",
       route: "/setting/update",
     }];
   },
