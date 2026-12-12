@@ -45,6 +45,12 @@ vi.mock("@/shared/lib/infrastructure/sync/sync-status", () => ({
 vi.mock("@/shared/lib/infrastructure/sync/sync-operation-resolution", () => ({
   fetchRecordedOperationResult: mocks.fetchRecordedOperationResult,
 }));
+vi.mock("@/shared/lib/diagnostics/remote-logger", () => ({
+  logAppOperation: vi.fn(),
+}));
+vi.mock("@/shared/lib/diagnostics/diagnostic-buffer", () => ({
+  recordDiagnostic: vi.fn(),
+}));
 
 import { registerSyncHandler, syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 

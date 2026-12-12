@@ -77,10 +77,11 @@ export function logAppOperation(
   details?: Record<string, unknown>,
   category = "operation",
   storeId?: number | null,
-  phone?: string | null
+  phone?: string | null,
+  level: "info" | "warn" | "error" = "info",
 ) {
   appLogger.log({
-    level: "info",
+    level,
     category,
     action,
     title,

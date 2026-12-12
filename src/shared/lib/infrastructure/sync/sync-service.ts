@@ -15,6 +15,7 @@ import {
 import { mediaOperationBlocked, mediaTransferService } from "../media/media-transfer.service";
 import { recordDiagnostic } from "@/shared/lib/diagnostics/diagnostic-buffer";
 import { logAppOperation } from "@/shared/lib/diagnostics/remote-logger";
+import { summarizeOutbox } from "./outbox-diagnostics";
 import { fetchRecordedOperationResult } from "./sync-operation-resolution";
 
 export type SyncHandlerResult = {
@@ -180,10 +181,14 @@ async function runSync() {
     return;
   }
 
-  syncStatusStore.set({ state: "syncing", pending: await queueService.count(), error: null });
+  const pendingAtStart = await queueService.count();
+  syncStatusStore.set({ state: "syncing", pending: pendingAtStart, error: null });
 
   let changed = false;
   let lastError: string | null = null;
+  let claimedThisRun = 0;
+  let mediaSkippedThisRun = 0;
+  let groupsProcessed = 0;
 
   const attemptedThisRun = new Set<string>();
   // Durable work predates the freshly verified entitlement snapshot. Submit it
@@ -203,7 +208,10 @@ async function runSync() {
 
     const groups = new Map<string, SyncQueueItem[]>();
     for (const item of items) {
-      if (mediaOperationBlocked(item)) continue;
+      if (mediaOperationBlocked(item)) {
+        mediaSkippedThisRun += 1;
+        continue;
+      }
       groups.set(item.entity, [...(groups.get(item.entity) ?? []), item]);
     }
 
@@ -213,7 +221,10 @@ async function runSync() {
     );
     for (const [entity, group] of orderedGroups) {
       for (let offset = 0; offset < group.length; offset += BATCH_SIZE) {
-        const result = await processGroup(entity, group.slice(offset, offset + BATCH_SIZE));
+        const batch = group.slice(offset, offset + BATCH_SIZE);
+        claimedThisRun += batch.length;
+        groupsProcessed += 1;
+        const result = await processGroup(entity, batch);
         changed ||= result.changed;
         lastError = result.error ?? lastError;
         if (networkService.isOffline()) break;
@@ -235,6 +246,7 @@ async function runSync() {
   }
 
   const queued = await queueService.getAll();
+  const outbox = summarizeOutbox(queued);
   const terminal = queued.find(
     (item) => item.status === "fatal_error" || item.status === "dead_letter",
   );
@@ -247,17 +259,62 @@ async function runSync() {
     lastSyncedAt: lastError ? syncStatusStore.get().lastSyncedAt : Date.now(),
   });
 
-  if (changed) {
+  if (changed || pendingAtStart > 0 || outbox.total > 0) {
     const user = accessState.user?.();
+    const drained = Math.max(0, pendingAtStart - outbox.total);
+    const stuck =
+      outbox.total > 0 &&
+      outbox.dueNow === 0 &&
+      (outbox.waitingBackoff > 0 ||
+        mediaSkippedThisRun > 0 ||
+        (outbox.byStatus.conflict ?? 0) > 0 ||
+        (outbox.byStatus.fatal_error ?? 0) > 0 ||
+        (outbox.byStatus.dead_letter ?? 0) > 0);
+    const title = outbox.total === 0
+      ? "همگام‌سازی موفق اطلاعات با سرور ابری"
+      : stuck
+        ? "همگام‌سازی جزئی؛ صف محلی هنوز خالی نشده"
+        : "همگام‌سازی اجرا شد؛ بخشی از صف باقی مانده";
+    const byStatusSummary = Object.entries(outbox.byStatus)
+      .map(([status, count]) => `${status}:${count}`)
+      .join(",");
+    const byEntitySummary = Object.entries(outbox.byEntity)
+      .map(([entity, count]) => `${entity}:${count}`)
+      .join(",");
+    const topError = outbox.topErrors[0]?.error ?? lastError ?? null;
+    // Flat scalars first so Telegram batch formatting surfaces the useful fields.
+    const details = {
+      pending: outbox.total,
+      pendingAtStart,
+      drained,
+      dueNow: outbox.dueNow,
+      dueSendable: outbox.dueSendable,
+      waitingBackoff: outbox.waitingBackoff,
+      mediaBlocked: outbox.mediaBlocked,
+      mediaSkippedThisRun,
+      claimedThisRun,
+      groupsProcessed,
+      attemptedOps: attemptedThisRun.size,
+      byStatusSummary,
+      byEntitySummary,
+      topError,
+      byStatus: outbox.byStatus,
+      byEntity: outbox.byEntity,
+      topErrors: outbox.topErrors,
+      sampleItems: outbox.sampleItems,
+      lastError,
+      platform: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 180) : null,
+    };
     logAppOperation(
-      "sync_completed",
-      "همگام‌سازی موفق اطلاعات با سرور ابری",
-      { pending: queued.length },
+      outbox.total === 0 ? "sync_completed" : "sync_outbox_remaining",
+      title,
+      details,
       "sync",
       user?.store_id ?? user?.id,
-      user?.phone
+      user?.phone,
+      outbox.total > 0 ? "warn" : "info",
     );
-    onSettled?.();
+    if (changed) onSettled?.();
   }
 }
 
