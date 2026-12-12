@@ -10,11 +10,14 @@ export type AppRelease = {
   title: string;
   summary: string;
   features: AppReleaseFeature[];
+  build_id?: string;
+  built_at?: string;
 };
 
 export type AppUpdateStatus =
   | "idle"
   | "checking"
+  | "installing"
   | "current"
   | "ready"
   | "deferred"
@@ -25,6 +28,7 @@ export type AppUpdateStatus =
 export type AppUpdateSnapshot = {
   status: AppUpdateStatus;
   currentVersion: string;
+  currentBuildId: string;
   release: AppRelease | null;
   lastCheckedAt: string | null;
   canInstall: boolean;

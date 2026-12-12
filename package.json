@@ -1,7 +1,7 @@
 {
   "name": "tanzim",
   "private": true,
-  "version": "0.12.0",
+  "version": "0.13.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "build": "tsc -b && vite build",
+    "release:web": "node scripts/release-web.mjs",
     "test": "vitest run --project unit --project component",
     "test:unit": "vitest run --project unit",
     "test:component": "vitest run --project component",

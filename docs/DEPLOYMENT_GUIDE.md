@@ -55,6 +55,17 @@
 
 ---
 
+### انتشار نسخه وب
+
+شماره نسخه در `package.json` است. متن تغییرات فارسی در `public/app-release.json` می‌ماند و هنگام `npm run build` پلاگین Vite فایل `dist/app-release.json` را با همان `version` و `build_id` برابر `VITE_BUILD_ID` می‌نویسد. مقایسه بروزرسانی داخل برنامه بر اساس `build_id` است، نه فقط شماره نسخه.
+
+```powershell
+npm run release:web -- 0.13.0
+# یا: npm run release:web -- patch
+```
+
+پس از ویرایش changelog، بیلد بگیرید. ترتیب امن انتشار: ابتدا فایل‌های هش‌شده (`assets/` و `index.html` و بقیه) و در پایان `sw.js`، تا کلاینت‌ها به فایل‌هایی که هنوز آپلود نشده‌اند ارجاع نگیرند.
+
 ## ۲. دپلوی فرانت‌اند وب تنظیم (`https://app.tanzimapp.ir`)
 
 - **مسیر Apache DocumentRoot روی سرور:** `/soft/tanzimapp.ir/app`

@@ -21,6 +21,22 @@ function stampServiceWorker() {
   };
 }
 
+function stampAppRelease() {
+  return {
+    name: "stamp-app-release",
+    closeBundle() {
+      const changelog = JSON.parse(readFileSync(new URL("./public/app-release.json", import.meta.url), "utf8")) as Record<string, unknown>;
+      const stamped = {
+        ...changelog,
+        version: appVersion,
+        build_id: buildId,
+        built_at: new Date().toISOString(),
+      };
+      writeFileSync(new URL("./dist/app-release.json", import.meta.url), `${JSON.stringify(stamped, null, 2)}\n`);
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   define: {
@@ -40,6 +56,7 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     stampServiceWorker(),
+    stampAppRelease(),
   ],
   resolve: {
     alias: {
