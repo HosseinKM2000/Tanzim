@@ -106,7 +106,7 @@ class Settings:
     DONGI_CHAT_URL: str = os.getenv("DONGI_CHAT_URL", "http://127.0.0.1:8031/api/v1/public/chat").strip()
     DONGI_CHAT_PUBLIC_URL: str = os.getenv("DONGI_CHAT_PUBLIC_URL", "https://api.chat.dongigpt.ir/api/v1/public/chat").strip()
     DONGI_OCR_TOKEN: str = os.getenv("DONGI_OCR_TOKEN", "").strip()
-    AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "netarz-openrouter-google-gemini-3.1-flash-lite-image").strip()
+    AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "netarz-gemini-3.1-flash-lite").strip()
     DONGIPAY_BASE_URL: str = os.getenv(
         "DONGIPAY_BASE_URL", "http://127.0.0.1:8031/api/v1/dongipay"
     ).strip().rstrip("/")
@@ -129,12 +129,6 @@ class Settings:
             str(Path(tempfile.gettempdir()) / "tanzim-reference-assets"),
         )
     ).expanduser().resolve()
-    DONGI_OCR_TOKEN: str = os.getenv("DONGI_OCR_TOKEN", "")
-    DONGI_OCR_URL: str = os.getenv("DONGI_OCR_URL", "http://127.0.0.1:8031/api/v1/public/ocr")
-    DONGI_OCR_PUBLIC_URL: str = os.getenv("DONGI_OCR_PUBLIC_URL", "https://chat.dongi.ir/api/v1/public/ocr")
-    DONGI_CHAT_URL: str = os.getenv("DONGI_CHAT_URL", "http://127.0.0.1:8031/api/v1/public/chat")
-    DONGI_CHAT_PUBLIC_URL: str = os.getenv("DONGI_CHAT_PUBLIC_URL", "https://chat.dongi.ir/api/v1/public/chat")
-    AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "oc-mimo-v2.6-free")
     KAVENEGAR_API_KEY: str = os.getenv("KAVENEGAR_API_KEY", "")
     KAVENEGAR_OTP_TEMPLATE: str = os.getenv("KAVENEGAR_OTP_TEMPLATE", "tanzim-verify")
     BALE_BOT_TOKEN: str = os.getenv("BALE_BOT_TOKEN", "")

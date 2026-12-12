@@ -718,7 +718,7 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice
             continue
         try:
             req = urllib.request.Request(url, data=multipart_body, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=35) as resp:
+            with urllib.request.urlopen(req, timeout=45) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 result = data.get("markdown") or data.get("text") or data.get("result")
                 if isinstance(result, dict):
