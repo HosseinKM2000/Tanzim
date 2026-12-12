@@ -20,13 +20,14 @@ const persianVersion = (value: string) => value.replace(/\d/g, (digit) => "۰۱�
 export function AppUpdatePage() {
   const update = useAppUpdate();
   const access = useEntitlementAccess();
-  const isChecking = update.status === "checking";
+  const isChecking = update.status === "checking" || update.status === "installing";
   const isApplying = update.status === "applying";
   const ready = ["ready", "deferred", "applying"].includes(update.status);
   const failed = update.status === "failed";
 
   const statusTitle =
-    update.status === "checking" ? "در حال بررسی و آماده‌سازی نسخه جدید"
+    update.status === "installing" ? "در حال دریافت نسخه جدید"
+      : update.status === "checking" ? "در حال بررسی و آماده‌سازی نسخه جدید"
       : update.status === "ready" ? "نسخه جدید آماده نصب است"
         : update.status === "deferred" ? "نصب تا رفع مانع به تعویق افتاده است"
           : update.status === "applying" ? "در حال فعال‌سازی نسخه جدید"
@@ -69,6 +70,7 @@ export function AppUpdatePage() {
           <Box className="app-update-version-card">
             <Text as="div" size="1" color="gray">نسخه نصب‌شده</Text>
             <Text as="div" size="4" weight="bold" mt="1">{persianVersion(update.currentVersion)}</Text>
+            {update.currentBuildId ? <Text as="div" size="1" color="gray" mt="1">شناسه ساخت: {update.currentBuildId}</Text> : null}
           </Box>
           <Box className="app-update-version-card">
             <Text as="div" size="1" color="gray">آخرین نسخه منتشرشده</Text>
@@ -101,7 +103,8 @@ export function AppUpdatePage() {
         <Card mt="4" size="3" className="app-update-release-card">
           <Text as="div" size="4" weight="bold">{update.release.title}</Text>
           <Text as="p" size="2" color="gray" mt="2" className="leading-7">{update.release.summary}</Text>
-          <Text as="div" size="1" color="gray" mt="2">تاریخ انتشار: {formatJalaliDateTime(update.release.released_at)}</Text>
+          <Text as="div" size="1" color="gray" mt="2">تاریخ انتشار: {formatJalaliDateTime(update.release.built_at || update.release.released_at)}</Text>
+          {update.release.build_id ? <Text as="div" size="1" color="gray" mt="1">شناسه انتشار: {update.release.build_id}</Text> : null}
           <Separator size="4" my="4" />
           <Flex direction="column" gap="3">
             {update.release.features.map((feature) => {

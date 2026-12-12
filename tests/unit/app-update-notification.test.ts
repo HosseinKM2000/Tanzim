@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const state = (status: AppUpdateSnapshot["status"]): AppUpdateSnapshot => ({
   status,
   currentVersion: "0.11.0",
+  currentBuildId: "0.11.0-test",
   release: {
     version: "0.12.0",
     released_at: "2026-10-21T00:00:00+03:30",
