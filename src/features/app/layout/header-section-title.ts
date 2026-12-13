@@ -18,6 +18,7 @@ const SUBSECTION_TITLES: Record<string, string> = {
   "/dashboard/products/low-stock": "کم‌موجود",
   "/dashboard/products/no-image": "بدون تصویر",
   "/dashboard/products/no-price": "بدون قیمت",
+  "/dashboard/products/below-cost": "فروش زیر قیمت خرید",
   "/dashboard/products/out-of-stock": "ناموجود",
   "/dashboard/products/today": "تغییرات امروز",
   "/dashboard/products/unclassified": "دسته‌بندی‌نشده",

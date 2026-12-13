@@ -82,6 +82,7 @@ import { Route as appDashboardProductsLowStockIndexRouteImport } from './routes/
 import { Route as appDashboardProductsInventoryValueIndexRouteImport } from './routes/(app)/dashboard/products/inventory-value/index'
 import { Route as appDashboardProductsHighestValueIndexRouteImport } from './routes/(app)/dashboard/products/highest-value/index'
 import { Route as appDashboardProductsHiddenIndexRouteImport } from './routes/(app)/dashboard/products/hidden/index'
+import { Route as appDashboardProductsBelowCostIndexRouteImport } from './routes/(app)/dashboard/products/below-cost/index'
 import { Route as appDashboardProductsAllIndexRouteImport } from './routes/(app)/dashboard/products/all/index'
 import { Route as appDashboardProductsActionsIndexRouteImport } from './routes/(app)/dashboard/products/actions/index'
 
@@ -461,6 +462,12 @@ const appDashboardProductsHiddenIndexRoute =
     path: '/hidden/',
     getParentRoute: () => appDashboardProductsRouteRoute,
   } as any)
+const appDashboardProductsBelowCostIndexRoute =
+  appDashboardProductsBelowCostIndexRouteImport.update({
+    id: '/below-cost/',
+    path: '/below-cost/',
+    getParentRoute: () => appDashboardProductsRouteRoute,
+  } as any)
 const appDashboardProductsAllIndexRoute =
   appDashboardProductsAllIndexRouteImport.update({
     id: '/all/',
@@ -539,6 +546,7 @@ export interface FileRoutesByFullPath {
   '/industry/': typeof appIndustryIndexRoute
   '/dashboard/products/actions/': typeof appDashboardProductsActionsIndexRoute
   '/dashboard/products/all/': typeof appDashboardProductsAllIndexRoute
+  '/dashboard/products/below-cost/': typeof appDashboardProductsBelowCostIndexRoute
   '/dashboard/products/hidden/': typeof appDashboardProductsHiddenIndexRoute
   '/dashboard/products/highest-value/': typeof appDashboardProductsHighestValueIndexRoute
   '/dashboard/products/inventory-value/': typeof appDashboardProductsInventoryValueIndexRoute
@@ -610,6 +618,7 @@ export interface FileRoutesByTo {
   '/industry': typeof appIndustryIndexRoute
   '/dashboard/products/actions': typeof appDashboardProductsActionsIndexRoute
   '/dashboard/products/all': typeof appDashboardProductsAllIndexRoute
+  '/dashboard/products/below-cost': typeof appDashboardProductsBelowCostIndexRoute
   '/dashboard/products/hidden': typeof appDashboardProductsHiddenIndexRoute
   '/dashboard/products/highest-value': typeof appDashboardProductsHighestValueIndexRoute
   '/dashboard/products/inventory-value': typeof appDashboardProductsInventoryValueIndexRoute
@@ -688,6 +697,7 @@ export interface FileRoutesById {
   '/(app)/industry/': typeof appIndustryIndexRoute
   '/(app)/dashboard/products/actions/': typeof appDashboardProductsActionsIndexRoute
   '/(app)/dashboard/products/all/': typeof appDashboardProductsAllIndexRoute
+  '/(app)/dashboard/products/below-cost/': typeof appDashboardProductsBelowCostIndexRoute
   '/(app)/dashboard/products/hidden/': typeof appDashboardProductsHiddenIndexRoute
   '/(app)/dashboard/products/highest-value/': typeof appDashboardProductsHighestValueIndexRoute
   '/(app)/dashboard/products/inventory-value/': typeof appDashboardProductsInventoryValueIndexRoute
@@ -766,6 +776,7 @@ export interface FileRouteTypes {
     | '/industry/'
     | '/dashboard/products/actions/'
     | '/dashboard/products/all/'
+    | '/dashboard/products/below-cost/'
     | '/dashboard/products/hidden/'
     | '/dashboard/products/highest-value/'
     | '/dashboard/products/inventory-value/'
@@ -837,6 +848,7 @@ export interface FileRouteTypes {
     | '/industry'
     | '/dashboard/products/actions'
     | '/dashboard/products/all'
+    | '/dashboard/products/below-cost'
     | '/dashboard/products/hidden'
     | '/dashboard/products/highest-value'
     | '/dashboard/products/inventory-value'
@@ -914,6 +926,7 @@ export interface FileRouteTypes {
     | '/(app)/industry/'
     | '/(app)/dashboard/products/actions/'
     | '/(app)/dashboard/products/all/'
+    | '/(app)/dashboard/products/below-cost/'
     | '/(app)/dashboard/products/hidden/'
     | '/(app)/dashboard/products/highest-value/'
     | '/(app)/dashboard/products/inventory-value/'
@@ -1450,6 +1463,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof appDashboardProductsHiddenIndexRouteImport
       parentRoute: typeof appDashboardProductsRouteRoute
     }
+    '/(app)/dashboard/products/below-cost/': {
+      id: '/(app)/dashboard/products/below-cost/'
+      path: '/below-cost'
+      fullPath: '/dashboard/products/below-cost/'
+      preLoaderRoute: typeof appDashboardProductsBelowCostIndexRouteImport
+      parentRoute: typeof appDashboardProductsRouteRoute
+    }
     '/(app)/dashboard/products/all/': {
       id: '/(app)/dashboard/products/all/'
       path: '/all'
@@ -1470,6 +1490,7 @@ declare module '@tanstack/react-router' {
 interface appDashboardProductsRouteRouteChildren {
   appDashboardProductsActionsIndexRoute: typeof appDashboardProductsActionsIndexRoute
   appDashboardProductsAllIndexRoute: typeof appDashboardProductsAllIndexRoute
+  appDashboardProductsBelowCostIndexRoute: typeof appDashboardProductsBelowCostIndexRoute
   appDashboardProductsHiddenIndexRoute: typeof appDashboardProductsHiddenIndexRoute
   appDashboardProductsHighestValueIndexRoute: typeof appDashboardProductsHighestValueIndexRoute
   appDashboardProductsInventoryValueIndexRoute: typeof appDashboardProductsInventoryValueIndexRoute
@@ -1487,6 +1508,8 @@ const appDashboardProductsRouteRouteChildren: appDashboardProductsRouteRouteChil
     appDashboardProductsActionsIndexRoute:
       appDashboardProductsActionsIndexRoute,
     appDashboardProductsAllIndexRoute: appDashboardProductsAllIndexRoute,
+    appDashboardProductsBelowCostIndexRoute:
+      appDashboardProductsBelowCostIndexRoute,
     appDashboardProductsHiddenIndexRoute: appDashboardProductsHiddenIndexRoute,
     appDashboardProductsHighestValueIndexRoute:
       appDashboardProductsHighestValueIndexRoute,

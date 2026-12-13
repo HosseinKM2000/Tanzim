@@ -83,8 +83,20 @@ export type SubscriptionNotification = {
   renew?: true;
 };
 
+export type BelowCostNotification = {
+  id: "below-cost-review";
+  kind: "below_cost_review";
+  severity: "warning";
+  count: number;
+  title: string;
+  description: string;
+  context: string;
+  route: "/dashboard/products/below-cost";
+};
+
 export type AppNotification =
   | InventoryNotification
+  | BelowCostNotification
   | BackupNotification
   | UpdateNotification
   | ProfileNotification

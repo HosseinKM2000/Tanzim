@@ -1,6 +1,7 @@
 import type { Product } from "@/features/app/inventory/types";
 import type { BackupStatus } from "@/features/backup/types";
-import type { BackupNotification, InventoryNotification, UpdateNotification } from "../types";
+import type { BackupNotification, BelowCostNotification, InventoryNotification, UpdateNotification } from "../types";
+import { isSellingBelowCost } from "@/features/app/dashboard/services/dashboard-selectors";
 import type { AppUpdateSnapshot } from "@/features/app-update/types";
 import { releaseMatchesInstalled } from "@/features/app-update/services/app-update.service";
 import { backupErrorMessage } from "@/features/backup/services/backup-error";
@@ -170,6 +171,25 @@ export const notificationService = {
       description: release?.summary ?? "آخرین نسخه برنامه برای نصب روی این دستگاه آماده شده است.",
       context: release ? `نسخه ${release.version}` : "برای مشاهده جزئیات، بخش بروزرسانی را باز کنید.",
       route: "/setting/update",
+    }];
+  },
+  deriveBelowCost(products: readonly Product[]): BelowCostNotification[] {
+    const flagged = products.filter((product) => !product.deleted_at && !product.is_hidden && isSellingBelowCost(product));
+    if (flagged.length === 0) return [];
+    const sampleNames = flagged.slice(0, 3).map((item) => `«${productName(item)}»`).join("، ");
+    const extraCount = flagged.length - 3;
+    const summary = extraCount > 0
+      ? `${sampleNames} و ${extraCount.toLocaleString("fa-IR")} کالای دیگر`
+      : sampleNames;
+    return [{
+      id: "below-cost-review",
+      kind: "below_cost_review",
+      severity: "warning",
+      count: flagged.length,
+      title: "نیازمند بررسی: فروش زیر قیمت خرید",
+      description: `قیمت فروش ${flagged.length.toLocaleString("fa-IR")} کالا کمتر از قیمت خرید ثبت شده است (${summary}).`,
+      context: "اگر این قیمت‌گذاری عمدی نیست، پیش از فروش آن را بررسی و اصلاح کنید.",
+      route: "/dashboard/products/below-cost",
     }];
   },
   derive(products: readonly Product[]): InventoryNotification[] {

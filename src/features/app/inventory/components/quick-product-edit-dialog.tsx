@@ -1,4 +1,4 @@
-import { Dialog, Text } from "@radix-ui/themes";
+import { Callout, Dialog, Text } from "@radix-ui/themes";
 import { Boxes, Check, Coins, Package, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -6,7 +6,7 @@ import { accessState } from "@/shared/access/access-state";
 import { normalizeDateDigits } from "@/shared/lib/date/jalali";
 import { Button } from "@/shared/ui/button/button";
 import { productQuantityError } from "../domain/inventory-quantity";
-import { productPriceError } from "../domain/product-validation";
+import { productPriceError, productPriceMarginDetail } from "../domain/product-validation";
 import { persianQuantityWords } from "../domain/persian-quantity-words";
 import { useUpdateProduct } from "../mutations/use-products";
 import type { Product, ProductInput } from "../types";
@@ -64,6 +64,11 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
   const priceError = input.sale_price === undefined ? null : productPriceError(input.sale_price, "قیمت فروش");
   const stale = (input.quantity !== undefined && product.quantity !== initial.quantity)
     || (input.sale_price !== undefined && salePrice !== initial.salePrice);
+  const canViewPurchasePrice = accessState.hasStorePermission("products.purchase_price.view");
+  const priceMarginWarning =
+    canChangePrice && canViewPurchasePrice && Number.isFinite(nextPrice) && price.trim() !== ""
+      ? productPriceMarginDetail(nextPrice, product.purchase_price)
+      : null;
   const validationError = stale ? "این محصول تغییر کرده است. فرم را دوباره باز کنید." : quantityError ?? priceError;
   const canSave = !update.isPending && !validationError && Object.keys(input).length > 0;
 
@@ -116,6 +121,11 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
               </span>
             </label>}
           </div>
+          {priceMarginWarning && !validationError && (
+            <Callout.Root color="amber" dir="rtl" role="status">
+              <Callout.Text>نیازمند بررسی: {priceMarginWarning}. (ثبت تغییرات همچنان مجاز است)</Callout.Text>
+            </Callout.Root>
+          )}
           {(validationError || saveError) && <Text size="2" color="red" role="alert">{validationError || saveError}</Text>}
           <div className="quick-product-edit-actions">
             <Button type="submit" disabled={!canSave} loading={update.isPending} className="quick-product-edit-submit"><Check aria-hidden="true" />تأیید تغییرات</Button>

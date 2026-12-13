@@ -47,6 +47,28 @@ export function productPriceMarginWarning(
   return null;
 }
 
+export function productBelowCostLoss(
+  salePrice: number | null | undefined,
+  purchasePrice: number | null | undefined,
+): number | null {
+  if (salePrice == null || purchasePrice == null) return null;
+  if (!Number.isFinite(salePrice) || !Number.isFinite(purchasePrice)) return null;
+  if (purchasePrice <= 0 || salePrice < 0 || purchasePrice <= salePrice) return null;
+  const loss = purchasePrice - salePrice;
+  return Number.isFinite(loss) && loss > 0 ? loss : null;
+}
+
+export function productPriceMarginDetail(
+  salePrice: number | null | undefined,
+  purchasePrice: number | null | undefined,
+): string | null {
+  const warning = productPriceMarginWarning(salePrice, purchasePrice);
+  if (!warning) return null;
+  const loss = productBelowCostLoss(salePrice, purchasePrice);
+  if (loss == null) return warning;
+  return `${warning} (زیان ${loss.toLocaleString("fa-IR")} تومان به ازای هر واحد)`;
+}
+
 export function productNoteError(
   value: string | null | undefined,
   label = "توضیحات",

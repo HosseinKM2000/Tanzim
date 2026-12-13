@@ -28,7 +28,7 @@ import { formatGroupedIntegerText, normalizeIntegerText } from "../services/loca
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
 import type { Label } from "@/features/setting/types";
 import { MAX_PRODUCT_QUANTITY } from "../domain/inventory-quantity";
-import { productPriceMarginWarning } from "../domain/product-validation";
+import { productPriceMarginDetail } from "../domain/product-validation";
 import { shouldFloatProductAction } from "./product-action-docking";
 import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
@@ -420,7 +420,7 @@ export function ProductForm({
   const canEditPurchasePrice = accessState.hasStorePermission("products.purchase_price.change");
   const priceMarginWarning =
     canViewSalePrice && canViewPurchasePrice
-      ? productPriceMarginWarning(form.values.sale_price, form.values.purchase_price)
+      ? productPriceMarginDetail(form.values.sale_price, form.values.purchase_price)
       : null;
 
   const modeLabel = mode === "create"
@@ -552,7 +552,7 @@ export function ProductForm({
             {priceMarginWarning ? (
               <Box className="md:col-span-3">
                 <Callout.Root color="amber" dir="rtl" role="status">
-                  <Callout.Text>{priceMarginWarning} (ثبت محصول همچنان مجاز است)</Callout.Text>
+                  <Callout.Text>نیازمند بررسی: {priceMarginWarning}. (ثبت محصول همچنان مجاز است)</Callout.Text>
                 </Callout.Root>
               </Box>
             ) : null}

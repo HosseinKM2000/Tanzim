@@ -79,6 +79,7 @@ class DashboardService {
       noImageCount: selectProductsForDashboardFilter(snapshot.products, DashboardFilters.NO_IMAGE, now).length,
       noPriceCount: selectProductsForDashboardFilter(snapshot.products, DashboardFilters.NO_PRICE, now).length,
       urgentPurchaseCount: selectProductsForDashboardFilter(snapshot.products, DashboardFilters.URGENT_PURCHASE, now).length,
+      belowCostCount: selectProductsForDashboardFilter(snapshot.products, DashboardFilters.BELOW_COST, now).length,
       addedTodayCount: selectProductsForDashboardFilter(snapshot.products, DashboardFilters.TODAY, now).length,
       missingClassificationCount: classification.distinctCount,
       valuedProductsCount: rankProductsByInventoryValue(
@@ -116,6 +117,11 @@ class DashboardService {
       case DashboardFilters.URGENT_PURCHASE:
         return {
           title: "نیازمند خرید فوری",
+          products: selectProductsForDashboardFilter(products, filter),
+        };
+      case DashboardFilters.BELOW_COST:
+        return {
+          title: "نیازمند بررسی: فروش زیر قیمت خرید",
           products: selectProductsForDashboardFilter(products, filter),
         };
       default:

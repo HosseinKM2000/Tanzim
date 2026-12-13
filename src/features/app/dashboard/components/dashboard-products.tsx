@@ -17,6 +17,7 @@ const DashboardProducts = ({ filter }: DashboardProductsProps) => {
     : filter === DashboardFilters.INVENTORY_VALUE ? "inventory-value"
     : filter === DashboardFilters.LOW_STOCK || filter === DashboardFilters.URGENT_PURCHASE ? "low"
     : filter === DashboardFilters.OUT_OF_STOCK ? "out"
+    : filter === DashboardFilters.BELOW_COST ? "below-cost"
     : filter === DashboardFilters.NO_PRICE ? "missing-price" : "standard";
 
   return (
@@ -29,6 +30,14 @@ const DashboardProducts = ({ filter }: DashboardProductsProps) => {
         <Callout.Root color="amber">
           <Callout.Text>
             این فهرست کالاهایی را نشان می‌دهد که هشدار کمبودشان فعال است و موجودی فعلی به حد هشدار یا پایین‌تر رسیده است. حد هشدار فقط برای اولویت بررسی است و مقدار خرید پیشنهادی محسوب نمی‌شود.
+          </Callout.Text>
+        </Callout.Root>
+      )}
+
+      {filter === DashboardFilters.BELOW_COST && (
+        <Callout.Root color="amber">
+          <Callout.Text>
+            نیازمند بررسی: قیمت فروش این کالاها کمتر از قیمت خرید ثبت‌شده است. اگر فروش زیر قیمت خرید عمدی نیست، روی هر کالا بزنید و قیمت را اصلاح کنید.
           </Callout.Text>
         </Callout.Root>
       )}

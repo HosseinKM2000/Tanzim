@@ -54,6 +54,7 @@ describe("local dashboard calculations", () => {
       noImageCount: 0,
       noPriceCount: 0,
       urgentPurchaseCount: 0,
+      belowCostCount: 0,
       addedTodayCount: 0,
       missingClassificationCount: 0,
       valuedProductsCount: 0,

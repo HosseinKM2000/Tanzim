@@ -21,6 +21,7 @@ export const DashboardFilters = {
   NO_PRICE: "no-price",
   HIDDEN: "hidden",
   URGENT_PURCHASE: "urgent-purchase",
+  BELOW_COST: "below-cost",
 } as const;
 
 export type DashboardFilter =
@@ -42,6 +43,8 @@ export type DashboardStats = {
   noPriceCount: number;
 
   urgentPurchaseCount: number;
+
+  belowCostCount: number;
 
   addedTodayCount: number;
 
