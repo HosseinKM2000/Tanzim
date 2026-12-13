@@ -37,6 +37,7 @@ const ENTITY_ORDER = ["label", "category", "product", "barcode", "inventory_move
 
 let running: Promise<void> | null = null;
 let onSettled: (() => void) | null = null;
+let lastReportedStuckFingerprint: string | null = null;
 
 export function registerSyncHandler(entity: string, handler: SyncHandler) {
   handlers.set(entity, handler);
@@ -283,39 +284,60 @@ async function runSync() {
       .map(([entity, count]) => `${entity}:${count}`)
       .join(",");
     const topError = outbox.topErrors[0]?.error ?? lastError ?? null;
-    // Flat scalars first so Telegram batch formatting surfaces the useful fields.
-    const details = {
-      pending: outbox.total,
-      pendingAtStart,
-      drained,
-      dueNow: outbox.dueNow,
-      dueSendable: outbox.dueSendable,
-      headBlocked: outbox.headBlocked,
-      waitingBackoff: outbox.waitingBackoff,
-      mediaBlocked: outbox.mediaBlocked,
-      mediaSkippedThisRun,
-      claimedThisRun,
-      groupsProcessed,
-      attemptedOps: attemptedThisRun.size,
-      byStatusSummary,
-      byEntitySummary,
-      topError,
-      byStatus: outbox.byStatus,
-      byEntity: outbox.byEntity,
-      topErrors: outbox.topErrors,
-      sampleItems: outbox.sampleItems,
-      lastError,
-      platform: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 180) : null,
-    };
-    logAppOperation(
-      outbox.total === 0 ? "sync_completed" : "sync_outbox_remaining",
-      title,
-      details,
-      "sync",
-      user?.store_id ?? user?.id,
-      user?.phone,
-      outbox.total > 0 ? "warn" : "info",
-    );
+    const actionablePending = outbox.dueSendable + outbox.waitingBackoff;
+    const recoveryItems = Math.max(0, outbox.total - actionablePending);
+    const stuckFingerprint = `${outbox.total}|${outbox.headBlocked}|${byStatusSummary}|${byEntitySummary}|${topError ?? ""}`;
+    const shouldEmitOutboxLog =
+      outbox.total === 0 ||
+      changed ||
+      drained > 0 ||
+      claimedThisRun > 0 ||
+      actionablePending > 0 ||
+      stuckFingerprint !== lastReportedStuckFingerprint;
+
+    if (outbox.total === 0) {
+      lastReportedStuckFingerprint = null;
+    } else if (shouldEmitOutboxLog) {
+      lastReportedStuckFingerprint = stuckFingerprint;
+    }
+
+    if (shouldEmitOutboxLog) {
+      // Flat scalars first so Telegram batch formatting surfaces the useful fields.
+      const details = {
+        pending: outbox.total,
+        actionablePending,
+        recoveryItems,
+        pendingAtStart,
+        drained,
+        dueNow: outbox.dueNow,
+        dueSendable: outbox.dueSendable,
+        headBlocked: outbox.headBlocked,
+        waitingBackoff: outbox.waitingBackoff,
+        mediaBlocked: outbox.mediaBlocked,
+        mediaSkippedThisRun,
+        claimedThisRun,
+        groupsProcessed,
+        attemptedOps: attemptedThisRun.size,
+        byStatusSummary,
+        byEntitySummary,
+        topError,
+        byStatus: outbox.byStatus,
+        byEntity: outbox.byEntity,
+        topErrors: outbox.topErrors,
+        sampleItems: outbox.sampleItems,
+        lastError,
+        platform: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 180) : null,
+      };
+      logAppOperation(
+        outbox.total === 0 ? "sync_completed" : "sync_outbox_remaining",
+        title,
+        details,
+        "sync",
+        user?.store_id ?? user?.id,
+        user?.phone,
+        outbox.total > 0 ? "warn" : "info",
+      );
+    }
     if (changed) onSettled?.();
   }
 }
