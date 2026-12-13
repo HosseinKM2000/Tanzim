@@ -62,4 +62,43 @@ describe("summarizeOutbox", () => {
     expect(summary.topErrors[0]).toEqual({ error: "NETWORK_TIMEOUT", count: 1 });
     expect(summary.sampleItems).toHaveLength(4);
   });
+
+  it("counts due items blocked behind a non-due resource head as headBlocked", () => {
+    const now = 1_000_000;
+    const summary = summarizeOutbox(
+      [
+        item({
+          id: "head-conflict",
+          entity: "product",
+          entityId: 42,
+          action: "CREATE",
+          status: "conflict",
+          nextAttemptAt: now + 999_999,
+          lastError: "CATALOG_PRODUCT_NOT_AVAILABLE",
+        }),
+        item({
+          id: "blocked-update",
+          entity: "product",
+          entityId: 42,
+          action: "UPDATE",
+          status: "pending",
+          nextAttemptAt: now - 1,
+        }),
+        item({
+          id: "sendable-head",
+          entity: "product",
+          entityId: 99,
+          action: "UPDATE",
+          status: "pending",
+          nextAttemptAt: now - 1,
+        }),
+      ],
+      now,
+    );
+
+    expect(summary.total).toBe(3);
+    expect(summary.dueNow).toBe(2);
+    expect(summary.headBlocked).toBe(1);
+    expect(summary.dueSendable).toBe(1);
+  });
 });

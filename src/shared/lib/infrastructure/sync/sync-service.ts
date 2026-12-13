@@ -264,8 +264,9 @@ async function runSync() {
     const drained = Math.max(0, pendingAtStart - outbox.total);
     const stuck =
       outbox.total > 0 &&
-      outbox.dueNow === 0 &&
-      (outbox.waitingBackoff > 0 ||
+      outbox.dueSendable === 0 &&
+      (outbox.headBlocked > 0 ||
+        outbox.waitingBackoff > 0 ||
         mediaSkippedThisRun > 0 ||
         (outbox.byStatus.conflict ?? 0) > 0 ||
         (outbox.byStatus.fatal_error ?? 0) > 0 ||
@@ -289,6 +290,7 @@ async function runSync() {
       drained,
       dueNow: outbox.dueNow,
       dueSendable: outbox.dueSendable,
+      headBlocked: outbox.headBlocked,
       waitingBackoff: outbox.waitingBackoff,
       mediaBlocked: outbox.mediaBlocked,
       mediaSkippedThisRun,

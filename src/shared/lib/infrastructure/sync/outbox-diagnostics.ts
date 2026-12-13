@@ -1,5 +1,5 @@
 import { mediaOperationBlocked } from "../media/media-transfer.service";
-import type { SyncQueueItem } from "../storage/types";
+import { syncResourceKey, type SyncQueueItem } from "../storage/types";
 import { MAX_RETRIES } from "./queue.service";
 
 const TOP_ERROR_LIMIT = 8;
@@ -11,8 +11,10 @@ export type OutboxEntityCounts = Record<string, number>;
 export type OutboxDiagnostics = {
   total: number;
   dueNow: number;
-  /** Due items that sync will actually attempt (excludes media-gated product ops). */
+  /** Due items that sync will actually attempt (head of resource queue, not media-gated). */
   dueSendable: number;
+  /** Due items trapped behind an earlier non-due item (e.g. conflict/fatal_error) for the same resource key. */
+  headBlocked: number;
   waitingBackoff: number;
   mediaBlocked: number;
   byStatus: OutboxStatusCounts;
@@ -48,15 +50,24 @@ export function summarizeOutbox(
   const errorCounts = new Map<string, number>();
   let dueNow = 0;
   let dueSendable = 0;
+  let headBlocked = 0;
   let waitingBackoff = 0;
   let mediaBlocked = 0;
   const sampleItems: OutboxDiagnostics["sampleItems"] = [];
+  const headByResource = new Map<string, SyncQueueItem>();
+  for (const item of items) {
+    const key = syncResourceKey(item);
+    if (!headByResource.has(key)) headByResource.set(key, item);
+  }
 
   for (const item of items) {
     bump(byStatus, item.status);
     bump(byEntity, item.entity);
     const blocked = mediaOperationBlocked(item);
     if (blocked) mediaBlocked += 1;
+
+    const head = headByResource.get(syncResourceKey(item));
+    const isHead = !head || head.id === item.id;
 
     const due =
       (item.status === "pending" ||
@@ -67,7 +78,8 @@ export function summarizeOutbox(
 
     if (due) {
       dueNow += 1;
-      if (!blocked) dueSendable += 1;
+      if (!isHead) headBlocked += 1;
+      else if (!blocked) dueSendable += 1;
     } else if (
       (item.status === "pending" || item.status === "retryable_error" || item.status === "in_flight") &&
       item.retryCount < MAX_RETRIES &&
@@ -103,6 +115,7 @@ export function summarizeOutbox(
     total: items.length,
     dueNow,
     dueSendable,
+    headBlocked,
     waitingBackoff,
     mediaBlocked,
     byStatus,
