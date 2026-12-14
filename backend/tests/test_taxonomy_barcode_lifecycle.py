@@ -112,14 +112,18 @@ def test_initial_industry_seeds_only_approved_categories_without_enabling_barcod
         state = client.get("/api/taxonomy/state", headers=headers).json()
         assert state["taxonomy_version"] is None and state["sector_code"] == "01"
         categories = client.get("/api/categories", headers=headers).json()
-        assert len(categories) == 25
-        assert all(item["sector_code"] == "01" and item["approval_status"] == "approved" for item in categories)
+        assert len(categories) == 26
+        assert sum(item["name"] == "سایر دسته‌بندی‌ها" and item["code"] == "99" for item in categories) == 1
+        assert all(item["sector_code"] == "01" and item["approval_status"] == "approved" for item in categories if item["code"] != "99")
         switch = client.patch("/api/auth/industry", headers=headers, json={"industry_id": second})
         assert switch.status_code == 409
         other_headers, _ = _signup(client)
         saved = client.patch("/api/auth/industry", headers=other_headers, json={"industry_id": second})
         assert saved.status_code == 200, saved.text
-        assert client.get("/api/categories", headers=other_headers).json() == []
+        other_categories = client.get("/api/categories", headers=other_headers).json()
+        assert len(other_categories) == 13
+        assert sum(item["name"] == "سایر دسته‌بندی‌ها" and item["code"] == "99" for item in other_categories) == 1
+        assert all(item["sector_code"] == "02" and item["approval_status"] == "proposed" for item in other_categories if item["code"] != "99")
 
 
 def test_adoption_gates_reference_data_and_preserves_barcode_reservations() -> None:
@@ -137,7 +141,9 @@ def test_adoption_gates_reference_data_and_preserves_barcode_reservations() -> N
 
         proposed_only = client.get("/api/taxonomy/sectors/02/categories", headers=headers)
         assert proposed_only.status_code == 200
-        assert proposed_only.json() == []
+        proposed_items = proposed_only.json()
+        assert len(proposed_items) == 12
+        assert all(item["approval_status"] == "proposed" for item in proposed_items)
 
         state = client.get("/api/taxonomy/state", headers=headers).json()
         assert state["adoption_enabled"] is False
@@ -163,14 +169,16 @@ def test_adoption_gates_reference_data_and_preserves_barcode_reservations() -> N
 
         categories = client.get("/api/categories", headers=headers)
         assert categories.status_code == 200
-        assert len(categories.json()) == 25
+        assert len(categories.json()) == 26
         assert {item["origin"] for item in categories.json()} == {"system"}
-        category_id = categories.json()[0]["id"]
-        category_code = categories.json()[0]["code"]
+        category_item = next(item for item in categories.json() if item["code"] != "99")
+        category_id = category_item["id"]
+        category_code = category_item["code"]
 
         missing_category = client.post("/api/products", headers=headers, data={"name": "بدون دسته"})
-        assert missing_category.status_code == 422
-        assert missing_category.json()["detail"] == "CATEGORY_REQUIRED_AFTER_ADOPTION"
+        assert missing_category.status_code == 201, missing_category.text
+        default_category = next(item for item in categories.json() if item["code"] == "99")
+        assert missing_category.json()["category_id"] == default_category["id"]
 
         created = client.post("/api/products", headers=headers, data={
             "name": "قطعه آزمایشی", "category_id": str(category_id), "quantity": "2", "price": "1000",
@@ -283,19 +291,20 @@ def test_adoption_gates_reference_data_and_preserves_barcode_reservations() -> N
             headers=headers,
             data={"operations_json": json.dumps({"operations": [incompatible]})},
         )
-        assert rejected_old.status_code == 422, rejected_old.text
-        assert rejected_old.json()["detail"] == "CATEGORY_REQUIRED_AFTER_ADOPTION"
+        assert rejected_old.status_code == 200, rejected_old.text
+        assert rejected_old.json()["results"][0]["status"] == "fatal_error"
+        assert rejected_old.json()["results"][0]["error"] == "INTERNAL_BARCODE_COMMAND_REQUIRED"
         rejected_replay = client.post(
             "/api/sync/batch",
             headers=headers,
             data={"operations_json": json.dumps({"operations": [incompatible]})},
         )
-        assert rejected_replay.status_code == 422
-        assert rejected_replay.json() == rejected_old.json()
+        assert rejected_replay.status_code == 200
+        assert rejected_replay.json()["results"] == rejected_old.json()["results"]
         with SessionLocal() as db:
             assert db.get(InventoryItem, incompatible_product_id) is None
 
-        destination_id = categories.json()[1]["id"]
+        destination_id = next(item["id"] for item in categories.json() if item["code"] != "99" and item["id"] != category_id)
         preview = client.post("/api/taxonomy/recategorization/preview", headers=headers, json={
             "product_ids": [product_id], "destination_category_id": destination_id,
         })
@@ -354,7 +363,9 @@ def test_custom_category_deactivation_preserves_products_and_can_reactivate() ->
             "expected_policy_version": state["taxonomy_policy_version"],
         })
         assert adopted.status_code == 200, adopted.text
-        assert client.get("/api/taxonomy/sectors/02/categories", headers=headers).json() == []
+        sector_02_categories = client.get("/api/taxonomy/sectors/02/categories", headers=headers).json()
+        assert len(sector_02_categories) == 12
+        assert all(item["approval_status"] == "proposed" for item in sector_02_categories)
 
         created_category = client.post("/api/categories", headers=headers, json={
             "name": "دسته اختصاصی تست",
