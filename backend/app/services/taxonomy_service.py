@@ -161,8 +161,9 @@ def list_reference_categories(db: Session, sector_code: str) -> list[ReferenceCa
     return list(db.scalars(statement))
 
 
-def seed_sector_categories(db: Session, store: Store, sector_code: str) -> None:
+def seed_sector_categories(db: Session, store: Store, sector_code: str) -> list[Category]:
     approved = list_reference_categories(db, sector_code)
+    created: list[Category] = []
     for reference in approved:
         existing = db.scalar(select(Category).where(
             Category.store_id == store.id,
@@ -171,7 +172,7 @@ def seed_sector_categories(db: Session, store: Store, sector_code: str) -> None:
         if existing is None:
             if db.scalar(select(Category.id).where(Category.store_id == store.id, Category.name == reference.name_fa)):
                 raise HTTPException(status_code=409, detail="SECTOR_CATEGORY_NAME_CONFLICT")
-            db.add(Category(
+            category = Category(
                 store_id=store.id,
                 user_id=store.owner_user_id,
                 name=reference.name_fa,
@@ -184,8 +185,20 @@ def seed_sector_categories(db: Session, store: Store, sector_code: str) -> None:
                 reference_key=reference.reference_key,
                 reference_category_id=reference.id,
                 taxonomy_version=active_taxonomy_version(),
-            ))
-    ensure_system_default_category(db, store)
+            )
+            db.add(category)
+            created.append(category)
+    default_existing = db.scalar(
+        select(Category.id).where(
+            Category.store_id == store.id,
+            Category.reference_key == SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
+        )
+    )
+    default_category = ensure_system_default_category(db, store)
+    if default_existing is None and default_category not in created:
+        created.append(default_category)
+    db.flush()
+    return created
 
 
 def adopt_store_taxonomy(db: Session, user, *, sector_code: str, expected_policy_version: int) -> Store:
