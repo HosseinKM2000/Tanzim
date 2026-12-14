@@ -92,6 +92,14 @@ export function logAppOperation(
   });
 }
 
+export function isBenignBrowserError(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return (
+    message.includes("ResizeObserver loop completed with undelivered notifications") ||
+    message.includes("ResizeObserver loop limit exceeded")
+  );
+}
+
 export function installRemoteErrorHandlers() {
   if (handlersInstalled || typeof window === "undefined") return;
   handlersInstalled = true;
@@ -106,6 +114,10 @@ export function installRemoteErrorHandlers() {
       event.colno === 0 &&
       !event.error
     ) {
+      return;
+    }
+    // Benign browser layout notification (common on iOS WebKit with Radix overlays).
+    if (isBenignBrowserError(event.message)) {
       return;
     }
     enqueueRemoteLog({
