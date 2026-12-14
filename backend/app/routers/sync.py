@@ -1792,7 +1792,7 @@ def pull_changes(
             ],
         )
 
-    changes = list(
+    all_changes = list(
         db.scalars(
             select(SyncChange)
             .where(SyncChange.store_id == current_user.store_id, SyncChange.id > cursor)
@@ -1800,8 +1800,11 @@ def pull_changes(
             .limit(500)
         )
     )
+    # The /sync/changes wire contract currently exposes product deltas only.
+    # Advance the cursor past non-product rows without failing Pydantic validation.
+    product_changes = [change for change in all_changes if change.entity == "product"]
     return SyncChangesResponse(
-        cursor=changes[-1].id if changes else latest,
+        cursor=all_changes[-1].id if all_changes else latest,
         changes=[
             SyncChangeOut(
                 cursor=change.id,
@@ -1810,6 +1813,6 @@ def pull_changes(
                 operation=change.operation,
                 record=_project_record(json.loads(change.payload), permissions, projection_schema) if change.payload else None,
             )
-            for change in changes
+            for change in product_changes
         ],
     )
