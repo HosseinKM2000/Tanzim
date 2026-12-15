@@ -77,7 +77,7 @@ const DashboardComponent = () => {
 
   return (
     <main className="dashboard-page app-responsive-page">
-      <header className="dashboard-hero">
+      <header className="dashboard-hero" data-spotlight-id="dashboard-overview">
         <span className="dashboard-hero__icon" aria-hidden="true"><LayoutDashboard /></span>
         <div><h1>داشبورد</h1><p>تصویر روشن و به‌روز از وضعیت موجودی و کارهای مهم مجموعه</p></div>
       </header>

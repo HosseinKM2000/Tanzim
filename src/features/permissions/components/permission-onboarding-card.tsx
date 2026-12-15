@@ -9,6 +9,7 @@ import {
   type PermissionDescriptor,
 } from "@/shared/permissions/permission-manager";
 import { usePermissionManager } from "@/shared/permissions/use-permission-manager";
+import { GUIDED_TOUR_STATE_EVENT } from "@/features/onboarding/guided-tour-config";
 
 const ORDER: DevicePermissionId[] = ["notifications", "camera", "persistent_storage"];
 
@@ -37,6 +38,17 @@ export function PermissionOnboardingCard({ active }: { active: boolean }) {
   const snapshot = usePermissionManager();
   const [readyToShow, setReadyToShow] = useState(false);
   const [requesting, setRequesting] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(() =>
+    typeof document !== "undefined" && document.documentElement.hasAttribute("data-guided-tour-open"),
+  );
+
+  useEffect(() => {
+    const syncGuideState = (event: Event) => {
+      setGuideOpen(Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open));
+    };
+    window.addEventListener(GUIDED_TOUR_STATE_EVENT, syncGuideState);
+    return () => window.removeEventListener(GUIDED_TOUR_STATE_EVENT, syncGuideState);
+  }, []);
 
   useEffect(() => {
     if (!active) {
@@ -47,7 +59,7 @@ export function PermissionOnboardingCard({ active }: { active: boolean }) {
     return () => window.clearTimeout(timer);
   }, [active]);
 
-  if (!active || !readyToShow || !snapshot.initialized || snapshot.onboardingDismissed) {
+  if (!active || guideOpen || !readyToShow || !snapshot.initialized || snapshot.onboardingDismissed) {
     return null;
   }
 

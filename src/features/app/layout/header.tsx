@@ -1,4 +1,5 @@
-import { Flex, Text } from "@radix-ui/themes";
+import { Flex, IconButton, Text } from "@radix-ui/themes";
+import { QuestionMarkCircledIcon } from "@radix-ui/react-icons";
 import { useRouterState } from "@tanstack/react-router";
 
 import { NotificationPanel } from "@/features/notifications/components/notification-panel";
@@ -6,6 +7,7 @@ import { BackupShortcut } from "@/features/backup/components/backup-shortcut";
 import ConnectionStatus from "./connection-status";
 import { getHeaderSectionTitle } from "./header-section-title";
 import { SubscriptionRestrictionDialog } from "@/features/subscription-experience/subscription-experience";
+import { startGuidedTour } from "@/features/onboarding/guided-tour";
 
 const Header = () => {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -25,6 +27,17 @@ const Header = () => {
       </Text>
 
       <Flex align="center" justify="end" gap={{ initial: "2", sm: "3" }} className="app-header-right min-w-0">
+        <IconButton
+          type="button"
+          size="2"
+          variant="soft"
+          color="violet"
+          aria-label="راهنمای تعاملی این صفحه"
+          title="راهنمای تعاملی این صفحه"
+          onClick={() => startGuidedTour()}
+        >
+          <QuestionMarkCircledIcon width="19" height="19" />
+        </IconButton>
         <NotificationPanel />
         <BackupShortcut />
       </Flex>

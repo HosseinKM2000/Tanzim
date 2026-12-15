@@ -134,7 +134,7 @@ export function AddProductMenu({
   };
 
   const triggerButton = (
-    <Button type="button" size={size} variant="solid" color="violet" className="shrink-0">
+    <Button type="button" size={size} variant="solid" color="violet" className="shrink-0" data-spotlight-id="products-add">
       <PlusIcon width="16" height="16" aria-hidden="true" />
       <span>{label}</span>
     </Button>

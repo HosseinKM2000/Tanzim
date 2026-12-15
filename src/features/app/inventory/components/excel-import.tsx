@@ -70,7 +70,7 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
       <Flex gap="3" wrap="wrap">
         {["۱. دریافت الگو و انتخاب فایل", "۲. بررسی ردیف‌ها", "۳. ذخیره محلی و همگام‌سازی"].map((step, index) => <Card key={step} className="grow"><Text color={(rows.length ? 1 : 0) >= index ? "violet" : "gray"} weight="medium">{step}</Text></Card>)}
       </Flex>
-      <Card size="3">
+      <Card size="3" data-spotlight-id="import-source">
         <Flex direction="column" align="center" gap="4" py="5">
           <Box className="card-empty-icon"><FileIcon width="26" height="26" /></Box>
           <Text align="center">ابتدا الگوی خالی را دریافت کنید و فقط ستون‌های مشخص‌شده را تکمیل کنید.</Text>
@@ -85,7 +85,7 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
       {sameFileWarning && <Callout.Root color="amber"><Callout.Text>این همان فایلی است که قبلاً وارد کرده‌اید. کالاهای هم‌نام دوباره ساخته نمی‌شوند و در پایان به‌عنوان تکراری شمرده می‌شوند.</Callout.Text></Callout.Root>}
       {error && commitPhase === "idle" ? <Callout.Root color="red"><Callout.Text>{error}</Callout.Text></Callout.Root> : null}
       {rows.length > 0 && <Card size="3">
-        <Flex justify="between" align="center" gap="3" wrap="wrap"><Box><Text weight="bold">پیش‌نمایش {rows.length.toLocaleString("fa-IR")} ردیف</Text><Text as="div" size="2" color={invalid ? "red" : "green"}>{invalid ? `${invalid.toLocaleString("fa-IR")} ردیف نیاز به اصلاح دارد` : complete ? "ورود این فایل کامل شده است" : "همه ردیف‌ها معتبرند"}</Text></Box><Flex gap="2"><Button variant="soft" disabled={busy} onClick={reset}>فایل دیگر</Button>{!complete ? <Button disabled={invalid > 0} loading={busy} onClick={() => void commit()}>ورود محصولات</Button> : null}</Flex></Flex>
+        <Flex justify="between" align="center" gap="3" wrap="wrap"><Box><Text weight="bold">پیش‌نمایش {rows.length.toLocaleString("fa-IR")} ردیف</Text><Text as="div" size="2" color={invalid ? "red" : "green"}>{invalid ? `${invalid.toLocaleString("fa-IR")} ردیف نیاز به اصلاح دارد` : complete ? "ورود این فایل کامل شده است" : "همه ردیف‌ها معتبرند"}</Text></Box><Flex gap="2"><Button variant="soft" disabled={busy} onClick={reset}>فایل دیگر</Button>{!complete ? <Button data-spotlight-id="import-submit" disabled={invalid > 0} loading={busy} onClick={() => void commit()}>ورود محصولات</Button> : null}</Flex></Flex>
         <ImportCommitProgress
           phase={commitPhase}
           done={progress?.done ?? 0}
