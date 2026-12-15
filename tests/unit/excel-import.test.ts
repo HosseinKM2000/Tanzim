@@ -5,7 +5,9 @@ import { setCell } from "@office-kit/xlsx/worksheet";
 import { makeFormula } from "@office-kit/xlsx/cell";
 import { IMPORT_HEADERS, IMPORT_MAX_BYTES, parseProductWorkbook, partitionImportRows, type ImportRow } from "@/features/app/inventory/services/excel-import.service";
 
-const entitlement = vi.hoisted(() => vi.fn(() => ({ limits: { import_rows_per_file: 5000 as number | null | undefined } })));
+const entitlement = vi.hoisted(() => vi.fn<() => { limits: { import_rows_per_file?: number | null } }>(
+  () => ({ limits: { import_rows_per_file: 5000 } }),
+));
 
 vi.mock("@/shared/access/access-state", () => ({
   accessState: { entitlement },
@@ -64,7 +66,7 @@ describe("Excel product import", () => {
     const file = await workbookFile(["کالا", 1, 10, ""]);
     Object.defineProperty(file, "size", { value: IMPORT_MAX_BYTES + 1 });
     await expect(parseProductWorkbook(file)).rejects.toThrow("۲۰ مگابایت");
-    entitlement.mockReturnValueOnce({ limits: {} as { import_rows_per_file?: number | null } });
+    entitlement.mockReturnValueOnce({ limits: {} });
     await expect(parseProductWorkbook(await workbookFile(["کالا", 1, 10, ""]))).rejects.toThrow("مشخص نیست");
   });
 

@@ -19,6 +19,7 @@ import { apiFetch } from "@/shared/api/client";
 import { OCR_MAX_IMAGE_BYTES, OCR_MAX_PAGES, ocrTotalsMismatch, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
 import { extractProductRowsFromImage } from "./product-ocr.service";
 import { applyProductOcrStock, validateProductOcrStock } from "./product-ocr-stock";
+import { ImportCommitProgress, type ImportCommitPhase } from "./import-commit-progress";
 
 const scenarioLabels: Record<MockOcrScenario, string> = {
   valid: "تصویر خوانا", missing: "فیلد ناقص", "persian-digits": "ارقام فارسی", ambiguous: "تطبیق مبهم",
@@ -51,6 +52,7 @@ export function ProductOcrImport() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; success?: boolean } | null>(null);
   const [ocrResult, setOcrResult] = useState<OcrInvoiceResult | null>(null);
+  const [commitProgress, setCommitProgress] = useState<{ phase: ImportCommitPhase; done: number; total: number; message?: string }>({ phase: "idle", done: 0, total: 0 });
 
   const rows = useMemo(() => buildReviewRows(extracted, products, new Set([...excluded, ...completed, ...uncertain])), [extracted, products, excluded, completed, uncertain]);
   const summary = summarizeReview(rows);
@@ -108,6 +110,7 @@ export function ProductOcrImport() {
     setCompleted(new Set());
     setUncertain(new Set());
     setStatus(null);
+    setCommitProgress({ phase: "idle", done: 0, total: 0 });
   };
 
   const chooseImage = (image?: File) => {
@@ -160,33 +163,42 @@ export function ProductOcrImport() {
   const commit = async () => {
     if (!canCommit || working.current) return;
     working.current = true;
+    setConfirm(false);
     setBusy(true);
     setStatus(null);
+    setCommitProgress({ phase: "running", done: 0, total: pending.length });
     const team = isTeamMode();
     let saved = 0;
     let attemptedId: string | null = null;
+    const savedIds = new Set<string>();
     try {
       const scope = captureSyncAccountContext();
       const options = { direction, updatePrices };
       await validateProductOcrStock(pending, options, scope);
-      setConfirm(false);
       for (const row of pending) {
         attemptedId = row.sourceId;
         await applyProductOcrStock(row, options, scope);
-        setCompleted(current => new Set([...current, row.sourceId]));
+        savedIds.add(row.sourceId);
         attemptedId = null;
         saved += 1;
+        setCommitProgress({ phase: "running", done: saved, total: pending.length });
       }
-      setStatus({ text: `${saved.toLocaleString("fa-IR")} ردیف در موجودی ثبت شد.`, success: true });
+      setCompleted(current => new Set([...current, ...savedIds]));
+      setCommitProgress({ phase: "complete", done: saved, total: pending.length, message: `${saved.toLocaleString("fa-IR")} ردیف در موجودی ثبت شد.` });
     } catch (error) {
-      setConfirm(false);
+      if (savedIds.size) setCompleted(current => new Set([...current, ...savedIds]));
       if (team && attemptedId) {
         const rowId = attemptedId;
         setUncertain(current => new Set([...current, rowId]));
       }
       const reason = userErrorMessage(error, "ثبت موجودی کامل نشد.");
       const warning = team && attemptedId ? " پیش از اعمال دوبارهٔ ردیف نامطمئن، نتیجه را در موجودی و همگام‌سازی بررسی کنید." : "";
-      setStatus({ text: `${reason}${saved ? ` ${saved.toLocaleString("fa-IR")} ردیف ثبت شد و دوباره اعمال نمی‌شود.` : ""}${warning}` });
+      setCommitProgress({
+        phase: "error",
+        done: saved,
+        total: pending.length,
+        message: `${reason}${saved ? ` ${saved.toLocaleString("fa-IR")} ردیف ثبت شد و دوباره اعمال نمی‌شود.` : ""}${warning}`,
+      });
     } finally {
       if (saved) syncService.schedule();
       working.current = false;
@@ -297,10 +309,11 @@ export function ProductOcrImport() {
         <label><input type="checkbox" checked={updatePrices} disabled={busy || locked} onChange={(event) => setUpdatePrices(event.currentTarget.checked)} /> <Text size="2">به‌روزرسانی قیمت کالاهای موجود</Text></label>
         <Button type="button" disabled={!canCommit} onClick={() => setConfirm(true)}><CheckCircledIcon /> بررسی و اعمال در موجودی</Button>
       </Flex>
+      <ImportCommitProgress phase={commitProgress.phase} done={commitProgress.done} total={commitProgress.total || pending.length} message={commitProgress.message} />
       {source === "mock" && !commitEnabled && <Text as="p" mt="3" size="1" color="amber">دادهٔ آزمایشی فقط برای پیش‌نمایش است.</Text>}
     </Card>}
     <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="تغییر موجودی اعمال شود؟"
       description={`${pending.length.toLocaleString("fa-IR")} ردیف با گزینهٔ ${direction === "increase" ? "افزایش" : "کاهش"} موجودی بررسی و اعمال می‌شود.`}
-      confirmLabel="اعمال موجودی" loading={busy} disabled={!canCommit} onConfirm={() => void commit()} />
+      confirmLabel="اعمال موجودی" loading={busy} disabled={!canCommit} restoreFocusOnClose={false} onConfirm={() => void commit()} />
   </section>;
 }

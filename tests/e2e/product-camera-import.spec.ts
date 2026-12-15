@@ -79,8 +79,11 @@ test("camera import uses the product OCR endpoint and applies stock without crea
     await checkbox.setChecked(direction === "decrease");
     expect(await stock(page)).toMatchObject({ quantity: direction === "increase" ? 5 : 7, invoices: 0 });
     await page.getByRole("button", { name: "بررسی و اعمال در موجودی" }).click();
+    const scrollBeforeCommit = await page.evaluate(() => window.scrollY);
     await page.getByRole("button", { name: "اعمال موجودی", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "ردیف در موجودی ثبت شد" })).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "پیشرفت افزودن محصولات" })).toBeVisible();
+    await expect(page.getByText("ردیف در موجودی ثبت شد")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBeforeCommit);
     await expect(page.getByRole("button", { name: "بررسی و اعمال در موجودی" })).toBeDisabled();
   };
 
