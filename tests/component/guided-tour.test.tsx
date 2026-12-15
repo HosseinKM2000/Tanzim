@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const routerState = vi.hoisted(() => ({ pathname: "/inventory/list" }));
+
+vi.mock("@tanstack/react-router", () => ({
+  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) =>
+    select({ location: { pathname: routerState.pathname } }),
+}));
+
+vi.mock("@/shared/auth/use-auth", () => ({
+  useAuth: () => ({ user: { id: 42, store_id: 84 } }),
+}));
+
+vi.mock("@/shared/lib/notifications/toast", () => ({
+  notifyToast: { success: vi.fn() },
+}));
+
+import {
+  InteractiveGuidedTour,
+  readGuidedTourStatus,
+  startGuidedTour,
+} from "@/features/onboarding/guided-tour";
+
+const rect = (top: number, left: number, width: number, height: number) => ({
+  top,
+  left,
+  right: left + width,
+  bottom: top + height,
+  width,
+  height,
+  x: left,
+  y: top,
+  toJSON: () => ({}),
+});
+
+describe("InteractiveGuidedTour", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    routerState.pathname = "/inventory/list";
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 720 });
+  });
+
+  it("starts the overview once when the first dashboard is actually ready", async () => {
+    routerState.pathname = "/dashboard";
+    const { container, unmount } = render(
+      <>
+        <header data-spotlight-id="dashboard-overview">داشبورد</header>
+        <InteractiveGuidedTour active />
+      </>,
+    );
+    const target = container.querySelector<HTMLElement>('[data-spotlight-id="dashboard-overview"]');
+    expect(target).not.toBeNull();
+    target!.getBoundingClientRect = () => rect(70, 20, 350, 80);
+    target!.scrollIntoView = vi.fn();
+
+    expect(await screen.findByRole("dialog", { name: "نمای کلی مجموعه" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "رد کردن" }));
+    await waitFor(() => expect(readGuidedTourStatus(42, 84, "app-overview")).toBe("skipped"));
+    unmount();
+
+    render(
+      <>
+        <header data-spotlight-id="dashboard-overview">داشبورد</header>
+        <InteractiveGuidedTour active />
+      </>,
+    );
+    await new Promise((resolve) => window.setTimeout(resolve, 40));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("opens the products guide on real targets and preserves dismissal per store", async () => {
+    const { container } = render(
+      <>
+        <button data-spotlight-id="products-add">ثبت محصول</button>
+        <section data-spotlight-id="products-filters">فیلترها</section>
+        <div data-spotlight-id="products-view-mode">چیدمان</div>
+        <article data-spotlight-id="product-card">کارت محصول</article>
+        <InteractiveGuidedTour active />
+      </>,
+    );
+
+    for (const [index, element] of [...container.querySelectorAll<HTMLElement>("[data-spotlight-id]")].entries()) {
+      element.getBoundingClientRect = () => rect(80 + index * 100, 20, 340, 64);
+      element.scrollIntoView = vi.fn();
+    }
+
+    startGuidedTour("products");
+
+    const dialog = await screen.findByRole("dialog", { name: "روش‌های ثبت محصول" });
+    expect(dialog).toBeVisible();
+    expect(document.documentElement).toHaveAttribute("data-guided-tour-open");
+    await waitFor(() => expect(document.querySelector(".guided-tour-spotlight")).toBeVisible());
+    fireEvent.click(screen.getByRole("button", { name: "بعدی" }));
+    expect(await screen.findByRole("dialog", { name: "جست‌وجو و فیلتر" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "رد کردن" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.documentElement).not.toHaveAttribute("data-guided-tour-open");
+    expect(readGuidedTourStatus(42, 84, "products")).toBe("skipped");
+    expect(readGuidedTourStatus(42, 85, "products")).toBeNull();
+  });
+});

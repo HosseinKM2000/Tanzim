@@ -208,6 +208,7 @@ export function ProductCard({
   if (viewMode === "compact") {
     return (
       <Card
+        data-spotlight-id="product-card"
         size="1"
         role={isCardInteractive ? "button" : undefined}
         tabIndex={isCardInteractive ? 0 : undefined}
@@ -248,6 +249,7 @@ export function ProductCard({
 
   return (
     <Card
+      data-spotlight-id="product-card"
       size="2"
       role={isCardInteractive ? "button" : undefined}
       tabIndex={isCardInteractive ? 0 : undefined}

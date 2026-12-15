@@ -196,7 +196,7 @@ export function ProductOcrImport() {
       <Callout.Text>از فهرست کالا عکس بگیرید یا تصویر را بارگذاری کنید. پس از بازبینی می‌توانید موجودی را کم یا زیاد کنید. این عملیات فاکتور ایجاد نمی‌کند.</Callout.Text>
     </Callout.Root>
     <div className="product-ocr-grid">
-      <Card size="3">
+      <Card size="3" data-spotlight-id="import-source">
         <Flex direction="column" gap="3">
           <Text weight="bold">تصویر کالاها</Text>
           <div className="product-ocr-preview">
@@ -283,7 +283,7 @@ export function ProductOcrImport() {
           <option value="increase">افزایش موجودی</option><option value="decrease">کاهش موجودی</option>
         </select></label>
         <label><input type="checkbox" checked={updatePrices} disabled={busy || locked} onChange={(event) => setUpdatePrices(event.currentTarget.checked)} /> <Text size="2">به‌روزرسانی قیمت کالاهای موجود</Text></label>
-        <Button type="button" disabled={!canCommit} onClick={() => setConfirm(true)}><CheckCircledIcon /> بررسی و اعمال در موجودی</Button>
+        <Button type="button" data-spotlight-id="import-submit" disabled={!canCommit} onClick={() => setConfirm(true)}><CheckCircledIcon /> بررسی و اعمال در موجودی</Button>
       </Flex>
       <ImportCommitProgress phase={commitProgress.phase} done={commitProgress.done} total={commitProgress.total || pending.length} message={commitProgress.message} />
     </Card>}

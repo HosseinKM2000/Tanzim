@@ -436,6 +436,7 @@ export function ProductForm({
         mt="6"
         mb="9"
         data-mode={mode}
+        data-spotlight-id="product-form"
         className="product-form bg-foreground/5 border border-foreground/20 rounded-2xl p-5"
       >
         <Flex align="center" gap="3" className="product-form-heading">
@@ -466,7 +467,7 @@ export function ProductForm({
           </Callout.Root>
         )}
 
-        <Box mt="4">
+        <Box mt="4" data-spotlight-id="product-form-tabs">
           <PillTabs
             tabs={formTabs}
             value={activeTab}
@@ -862,6 +863,7 @@ export function ProductForm({
               type="submit"
               loading={submitting}
               aria-label={mode === "create" ? "ثبت محصول" : "ثبت تغییرات"}
+              data-spotlight-id="product-form-submit"
               data-floating={actionDocked}
               className="product-form-primary-action"
             >

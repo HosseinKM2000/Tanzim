@@ -9,6 +9,7 @@ type ButtonProps = ComponentPropsWithoutRef<typeof RadixButton> & {
   leftIcon?: ReactNode;
   rightIcon?: ReactNode;
   intent?: "positive";
+  "data-spotlight-id"?: string;
 };
 
 export function Button({
@@ -21,6 +22,7 @@ export function Button({
   asChild,
   ...props
 }: ButtonProps) {
+  const spotlightId = props["data-spotlight-id"] ?? (props.type === "submit" ? "primary-form-action" : undefined);
   if (asChild) {
     return (
       <RadixButton
@@ -30,6 +32,7 @@ export function Button({
         disabled={disabled || loading}
         data-intent={intent}
         {...props}
+        data-spotlight-id={spotlightId}
       >
         {children}
       </RadixButton>
@@ -43,6 +46,7 @@ export function Button({
       disabled={disabled || loading}
       data-intent={intent}
       {...props}
+      data-spotlight-id={spotlightId}
     >
       {!loading && leftIcon}
 

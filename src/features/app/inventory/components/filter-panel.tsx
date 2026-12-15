@@ -139,7 +139,7 @@ export default function FilterPanel({
   };
 
   return (
-    <div className="inventory-filter-panel" dir="rtl">
+    <div className="inventory-filter-panel" dir="rtl" data-spotlight-id="products-filters">
       <div className="inventory-filter-topline">
         <div className="inventory-filter-heading">
           <SlidersHorizontal size={27} strokeWidth={1.8} aria-hidden="true" />
@@ -256,7 +256,7 @@ export default function FilterPanel({
             </Button>
           </Dialog.Content>
         </Dialog.Root>
-        <div className="inventory-view-switcher" role="group" aria-label="انتخاب چیدمان محصولات">
+        <div className="inventory-view-switcher" role="group" aria-label="انتخاب چیدمان محصولات" data-spotlight-id="products-view-mode">
           {VIEW_MODES.map(({ value, label, Icon }) => (
             <button
               key={value}

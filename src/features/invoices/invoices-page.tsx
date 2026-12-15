@@ -383,7 +383,7 @@ export function InvoicesPage() {
         <Button type="button" variant="soft" mt="2" onClick={() => notifySubscriptionRestriction(new Error("CAPABILITY_REQUIRED:invoices.sale"))}>بررسی دسترسی فاکتور فروش</Button>}
     </Card> : null}
     <Tabs.Root value={activeTab} onValueChange={setTab} dir="rtl">
-      <Tabs.List ref={tabListRef} className="invoice-tabs" aria-label="بخش‌های فاکتور">
+      <Tabs.List ref={tabListRef} className="invoice-tabs" aria-label="بخش‌های فاکتور" data-spotlight-id="invoice-tabs">
         <Tabs.Trigger value="create" disabled={!canEdit}><PlusIcon aria-hidden="true" /> ایجاد و ثبت فاکتور</Tabs.Trigger>
         <Tabs.Trigger value="history"><ReaderIcon aria-hidden="true" /> فاکتورهای ثبت‌شده</Tabs.Trigger>
       </Tabs.List>
@@ -505,7 +505,7 @@ export function InvoicesPage() {
             <Button type="button" variant="soft" disabled={!documentReady || outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}>پیش‌نویس اکسل</Button>
           </div>
           {canPost && quoteId == null && <Button type="button" variant="soft" disabled={busy || !title.trim() || !documentReady} onClick={() => void commit(true)}>بایگانی محلی بدون تغییر موجودی</Button>}
-          {canPost && <Button type="submit" className="invoice-submit" disabled={busy || !stockReady}><CheckIcon /> بررسی و ثبت قطعی</Button>}
+          {canPost && <Button type="submit" className="invoice-submit" data-spotlight-id="invoice-submit" disabled={busy || !stockReady}><CheckIcon /> بررسی و ثبت قطعی</Button>}
           <div className="invoice-summary-actions"><Button type="button" variant="soft" onClick={saveDraft}><Save /> ذخیره برای ادامه بعداً</Button>{hasDraft && <Button type="button" variant="soft" onClick={restoreDraft}>بازکردن پیش‌نویس</Button>}<Button type="button" variant="soft" onClick={resetDraft}><X /> انصراف</Button></div>
         </Card></aside>
         {errorNotice}
