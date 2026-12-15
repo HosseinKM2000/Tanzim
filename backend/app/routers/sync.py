@@ -1898,18 +1898,21 @@ def receive_outbox_snapshot(
     snapshot_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
 
     try:
-        from ..services.central_logger_service import log_event
-        log_event(
-            db=db,
-            app_slug="tanzim",
-            level="warn" if payload.total > 0 else "info",
+        from ..services.central_logger_service import log_activity
+        log_activity(
+            db,
             category="sync",
             action="sync_outbox_snapshot_received",
             title=f"گزارش کامل صف pending ذخیره شد ({len(sanitized_items)} از {payload.total} ردیف)",
             message=f"snapshot={snapshot_id} | by_status={payload.by_status}",
+            level="warn" if payload.total > 0 else "info",
             store_id=store_id,
+            store_name=store.name if store else None,
             user_id=current_user.id,
             phone=current_user.phone,
+            ip=request.client.host if request.client else None,
+            ua=request.headers.get("user-agent"),
+            path="/api/sync/diagnostics/outbox-snapshot",
             metadata={
                 "snapshot_id": snapshot_id,
                 "file": str(snapshot_path.relative_to(_outbox_snapshot_root())),
@@ -1921,8 +1924,7 @@ def receive_outbox_snapshot(
                 "by_entity": payload.by_entity,
                 "top_errors": payload.top_errors[:5],
             },
-            ip=request.client.host if request.client else None,
-            user_agent=request.headers.get("user-agent"),
+            send_telegram=True,
         )
     except Exception:
         logger.warning("Failed to log outbox snapshot receipt %s", snapshot_id, exc_info=True)
