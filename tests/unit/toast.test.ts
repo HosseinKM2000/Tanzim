@@ -21,6 +21,7 @@ describe("TZM-PRELAUNCH-FIX-001 central toast notification", () => {
     notifyToast.error("خطا در ثبت اطلاعات");
     notifyToast.error("خطا در ثبت اطلاعات");
     expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith("خطا در ثبت اطلاعات", expect.objectContaining({ duration: 6500 }));
   });
 
   it("announces offline saves as local info rather than server-synced success", () => {

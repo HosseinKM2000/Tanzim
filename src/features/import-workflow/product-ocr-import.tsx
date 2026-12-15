@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CameraIcon, CheckCircledIcon, ImageIcon, UploadIcon } from "@radix-ui/react-icons";
-import { Badge, Box, Callout, Card, Flex, Text, TextField } from "@radix-ui/themes";
-import { Select } from "@/shared/ui/select";
+import { Badge, Callout, Card, Flex, Text, TextField } from "@radix-ui/themes";
 
 import { inventoryService } from "@/features/app/inventory/services/inventory-service";
 import type { Product } from "@/features/app/inventory/types";
@@ -13,23 +12,22 @@ import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/li
 import { isTeamMode } from "@/shared/lib/infrastructure/sync/team-command.service";
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
-import { buildReviewRows, extractMockRows, summarizeReview, type ExtractedRow, type MockOcrScenario, type StockDirection } from "./mock-ocr-domain";
-import { isMockOcrCommitEnabled, isMockOcrVisible } from "./mock-ocr-flags";
+import { buildReviewRows, summarizeReview, type ExtractedRow, type StockDirection } from "./product-import-domain";
 import { apiFetch } from "@/shared/api/client";
 import { OCR_MAX_IMAGE_BYTES, OCR_MAX_PAGES, ocrTotalsMismatch, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
 import { extractProductRowsFromImage } from "./product-ocr.service";
 import { applyProductOcrStock, validateProductOcrStock } from "./product-ocr-stock";
 import { ImportCommitProgress, type ImportCommitPhase } from "./import-commit-progress";
 
-const scenarioLabels: Record<MockOcrScenario, string> = {
-  valid: "تصویر خوانا", missing: "فیلد ناقص", "persian-digits": "ارقام فارسی", ambiguous: "تطبیق مبهم",
-  duplicates: "ردیف تکراری", multiple: "چند ردیف", "invalid-price": "قیمت نامعتبر", failure: "شکست استخراج",
-};
-
 const rowFields = [
   ["name", "نام کالا"], ["quantity", "تعداد"], ["purchasePrice", "قیمت خرید"], ["salePrice", "قیمت فروش"],
 ] as const;
 const stateLabels = { MATCHED: "کالای موجود", AMBIGUOUS: "نیازمند تطبیق", NEW: "کالای جدید", INVALID: "نیازمند اصلاح", EXCLUDED: "کنارگذاشته‌شده" } as const;
+
+function readOcrDraftId() {
+  const value = new URLSearchParams(window.location.search).get("ocrDraft")?.trim() ?? "";
+  return /^[A-Za-z0-9_-]{4,64}$/.test(value) ? value : null;
+}
 
 export function ProductOcrImport() {
   const camera = useRef<HTMLInputElement>(null);
@@ -37,10 +35,9 @@ export function ProductOcrImport() {
   const working = useRef(false);
   const imageUrl = useRef<string | null>(null);
   const online = useOnline();
+  const [draftId] = useState(readOcrDraftId);
   const [preview, setPreview] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
-  const [scenario, setScenario] = useState<MockOcrScenario>("multiple");
-  const [source, setSource] = useState<"image" | "mock" | null>(null);
   const [extracted, setExtracted] = useState<ExtractedRow[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [excluded, setExcluded] = useState(new Set<string>());
@@ -49,7 +46,7 @@ export function ProductOcrImport() {
   const [direction, setDirection] = useState<StockDirection>("increase");
   const [updatePrices, setUpdatePrices] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => Boolean(draftId && !networkService.isOffline()));
   const [status, setStatus] = useState<{ text: string; success?: boolean } | null>(null);
   const [ocrResult, setOcrResult] = useState<OcrInvoiceResult | null>(null);
   const [commitProgress, setCommitProgress] = useState<{ phase: ImportCommitPhase; done: number; total: number; message?: string }>({ phase: "idle", done: 0, total: 0 });
@@ -58,17 +55,14 @@ export function ProductOcrImport() {
   const summary = summarizeReview(rows);
   const pending = rows.filter(row => !row.excluded);
   const blocked = summary.INVALID + summary.AMBIGUOUS;
-  const commitEnabled = source === "image" || (source === "mock" && isMockOcrCommitEnabled());
-  const canCommit = commitEnabled && !busy && pending.length > 0 && blocked === 0;
+  const canCommit = !busy && pending.length > 0 && blocked === 0;
   const locked = completed.size > 0 || uncertain.size > 0;
 
   useEffect(() => () => { if (imageUrl.current) URL.revokeObjectURL(imageUrl.current); }, []);
 
   useEffect(() => {
-    const draftId = new URLSearchParams(window.location.search).get("ocrDraft")?.trim();
-    if (!draftId || !/^[A-Za-z0-9_-]{4,64}$/.test(draftId) || networkService.isOffline()) return;
+    if (!draftId || networkService.isOffline()) return;
     let cancelled = false;
-    setBusy(true);
     void (async () => {
       try {
         const res = await apiFetch<{ invoice_type?: "purchase" | "sale"; parsed?: OcrInvoiceResult }>(
@@ -89,7 +83,6 @@ export function ProductOcrImport() {
         setDirection(invType === "sale" ? "decrease" : "increase");
         setExtracted(mapped);
         setProducts(inventory);
-        setSource("image");
         setStatus({
           text: `پیش‌نویس اصلاح‌شده فاکتور آماده بازبینی است (${mapped.length.toLocaleString("fa-IR")} قلم). در صورت تایید می‌توانید ثبت کنید.`,
           success: true,
@@ -101,11 +94,10 @@ export function ProductOcrImport() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [draftId]);
 
   const resetReview = () => {
     setExtracted([]);
-    setSource(null);
     setExcluded(new Set());
     setCompleted(new Set());
     setUncertain(new Set());
@@ -130,28 +122,20 @@ export function ProductOcrImport() {
     resetReview();
   };
 
-  const extract = async (method: "image" | "mock") => {
-    if (working.current || (method === "image" && (files.length === 0 || networkService.isOffline()))) return;
+  const extract = async () => {
+    if (working.current || files.length === 0 || networkService.isOffline()) return;
     working.current = true;
     setBusy(true);
     resetReview();
     try {
       const account = captureSyncAccountContext();
-      const raw = method === "mock"
-        ? await extractMockRows(scenario)
-        : await extractProductRowsFromImage(files, "auto", direction === "decrease" ? "sale" : "purchase");
+      const result = await extractProductRowsFromImage(files, "auto", direction === "decrease" ? "sale" : "purchase");
       assertSyncAccountCurrent(account);
       const inventory = await inventoryService.getAll({ include_hidden: false });
       assertSyncAccountCurrent(account);
       setProducts(inventory.filter(product => !product.deleted_at));
-      if (method === "image" && raw && typeof raw === "object" && "rows" in raw) {
-        setExtracted(raw.rows);
-        setOcrResult(raw.result);
-      } else {
-        setExtracted(raw as ExtractedRow[]);
-        setOcrResult(null);
-      }
-      setSource(method);
+      setExtracted(result.rows);
+      setOcrResult(result.result);
     } catch (error) {
       setStatus({ text: userErrorMessage(error, "خواندن تصویر انجام نشد.") });
     } finally {
@@ -206,16 +190,16 @@ export function ProductOcrImport() {
     }
   };
 
-  return <section className="mock-ocr-flow" aria-label="ورود کالا با OCR">
+  return <section className="product-ocr-flow" aria-label="ورود کالا با OCR">
     <Callout.Root color="violet">
       <CameraIcon aria-hidden="true" />
       <Callout.Text>از فهرست کالا عکس بگیرید یا تصویر را بارگذاری کنید. پس از بازبینی می‌توانید موجودی را کم یا زیاد کنید. این عملیات فاکتور ایجاد نمی‌کند.</Callout.Text>
     </Callout.Root>
-    <div className="mock-ocr-grid">
+    <div className="product-ocr-grid">
       <Card size="3">
         <Flex direction="column" gap="3">
           <Text weight="bold">تصویر کالاها</Text>
-          <div className="mock-ocr-preview">
+          <div className="product-ocr-preview">
             {preview ? <img src={preview} alt="پیش‌نمایش تصویر انتخاب‌شده" /> : <><ImageIcon width="32" height="32" aria-hidden="true" /><Text size="2">هنوز تصویری انتخاب نشده است</Text></>}
           </div>
           <input ref={camera} hidden type="file" accept="image/*" capture="environment" aria-label="تصویر دوربین" onChange={event => { chooseImage(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
@@ -231,15 +215,7 @@ export function ProductOcrImport() {
           <Text weight="bold">استخراج نام، تعداد و قیمت</Text>
           <Text size="2" color="gray">{online ? "قیمت خوانده‌شده در ستون خرید قرار می‌گیرد و قابل اصلاح است." : "خواندن تصویر به اینترنت نیاز دارد."}</Text>
           <Text size="2" color="gray">{files.length ? `${files.length.toLocaleString("fa-IR")} صفحه انتخاب شده (حداکثر ۵)` : "هنوز صفحه‌ای انتخاب نشده است"}</Text>
-          <Button type="button" loading={busy} disabled={files.length === 0 || !online || locked} onClick={() => void extract("image")}><CameraIcon /> خواندن تصویر</Button>
-          {isMockOcrVisible() && <Box className="mock-ocr-test-panel">
-            <Text as="p" size="1" weight="bold">حالت آزمایشی — اطلاعات نمونه</Text>
-            <Select.Root value={scenario} onValueChange={(value) => setScenario(value as MockOcrScenario)}>
-              <Select.Trigger aria-label="سناریوی آزمایشی" />
-              <Select.Content>{Object.entries(scenarioLabels).map(([value, label]) => <Select.Item key={value} value={value}>{label}</Select.Item>)}</Select.Content>
-            </Select.Root>
-            <Button type="button" variant="soft" disabled={busy || locked} onClick={() => void extract("mock")}>تولید داده آزمایشی</Button>
-          </Box>}
+          <Button type="button" loading={busy} disabled={files.length === 0 || !online || locked} onClick={() => void extract()}><CameraIcon /> خواندن تصویر</Button>
         </Flex>
       </Card>
     </div>
@@ -298,7 +274,7 @@ export function ProductOcrImport() {
                   <option value={product.id} key={product.id}>{product.custom_label || product.catalog_product?.name} · {product.id}</option>)}
               </select>
             </label>}
-            {!row.excluded && row.errors.length > 0 && <Text as="p" size="1" color="red">{row.errors.join(" · ")}</Text>}
+            {!row.excluded && row.errors.length > 0 && <Text as="p" size="1" color="red" role="alert">{row.errors.join(" · ")}</Text>}
           </div>;
         })}
       </div>
@@ -310,7 +286,6 @@ export function ProductOcrImport() {
         <Button type="button" disabled={!canCommit} onClick={() => setConfirm(true)}><CheckCircledIcon /> بررسی و اعمال در موجودی</Button>
       </Flex>
       <ImportCommitProgress phase={commitProgress.phase} done={commitProgress.done} total={commitProgress.total || pending.length} message={commitProgress.message} />
-      {source === "mock" && !commitEnabled && <Text as="p" mt="3" size="1" color="amber">دادهٔ آزمایشی فقط برای پیش‌نمایش است.</Text>}
     </Card>}
     <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="تغییر موجودی اعمال شود؟"
       description={`${pending.length.toLocaleString("fa-IR")} ردیف با گزینهٔ ${direction === "increase" ? "افزایش" : "کاهش"} موجودی بررسی و اعمال می‌شود.`}

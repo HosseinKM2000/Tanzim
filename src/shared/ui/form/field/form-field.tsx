@@ -58,7 +58,16 @@ export function FormField({
       )}
 
       {error && (
-        <Text as="p" size="1" dir="rtl" color="red" mt="1">
+        <Text
+          as="p"
+          id={`${id}-error`}
+          role="alert"
+          data-error-notice="true"
+          size="1"
+          dir="rtl"
+          color="red"
+          mt="1"
+        >
           {error}
         </Text>
       )}
