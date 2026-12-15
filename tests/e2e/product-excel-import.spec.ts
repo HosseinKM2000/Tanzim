@@ -45,6 +45,7 @@ test("Excel import keeps the review in place and exposes stable product progress
   });
 
   await page.goto("/tools/import?method=excel");
+  await expect(page.getByRole("button", { name: "دریافت الگوی اکسل" })).toBeVisible();
   await page.getByLabel("فایل اکسل محصولات").setInputFiles({
     name: "products.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

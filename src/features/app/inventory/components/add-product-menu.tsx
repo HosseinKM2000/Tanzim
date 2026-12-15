@@ -51,7 +51,7 @@ export function getAddProductOptions(params: {
     {
       id: "excel",
       title: "ورود محصولات از اکسل",
-      description: "ثبت گروهی محصولات با استفاده از فایل Excel.",
+      description: "ثبت گروهی محصولات با استفاده از فایل اکسل.",
       to: "/tools/import",
       enabled: canImportExcel && !params.capacityFull,
       disabledReason: params.capacityFull

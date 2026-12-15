@@ -75,7 +75,7 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
           <Box className="card-empty-icon"><FileIcon width="26" height="26" /></Box>
           <Text align="center">ابتدا الگوی خالی را دریافت کنید و فقط ستون‌های مشخص‌شده را تکمیل کنید.</Text>
           <Flex gap="3" wrap="wrap" justify="center">
-            <Button variant="soft" onClick={() => void downloadImportTemplate()}><DownloadIcon /> دریافت الگوی xlsx</Button>
+            <Button variant="soft" onClick={() => void downloadImportTemplate()}><DownloadIcon /> دریافت الگوی اکسل</Button>
             <Button loading={busy && !rows.length} onClick={() => input.current?.click()}><UploadIcon /> انتخاب فایل</Button>
           </Flex>
           <input ref={input} hidden type="file" aria-label="فایل اکسل محصولات" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => void choose(event.target.files?.[0])} />
