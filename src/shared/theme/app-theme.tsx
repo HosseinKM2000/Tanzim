@@ -10,6 +10,7 @@ import { useEffect, useState, type PropsWithChildren } from "react";
 import { Toaster } from "sonner";
 import { getAppearance, type Appearance } from "./appearance";
 import { DISPLAY_SIZE_EVENT, getDisplaySize, type DisplaySize } from "./display-size";
+import { ErrorExperience } from "@/shared/ui/error/error-experience";
 
 const toastIcons = {
   success: <CheckCircledIcon width="20" height="20" />,
@@ -96,6 +97,7 @@ export function AppTheme({ children }: PropsWithChildren) {
           toastOptions={{ classNames: toastClassNames, closeButtonAriaLabel: "بستن اعلان" }}
           containerAriaLabel="اعلان‌های برنامه"
         />
+        <ErrorExperience />
         {children}
       </div>
     </Theme>

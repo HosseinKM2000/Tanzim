@@ -2,7 +2,6 @@ import type { Product } from "@/features/app/inventory/types";
 import { MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE } from "@/features/app/inventory/domain/inventory-quantity";
 import { productNameError, productPriceError } from "@/features/app/inventory/domain/product-validation";
 
-export type MockOcrScenario = "valid" | "missing" | "persian-digits" | "ambiguous" | "duplicates" | "multiple" | "invalid-price" | "failure";
 export type ImportRowState = "MATCHED" | "AMBIGUOUS" | "NEW" | "INVALID" | "EXCLUDED";
 export type StockDirection = "increase" | "decrease";
 
@@ -83,29 +82,6 @@ export function buildReviewRows(extracted: ExtractedRow[], products: Product[], 
     const state: ImportRowState = errors.length ? "INVALID" : candidates.length === 1 ? "MATCHED" : candidates.length > 1 ? "AMBIGUOUS" : "NEW";
     return { ...row, name, quantityValue, salePriceValue, purchasePriceValue, matchedProductId: candidates.length === 1 ? candidates[0] : null, candidateIds: candidates, errors, state, excluded };
   });
-}
-
-const scenarios: Record<Exclude<MockOcrScenario, "failure">, ExtractedRow[]> = {
-  valid: [{ sourceId: "mock-valid-1", name: "فیلتر روغن", quantity: "4", salePrice: "850000", purchasePrice: "620000" }],
-  missing: [{ sourceId: "mock-missing-1", name: "", quantity: "2", salePrice: "", purchasePrice: "" }],
-  "persian-digits": [{ sourceId: "mock-fa-1", name: "لنت ترمز", quantity: "۱۲", salePrice: "۱٬۲۵۰٬۰۰۰", purchasePrice: "۹۸۰۰۰۰" }],
-  ambiguous: [{ sourceId: "mock-ambiguous-1", name: "روغن موتور", quantity: "2", salePrice: "900000", purchasePrice: "" }],
-  duplicates: [
-    { sourceId: "mock-duplicate-1", name: "شمع موتور", quantity: "4", salePrice: "500000", purchasePrice: "350000" },
-    { sourceId: "mock-duplicate-2", name: "شمع موتور", quantity: "4", salePrice: "500000", purchasePrice: "350000" },
-  ],
-  multiple: [
-    { sourceId: "mock-multiple-1", name: "فیلتر هوا", quantity: "3", salePrice: "700000", purchasePrice: "480000" },
-    { sourceId: "mock-multiple-2", name: "تسمه دینام", quantity: "2", salePrice: "1400000", purchasePrice: "1100000" },
-    { sourceId: "mock-multiple-3", name: "ضدیخ", quantity: "6", salePrice: "420000", purchasePrice: "310000" },
-  ],
-  "invalid-price": [{ sourceId: "mock-price-1", name: "باتری خودرو", quantity: "1", salePrice: "توافقی", purchasePrice: "-20" }],
-};
-
-export async function extractMockRows(scenario: MockOcrScenario): Promise<ExtractedRow[]> {
-  await Promise.resolve();
-  if (scenario === "failure") throw new Error("استخراج آزمایشی انجام نشد؛ تصویر را جایگزین و دوباره تلاش کنید");
-  return scenarios[scenario].map((row) => ({ ...row }));
 }
 
 export function summarizeReview(rows: ReviewRow[]) {

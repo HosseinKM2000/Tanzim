@@ -138,7 +138,6 @@ export async function downloadImportTemplate() {
   const workbook = createWorkbook();
   const sheet = addWorksheet(workbook, "محصولات");
   IMPORT_HEADERS.forEach((header, index) => { setCell(sheet, 1, index + 1, header); setColumnWidth(sheet, index + 1, index === 0 ? 28 : 18); });
-  setCell(sheet, 2, 1, "نمونه محصول"); setCell(sheet, 2, 2, 10); setCell(sheet, 2, 3, 250000); setCell(sheet, 2, 4, 180000); setCell(sheet, 2, 7, "0012345678905");
   setFreezePanes(sheet, { rows: 1, cols: 0 });
   const bytes = await workbookToBytes(workbook);
   const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;

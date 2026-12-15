@@ -1,6 +1,6 @@
 import { apiFetch } from "@/shared/api/client";
 import { compressImageForOcr, OCR_CLIENT_TIMEOUT_MS, OCR_MAX_PAGES, OCR_TIMEOUT_MESSAGE, lineNeedsReview, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
-import type { ExtractedRow } from "./mock-ocr-domain";
+import type { ExtractedRow } from "./product-import-domain";
 
 export async function extractProductRowsFromImage(
   files: File | File[],
@@ -40,7 +40,7 @@ export async function extractProductRowsFromImage(
       })),
     };
   } catch (error) {
-    if (controller.signal.aborted) throw new Error(OCR_TIMEOUT_MESSAGE);
+    if (controller.signal.aborted) throw new Error(OCR_TIMEOUT_MESSAGE, { cause: error });
     throw error;
   } finally {
     window.clearTimeout(timer);
