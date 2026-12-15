@@ -6,15 +6,16 @@ import uuid
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload, selectinload
 
 from ..config import settings
 from ..inventory_policy import MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_ERROR, validate_product_quantity
-from ..deps import CurrentProductReader, DbSession
+from ..deps import CurrentProductReader, CurrentUser, DbSession
 from ..models import (
     BarcodeReservation,
     CatalogProduct,
@@ -1816,3 +1817,153 @@ def pull_changes(
             for change in product_changes
         ],
     )
+
+
+_OUTBOX_SECRET_KEY_RE = re.compile(r"(password|passwd|secret|token|authorization|cookie|otp|api_key)", re.I)
+_OUTBOX_SNAPSHOT_MAX_ITEMS = 1000
+
+
+def _sanitize_outbox_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(k): ("[REDACTED]" if _OUTBOX_SECRET_KEY_RE.search(str(k)) else _sanitize_outbox_value(v))
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_sanitize_outbox_value(v) for v in value[:200]]
+    if isinstance(value, str) and len(value) > 2000:
+        return value[:2000] + "...[truncated]"
+    return value
+
+
+class OutboxSnapshotIn(BaseModel):
+    total: int = Field(ge=0, le=100_000)
+    actionable_pending: int = Field(default=0, ge=0, le=100_000)
+    head_blocked: int = Field(default=0, ge=0, le=100_000)
+    by_status: dict[str, int] = Field(default_factory=dict)
+    by_entity: dict[str, int] = Field(default_factory=dict)
+    top_errors: list[dict[str, Any]] = Field(default_factory=list)
+    items: list[dict[str, Any]] = Field(default_factory=list)
+    app_version: str | None = None
+    build_id: str | None = None
+    platform: str | None = None
+
+
+def _outbox_snapshot_root() -> Path:
+    return Path(__file__).resolve().parents[2] / "uploads" / "outbox_snapshots"
+
+
+@router.post("/diagnostics/outbox-snapshot")
+def receive_outbox_snapshot(
+    payload: OutboxSnapshotIn,
+    request: Request,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> dict[str, Any]:
+    """Read-only diagnostic dump of client pending/stuck outbox rows.
+    Never modifies, deletes, or marks any outbox operation as synchronized.
+    Store and actor identity are derived strictly from the authenticated session.
+    """
+    store_id = current_user.store_id
+    store = db.get(Store, store_id) if store_id is not None else None
+    now = datetime.now(timezone.utc)
+    day_dir = _outbox_snapshot_root() / now.strftime("%Y-%m-%d")
+    day_dir.mkdir(parents=True, exist_ok=True)
+    snapshot_id = f"store_{store_id or 0}_{now.strftime('%H%M%S')}_{uuid.uuid4().hex[:8]}"
+    snapshot_path = day_dir / f"{snapshot_id}.json"
+
+    sanitized_items = [_sanitize_outbox_value(item) for item in payload.items[:_OUTBOX_SNAPSHOT_MAX_ITEMS]]
+    record = {
+        "snapshot_id": snapshot_id,
+        "received_at": now.isoformat(),
+        "store_id": store_id,
+        "store_name": store.name if store else None,
+        "actor_user_id": current_user.id,
+        "membership_id": getattr(current_user, "membership_id", None),
+        "phone": current_user.phone,
+        "ip": request.client.host if request.client else None,
+        "app_version": payload.app_version,
+        "build_id": payload.build_id,
+        "platform": (payload.platform or "")[:240] or None,
+        "total": payload.total,
+        "captured_count": len(sanitized_items),
+        "truncated": len(payload.items) > _OUTBOX_SNAPSHOT_MAX_ITEMS,
+        "actionable_pending": payload.actionable_pending,
+        "head_blocked": payload.head_blocked,
+        "by_status": payload.by_status,
+        "by_entity": payload.by_entity,
+        "top_errors": payload.top_errors[:12],
+        "items": sanitized_items,
+    }
+    snapshot_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    try:
+        from ..services.central_logger_service import log_event
+        log_event(
+            db=db,
+            app_slug="tanzim",
+            level="warn" if payload.total > 0 else "info",
+            category="sync",
+            action="sync_outbox_snapshot_received",
+            title=f"گزارش کامل صف pending ذخیره شد ({len(sanitized_items)} از {payload.total} ردیف)",
+            message=f"snapshot={snapshot_id} | by_status={payload.by_status}",
+            store_id=store_id,
+            user_id=current_user.id,
+            phone=current_user.phone,
+            metadata={
+                "snapshot_id": snapshot_id,
+                "file": str(snapshot_path.relative_to(_outbox_snapshot_root())),
+                "total": payload.total,
+                "captured": len(sanitized_items),
+                "actionable_pending": payload.actionable_pending,
+                "head_blocked": payload.head_blocked,
+                "by_status": payload.by_status,
+                "by_entity": payload.by_entity,
+                "top_errors": payload.top_errors[:5],
+            },
+            ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+        )
+    except Exception:
+        logger.warning("Failed to log outbox snapshot receipt %s", snapshot_id, exc_info=True)
+
+    return {
+        "ok": True,
+        "snapshot_id": snapshot_id,
+        "captured_count": len(sanitized_items),
+    }
+
+
+@router.get("/diagnostics/outbox-snapshots")
+def list_outbox_snapshots(
+    current_user: CurrentUser,
+    limit: int = 30,
+) -> dict[str, Any]:
+    if not is_admin(current_user):
+        raise HTTPException(status_code=403, detail="PLATFORM_ADMIN_REQUIRED")
+    root = _outbox_snapshot_root()
+    if not root.exists():
+        return {"snapshots": []}
+    files = sorted(root.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[: max(1, min(limit, 100))]
+    summaries: list[dict[str, Any]] = []
+    for fp in files:
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+            summaries.append({
+                "snapshot_id": data.get("snapshot_id"),
+                "received_at": data.get("received_at"),
+                "store_id": data.get("store_id"),
+                "store_name": data.get("store_name"),
+                "phone": data.get("phone"),
+                "total": data.get("total"),
+                "captured_count": data.get("captured_count"),
+                "actionable_pending": data.get("actionable_pending"),
+                "head_blocked": data.get("head_blocked"),
+                "by_status": data.get("by_status"),
+                "by_entity": data.get("by_entity"),
+                "top_errors": data.get("top_errors"),
+                "file": str(fp.relative_to(root)),
+            })
+        except Exception:
+            continue
+    return {"snapshots": summaries}

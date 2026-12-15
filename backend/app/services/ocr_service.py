@@ -92,17 +92,20 @@ BUYER_PATTERNS = [
 PERSIAN_INVOICE_FEW_SHOT_PROMPT = (
     "You are an expert Iranian (Persian) accounting and store invoice OCR specialist trained on "
     "real Iranian printed, thermal, wholesale distribution, and handwritten purchase & sale invoices "
-    "(spare parts, hardware, electrical, home/kitchenware, cosmetics, jewelry/accessories, grocery/FMCG, wholesale, retail).\n"
-    "Your job is to extract EVERY item row accurately into a strict Markdown table:\n"
+    "(spare parts, hardware, electrical, apparel/boutique/mezon/shoes, home/kitchenware, cosmetics, jewelry/accessories, grocery/FMCG, wholesale, retail).\n"
+    "First check if the image is actually an invoice, receipt, proforma, or itemized product/price list. "
+    "If the image is NOT an invoice or itemized list (for example: a selfie, clothing/product photo, person, or scenery), "
+    "output ONLY one line: NOT_AN_INVOICE: <brief Persian reason> and nothing else.\n"
+    "Otherwise, extract EVERY item row accurately into a strict Markdown table:\n"
     "| ردیف | شرح کالا | تعداد | واحد | فی | مبلغ کل |\n"
     "| --- | --- | --- | --- | --- | --- |\n"
     "Strict Rules:\n"
-    "1. Preserve exact Persian product names, brands, part numbers, sizes, colors, and pack counts (e.g. 'قوری چینی سایز ۱۲' or 'لنت جلو پراید گلد').\n"
+    "1. Preserve exact Persian product names, brands, part numbers, sizes (S/M/L/XL/36-46/فری سایز), colors, and pack counts (e.g. 'مانتو کتان کرم سایز ۳۸' or 'لنت جلو پراید گلد').\n"
     "2. Convert shorthand Iranian prices accurately: '-/85' or '85/-' -> 85000; '40/000' -> 40000; '۱٬۲۵۰٬۰۰۰' -> 1250000.\n"
     "3. Keep digits clean (never drop trailing zeros). Always cross-check arithmetic: تعداد × فی ≈ مبلغ کل.\n"
     "4. If the invoice has both 'تعداد کارتن' and 'تعداد کل / تعداد جزء', use the billable quantity that satisfies تعداد × فی = مبلغ کل.\n"
     "5. If there are discount (تخفیف) or VAT (ارزش افزوده / مالیات) columns, put the net unit price in فی and net line total in مبلغ کل — NEVER put the discount or tax amount as فی.\n"
-    "6. Detect unit accurately (عدد، بسته، کارتن، جعبه، دست، متر، کیلوگرم). Default to عدد if unspecified.\n"
+    "6. Detect unit accurately (عدد، بسته، کارتن، جعبه، دست، جین، سری، جفت، قواره، متر، کیلوگرم). Default to عدد if unspecified.\n"
     "7. Detect currency carefully: look for 'ریال' or 'تومان' in header, column titles, or near 'جمع کل / قابل پرداخت'.\n"
     "8. Include header lines above the table whenever visible:\n"
     "   فروشنده: ...\n"
@@ -282,10 +285,32 @@ def arithmetic_score(parsed: dict[str, Any]) -> float:
     return score
 
 
+NOT_INVOICE_RE = re.compile(r"^\s*NOT_AN_INVOICE\s*[:؛-]?\s*(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def _extract_not_invoice_reason(raw_text: str | None) -> str | None:
+    if not raw_text:
+        return None
+    m = NOT_INVOICE_RE.search(raw_text.strip())
+    if not m:
+        return None
+    reason = normalize_persian_text(m.group(1) or "")
+    return reason or "تصویر ارسالی فاکتور یا لیست کالا نیست"
+
+
 def _refresh_quality(parsed: dict[str, Any]) -> dict[str, Any]:
     lines = parsed.get("lines") or []
     valid = [line for line in lines if line.get("name_raw") and (line.get("unit_price") or 0) > 0]
-    warnings = list(parsed.get("quality", {}).get("warnings") or [])
+    existing_quality = parsed.get("quality") or {}
+    warnings = list(existing_quality.get("warnings") or [])
+    if not lines and "not_an_invoice" in warnings:
+        parsed["quality"] = {
+            "ok": False,
+            "warnings": list(dict.fromkeys(warnings)),
+            "message": existing_quality.get("message")
+            or "این تصویر فاکتور یا لیست کالا نیست. برای ثبت عکس کالا از بخش «افزودن محصول» استفاده کنید و برای اسکن فاکتور، عکس واضح از برگه فاکتور ارسال کنید.",
+        }
+        return parsed
     printed = parsed.get("printed_total") or 0
     calculated = parsed.get("calculated_total") or 0
     if printed and calculated and not _ratios_close(float(printed), float(calculated), 0.02):
@@ -295,7 +320,7 @@ def _refresh_quality(parsed: dict[str, Any]) -> dict[str, Any]:
     parsed["quality"] = {
         "ok": len(valid) >= 1,
         "warnings": list(dict.fromkeys(warnings)),
-        "message": "فاکتور با موفقیت خوانده شد" if valid else "جدول اقلام فاکتور یافت نشد. لطفاً عکس واضح‌تری ارسال کنید.",
+        "message": "فاکتور با موفقیت خوانده شد" if valid else "جدول اقلام فاکتور یافت نشد. لطفاً عکس واضح‌تری از برگه فاکتور ارسال کنید.",
     }
     return parsed
 
@@ -406,6 +431,29 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
     Parses OCR raw text / markdown into structured invoice lines and metadata.
     Handles markdown tables, HTML tables, tab-delimited text, or free-form invoice rows.
     """
+    not_invoice_reason = _extract_not_invoice_reason(raw_text)
+    if not_invoice_reason is not None:
+        return {
+            "supplier_name": None,
+            "buyer_name": None,
+            "invoice_no": None,
+            "invoice_date": None,
+            "currency": "toman",
+            "printed_total": None,
+            "calculated_total": 0,
+            "lines": [],
+            "review_reasons": [],
+            "quality": {
+                "ok": False,
+                "warnings": ["not_an_invoice"],
+                "message": (
+                    f"این تصویر فاکتور یا لیست کالا نیست ({not_invoice_reason}). "
+                    "اگر قصد ثبت عکس کالا را دارید از بخش «افزودن محصول» استفاده کنید؛ "
+                    "برای اسکن فاکتور، عکس واضح از برگه فاکتور ارسال کنید."
+                ),
+            },
+        }
+
     raw_text = _html_tables_to_markdown(raw_text)
     cleaned_text = normalize_persian_text(raw_text)
     plain_text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", cleaned_text)
@@ -919,6 +967,8 @@ def request_dongi_ocr(image_bytes: bytes, filename: str = "invoice.jpg", invoice
             last_error = exc
 
     if ocr_text:
+        if _extract_not_invoice_reason(ocr_text) is not None:
+            return ocr_text
         parsed_preview = parse_ocr_text(ocr_text, invoice_type=invoice_type)
         preview_lines = parsed_preview.get("lines") or []
         zero_or_missing_price = sum(1 for ln in preview_lines if not ln.get("unit_price") or ln.get("unit_price", 0) <= 0)
