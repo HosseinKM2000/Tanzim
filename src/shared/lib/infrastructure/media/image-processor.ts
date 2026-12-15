@@ -61,14 +61,21 @@ export const imageProcessor = {
       context.drawImage(source, 0, 0, size.width, size.height);
 
       let quality = profile.quality;
-      let blob = await toBlob(canvas, "image/webp", quality);
+      let targetMime = "image/webp";
+      let blob = await toBlob(canvas, targetMime, quality);
+      // iOS Safari does not encode image/webp and silently falls back to huge PNG blobs.
+      if (blob.type !== "image/webp") {
+        targetMime = "image/jpeg";
+        blob = await toBlob(canvas, targetMime, quality);
+      }
       while (blob.size > profile.maxOutputSize && quality - 0.06 >= profile.minQuality) {
         quality -= 0.06;
-        blob = await toBlob(canvas, "image/webp", quality);
+        blob = await toBlob(canvas, targetMime, quality);
       }
 
       validateProcessedImage(blob, profile);
-      return { blob, extension: "webp", width: size.width, height: size.height };
+      const extension = blob.type === "image/jpeg" ? "jpg" : blob.type === "image/png" ? "png" : "webp";
+      return { blob, extension, width: size.width, height: size.height };
     } catch (error) {
       if (error instanceof ImageValidationError) throw error;
       console.error("Image processing failed", error);

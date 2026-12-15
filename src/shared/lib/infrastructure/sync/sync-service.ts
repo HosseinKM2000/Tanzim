@@ -265,6 +265,7 @@ async function runSync() {
     // Binary transfer has its own retry lifecycle. Its failure never prevents
     // unrelated operational records from draining.
     await mediaTransferService.processDue().catch(() => undefined);
+    await mediaTransferService.recoverBlockedOperations?.().catch(() => undefined);
     const items = (await queueService.getDue()).filter(
       (item) => !attemptedThisRun.has(item.operationId),
     );

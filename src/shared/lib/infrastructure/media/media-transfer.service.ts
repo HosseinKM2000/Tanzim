@@ -30,6 +30,8 @@ async function sha256(blob: Blob) {
   return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
 }
 
+const formatRetriedTransfers = new Set<string>();
+
 function backoff(retryCount: number) {
   return Math.min(5_000 * 2 ** retryCount, 5 * 60_000);
 }
@@ -71,7 +73,8 @@ async function upload(job: MediaTransferItem): Promise<MediaTransferResult> {
   const formData = new FormData();
   formData.append("transfer_id", job.transferId);
   formData.append("content_sha256", job.contentSha256);
-  formData.append("file", blob, `${job.transferId}.webp`);
+  const ext = blob.type === "image/jpeg" ? "jpg" : blob.type === "image/png" ? "png" : "webp";
+  formData.append("file", blob, `${job.transferId}.${ext}`);
   const result = await apiFetch<MediaTransferResult>("/media/transfers", { method: "POST", formData });
   const after = scope();
   if (after.ownerUserId !== job.ownerUserId || after.storeId !== job.storeId) {
@@ -136,13 +139,14 @@ export const mediaTransferService = {
     );
     if (existing) return existing;
     const blob = await imageService.read(localPath);
-    if (blob.type !== "image/webp") throw new Error("MEDIA_LOCAL_TYPE_UNSUPPORTED");
+    const mimeType = blob.type || (localPath.endsWith(".jpg") || localPath.endsWith(".jpeg") ? "image/jpeg" : localPath.endsWith(".png") ? "image/png" : "image/webp");
+    if (!["image/webp", "image/jpeg", "image/png"].includes(mimeType)) throw new Error("MEDIA_LOCAL_TYPE_UNSUPPORTED");
     const now = Date.now();
     const transferId = crypto.randomUUID();
     return {
       id: `${current.ownerUserId}:${current.storeId}:${transferId}`,
       ...current, transferId, productId, localPath,
-      contentSha256: await sha256(blob), mimeType: "image/webp", byteSize: blob.size,
+      contentSha256: await sha256(blob), mimeType: mimeType as MediaTransferItem["mimeType"], byteSize: blob.size,
       attemptState: "never", status: "pending", retryCount: 0,
       nextAttemptAt: now, createdAt: now, updatedAt: now,
     };
@@ -178,6 +182,67 @@ export const mediaTransferService = {
         lastError: undefined, updatedAt: Date.now(),
       })));
     return this.processDue();
+  },
+
+  async recoverBlockedOperations() {
+    const current = scope();
+    const [jobs, operations] = await Promise.all([
+      scopedJobs(),
+      db.syncQueue.where("ownerUserId").equals(current.ownerUserId).toArray(),
+    ]);
+    const jobsByTransfer = new Map(jobs.map((job) => [job.transferId, job]));
+
+    // 1) Auto-retry jobs that previously failed on iOS Safari WebP/PNG 422 before server normalization.
+    const retriableFormatErrors = jobs.filter(
+      (job) =>
+        job.status === "fatal_error" &&
+        !formatRetriedTransfers.has(job.transferId) &&
+        typeof job.lastError === "string" &&
+        /(HTTP_422|MEDIA_CONTENT_INVALID|MEDIA_TYPE_UNSUPPORTED|422)/i.test(job.lastError),
+    );
+    for (const job of retriableFormatErrors) {
+      formatRetriedTransfers.add(job.transferId);
+      const revived: MediaTransferItem = {
+        ...job,
+        status: "pending",
+        retryCount: 0,
+        nextAttemptAt: Date.now(),
+        lastError: undefined,
+        updatedAt: Date.now(),
+      };
+      await db.mediaTransfers.put(revived);
+      const updated = await processJob(revived);
+      if (updated) jobsByTransfer.set(updated.transferId, updated);
+    }
+
+    // 2) Never let a permanently broken/missing media upload trap a product CREATE/UPDATE forever.
+    const preservedFatalCodes = /(ENTITLEMENT_EXPIRED|CAPABILITY_REQUIRED|MEDIA_ACCOUNT_CHANGED|MEDIA_TRANSFER_PAYLOAD_MISMATCH|PERMISSION_REQUIRED)/i;
+    for (const op of operations) {
+      if ((op.storeId != null && op.storeId !== current.storeId) || !mediaOperationBlocked(op)) continue;
+      if (op.attemptState !== "never" || !op.payload || typeof op.payload !== "object") continue;
+      const payload = op.payload as Record<string, unknown>;
+      const transferId = typeof payload.media_transfer_id === "string" ? payload.media_transfer_id : null;
+      if (!transferId) continue;
+      const job = jobsByTransfer.get(transferId);
+      const permanentlyBroken =
+        !job ||
+        (job.status === "fatal_error" && !preservedFatalCodes.test(job.lastError ?? ""));
+      if (!permanentlyBroken) continue;
+
+      const nextPayload: Record<string, unknown> = { ...payload };
+      delete nextPayload.media_transfer_id;
+      delete nextPayload.image_url;
+      await db.syncQueue.put({
+        ...op,
+        payload: nextPayload,
+        updatedAt: Math.max(Date.now(), op.updatedAt + 1),
+      });
+      recordDiagnostic({
+        kind: "media_failure",
+        summary: "MEDIA_DETACHED_FOR_PRODUCT_SYNC",
+        operationId: transferId,
+      });
+    }
   },
 
   summary: scopedJobs,
