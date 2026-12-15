@@ -11,6 +11,7 @@ type AndroidShellInfo = {
   versionName?: string;
   apkUrl?: string;
   releaseNotes?: string;
+  force?: boolean;
 };
 
 const DISMISS_KEY = "androidUpdate:v1:dismissedCode";
@@ -31,10 +32,13 @@ export function AndroidUpdateBanner() {
           shellVersion,
           remoteVersion,
         })) return;
-        try {
-          if (sessionStorage.getItem(DISMISS_KEY) === String(remoteVersion)) return;
-        } catch {
-          // Private browsing can block session storage; the banner still shows.
+        const forced = info.force === true;
+        if (!forced) {
+          try {
+            if (sessionStorage.getItem(DISMISS_KEY) === String(remoteVersion)) return;
+          } catch {
+            // Private browsing can block session storage; the banner still shows.
+          }
         }
         setOffer(info);
       })
@@ -45,22 +49,40 @@ export function AndroidUpdateBanner() {
   }, []);
 
   if (!offer?.apkUrl) return null;
+  const forced = offer.force === true;
   return (
-    <div className="mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950" role="status">
-      <p className="font-semibold">نسخه جدید اپ اندروید آماده است{offer.versionName ? ` (${offer.versionName})` : ""}.</p>
-      {offer.releaseNotes ? <p className="mt-1">{offer.releaseNotes}</p> : null}
-      <div className="mt-2 flex gap-2">
-        <a className="rounded-lg bg-amber-700 px-3 py-1.5 text-white" href={offer.apkUrl}>نصب نسخه جدید</a>
-        <button
-          type="button"
-          className="rounded-lg px-3 py-1.5"
-          onClick={() => {
-            try { sessionStorage.setItem(DISMISS_KEY, String(offer.versionCode ?? "")); } catch { /* keep the dismissal in memory */ }
-            setOffer(null);
-          }}
-        >
-          بعداً
-        </button>
+    <div
+      className={
+        forced
+          ? "fixed inset-0 z-[999] flex items-center justify-center bg-black/55 p-4"
+          : "mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950"
+      }
+      role={forced ? "alertdialog" : "status"}
+      aria-modal={forced || undefined}
+    >
+      <div className={forced ? "w-full max-w-md rounded-2xl border border-rose-300 bg-rose-50 px-4 py-4 text-sm text-rose-950 shadow-xl" : undefined} dir="rtl">
+        <p className="font-semibold">
+          {forced ? "بروزرسانی اجباری اپ اندروید" : "نسخه جدید اپ اندروید آماده است"}
+          {offer.versionName ? ` (${offer.versionName})` : ""}.
+        </p>
+        {offer.releaseNotes ? <p className="mt-1">{offer.releaseNotes}</p> : null}
+        <div className="mt-2 flex gap-2">
+          <a className={forced ? "rounded-lg bg-rose-700 px-3 py-1.5 text-white" : "rounded-lg bg-amber-700 px-3 py-1.5 text-white"} href={offer.apkUrl}>
+            نصب نسخه جدید
+          </a>
+          {forced ? null : (
+            <button
+              type="button"
+              className="rounded-lg px-3 py-1.5"
+              onClick={() => {
+                try { sessionStorage.setItem(DISMISS_KEY, String(offer.versionCode ?? "")); } catch { /* keep the dismissal in memory */ }
+                setOffer(null);
+              }}
+            >
+              بعداً
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

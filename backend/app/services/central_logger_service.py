@@ -446,6 +446,47 @@ def format_activity_message(
         if stack:
             _add_line(lines, "🥞 استک", str(stack).strip()[:300])
 
+    # Sync / outbox diagnostics from client or server batch summaries
+    elif cat == "sync" or act in {"sync_completed", "sync_outbox_remaining", "sync_batch_summary"}:
+        pending_left = meta.get("pending")
+        has_pending = isinstance(pending_left, (int, float)) and pending_left > 0
+        has_rejects = (meta.get("rejected") or 0) > 0 or (meta.get("conflicts") or 0) > 0
+        if act == "sync_outbox_remaining" or has_pending:
+            lines.append("⚠️ همگام‌سازی با صف باقی‌مانده")
+        elif act == "sync_batch_summary" and has_rejects:
+            lines.append("⚠️ خلاصه بچ همگام‌سازی با رد/تعارض")
+        else:
+            lines.append("✅ همگام‌سازی با سرور")
+        _add_line(lines, "🏪 فروشگاه", _format_store_label(store_name or meta.get("store_name"), store_id, phone))
+        if meta.get("pending") is not None:
+            _add_line(lines, "📬 باقی صف", format_fa_number(meta.get("pending")))
+        if meta.get("pendingAtStart") is not None:
+            _add_line(lines, "📥 صف شروع", format_fa_number(meta.get("pendingAtStart")))
+        if meta.get("drained") is not None:
+            _add_line(lines, "✅ تخلیه شده", format_fa_number(meta.get("drained")))
+        if meta.get("dueNow") is not None:
+            _add_line(lines, "⏳ آماده ارسال", format_fa_number(meta.get("dueNow")))
+        if meta.get("dueSendable") is not None:
+            _add_line(lines, "🚀 قابل ارسال", format_fa_number(meta.get("dueSendable")))
+        if meta.get("waitingBackoff") is not None:
+            _add_line(lines, "🕒 در انتظار تلاش دوباره", format_fa_number(meta.get("waitingBackoff")))
+        if meta.get("mediaBlocked") is not None:
+            _add_line(lines, "🖼️ مسدود مدیا", format_fa_number(meta.get("mediaBlocked")))
+        if meta.get("claimedThisRun") is not None:
+            _add_line(lines, "📤 ارسال این نوبت", format_fa_number(meta.get("claimedThisRun")))
+        if meta.get("applied") is not None:
+            _add_line(lines, "✅ اعمال سرور", format_fa_number(meta.get("applied")))
+        if meta.get("rejected") is not None:
+            _add_line(lines, "🚫 رد شده", format_fa_number(meta.get("rejected")))
+        if meta.get("conflicts") is not None:
+            _add_line(lines, "⚔️ تعارض", format_fa_number(meta.get("conflicts")))
+        _add_line(lines, "📊 وضعیت‌ها", meta.get("byStatusSummary") or meta.get("statusSummary"))
+        _add_line(lines, "📦 موجودیت‌ها", meta.get("byEntitySummary") or meta.get("entitySummary"))
+        _add_line(lines, "❌ خطای غالب", meta.get("topError") or meta.get("lastError") or message)
+        _add_line(lines, "📱 دستگاه", resolved_device)
+        _add_line(lines, "📍 موقعیت", resolved_location)
+        _add_line(lines, "🌍 آی‌پی", ip)
+
     # 12) Payment & subscription
     elif cat in {"payment", "subscription"} or act in {"card_to_card_pending", "plan_purchased", "subscription_activated"}:
         if act in {"card_to_card_pending", "payment_pending"}:
@@ -498,7 +539,34 @@ def format_app_events_batch(
         ev_name = (ev.get("action") or ev.get("event_name") or "").strip()
         meta = ev.get("metadata") if isinstance(ev.get("metadata"), dict) else {}
         summary_pairs: list[str] = []
-        for k, v in list(meta.items())[:5]:
+        preferred_keys = (
+            "pending",
+            "pendingAtStart",
+            "drained",
+            "dueNow",
+            "dueSendable",
+            "waitingBackoff",
+            "mediaBlocked",
+            "claimedThisRun",
+            "byStatusSummary",
+            "topError",
+            "applied",
+            "rejected",
+            "conflicts",
+        )
+        ordered_items: list[tuple[str, Any]] = []
+        seen: set[str] = set()
+        for key in preferred_keys:
+            if key in meta:
+                ordered_items.append((key, meta[key]))
+                seen.add(key)
+        for key, value in meta.items():
+            if key in seen:
+                continue
+            if isinstance(value, (dict, list)):
+                continue
+            ordered_items.append((key, value))
+        for k, v in ordered_items[:8]:
             if v is not None and str(v).strip() != "":
                 val_str = str(v).strip()[:45]
                 summary_pairs.append(f"{k}={val_str}")

@@ -22,13 +22,14 @@ export type ClassificationResult = {
 };
 
 export type DashboardAction = {
-  kind: "out-of-stock" | "urgent-purchase" | "no-price" | "classification";
+  kind: "out-of-stock" | "urgent-purchase" | "no-price" | "below-cost" | "classification";
   title: string;
   count: number;
   to:
     | "/dashboard/products/out-of-stock"
     | "/dashboard/products/urgent-purchase"
     | "/dashboard/products/no-price"
+    | "/dashboard/products/below-cost"
     | "/dashboard/products/unclassified";
 };
 
@@ -48,6 +49,15 @@ export function selectEligibleProducts(
 
 export function hasMissingPrice(product: Product): boolean {
   return product.price_missing === true || !Number.isFinite(product.price);
+}
+
+export function isSellingBelowCost(product: Product): boolean {
+  if (hasMissingPrice(product)) return false;
+  const purchase = product.purchase_price;
+  if (purchase == null || !Number.isFinite(purchase) || purchase <= 0) return false;
+  const sale = product.sale_price ?? product.price;
+  if (!Number.isFinite(sale) || sale <= 0) return false;
+  return sale < purchase;
 }
 
 export function needsUrgentPurchase(product: Product) {
@@ -78,6 +88,8 @@ export function selectProductsForDashboardFilter(
       return products.filter(hasMissingPrice);
     case DashboardFilters.URGENT_PURCHASE:
       return products.filter(needsUrgentPurchase);
+    case DashboardFilters.BELOW_COST:
+      return products.filter(isSellingBelowCost);
     default:
       return [];
   }
@@ -197,8 +209,13 @@ export function buildTodayActions(
   const outOfStock = products.filter((product) => product.status === "out_of_stock").length;
   const urgentPurchase = products.filter(needsUrgentPurchase).length;
   const noPrice = products.filter(hasMissingPrice).length;
+  const belowCost = products.filter(isSellingBelowCost).length;
   const inventory: DashboardAction[] = [];
 
+  if (belowCost > 0) inventory.push({
+    kind: "below-cost", title: "نیازمند بررسی: فروش زیر قیمت خرید",
+    count: belowCost, to: "/dashboard/products/below-cost",
+  });
   if (outOfStock > 0) inventory.push({
     kind: "out-of-stock", title: "تکمیل موجودی کالاهای ناموجود",
     count: outOfStock, to: "/dashboard/products/out-of-stock",

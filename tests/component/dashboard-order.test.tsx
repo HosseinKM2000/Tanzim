@@ -13,7 +13,7 @@ vi.mock("@/features/app/dashboard/mutations/use-dashboard", () => ({
     data: {
       totalProducts: 1, inventoryValue: 1, lowStockCount: 1,
       outOfStockCount: 1, hiddenCount: 1, noImageCount: 1,
-      noPriceCount: 1, urgentPurchaseCount: 1, addedTodayCount: 1,
+      noPriceCount: 1, urgentPurchaseCount: 1, belowCostCount: 1, addedTodayCount: 1,
       missingClassificationCount: 1, valuedProductsCount: 1,
       todayActionCount: 1,
     },

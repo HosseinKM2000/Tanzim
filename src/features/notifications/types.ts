@@ -33,7 +33,7 @@ export type BackupNotification = {
 export type UpdateNotification = {
   id: "app-update-ready";
   kind: "app_update_ready";
-  severity: "info";
+  severity: "info" | "warning" | "critical";
   title: string;
   description: string;
   context: string;
@@ -83,8 +83,20 @@ export type SubscriptionNotification = {
   renew?: true;
 };
 
+export type BelowCostNotification = {
+  id: "below-cost-review";
+  kind: "below_cost_review";
+  severity: "warning";
+  count: number;
+  title: string;
+  description: string;
+  context: string;
+  route: "/dashboard/products/below-cost";
+};
+
 export type AppNotification =
   | InventoryNotification
+  | BelowCostNotification
   | BackupNotification
   | UpdateNotification
   | ProfileNotification

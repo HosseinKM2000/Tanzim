@@ -204,7 +204,12 @@ def create_profile(payload: ProfileCreateIn, current_user: CurrentUser, db: DbSe
         try:
             provision_industry_inventory(db, current_user, payload.industry_id)
         except Exception:
-            pass
+            import logging
+            logging.getLogger(__name__).exception(
+                "Failed to provision industry %s for new store %s",
+                payload.industry_id,
+                store.id,
+            )
 
     db.commit()
     db.refresh(current_user)

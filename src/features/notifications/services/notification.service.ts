@@ -1,7 +1,9 @@
 import type { Product } from "@/features/app/inventory/types";
 import type { BackupStatus } from "@/features/backup/types";
-import type { BackupNotification, InventoryNotification, UpdateNotification } from "../types";
+import type { BackupNotification, BelowCostNotification, InventoryNotification, UpdateNotification } from "../types";
+import { isSellingBelowCost } from "@/features/app/dashboard/services/dashboard-selectors";
 import type { AppUpdateSnapshot } from "@/features/app-update/types";
+import { releaseMatchesInstalled } from "@/features/app-update/services/app-update.service";
 import { backupErrorMessage } from "@/features/backup/services/backup-error";
 import type { User } from "@/features/auth/types";
 import type {
@@ -149,15 +151,45 @@ export const notificationService = {
     }];
   },
   deriveUpdate(update: AppUpdateSnapshot): UpdateNotification[] {
-    if (!["ready", "deferred", "applying"].includes(update.status)) return [];
+    const release = update.release;
+    const forced = Boolean(release?.force);
+    const ready = ["ready", "deferred", "applying"].includes(update.status);
+    if (!ready && !forced) return [];
+    if (
+      release
+      && releaseMatchesInstalled(release, update.currentVersion, update.currentBuildId)
+    ) {
+      return [];
+    }
     return [{
       id: "app-update-ready",
       kind: "app_update_ready",
-      severity: "info",
-      title: "نسخه جدید تنظیم آماده است",
-      description: update.release?.summary ?? "آخرین نسخه برنامه برای نصب روی این دستگاه آماده شده است.",
-      context: update.release ? `نسخه ${update.release.version}` : "برای مشاهده جزئیات، بخش بروزرسانی را باز کنید.",
+      severity: forced || release?.priority === "critical" || release?.priority === "important"
+        ? "critical"
+        : "info",
+      title: forced ? "بروزرسانی اجباری تنظیم" : "نسخه جدید تنظیم آماده است",
+      description: release?.summary ?? "آخرین نسخه برنامه برای نصب روی این دستگاه آماده شده است.",
+      context: release ? `نسخه ${release.version}` : "برای مشاهده جزئیات، بخش بروزرسانی را باز کنید.",
       route: "/setting/update",
+    }];
+  },
+  deriveBelowCost(products: readonly Product[]): BelowCostNotification[] {
+    const flagged = products.filter((product) => !product.deleted_at && !product.is_hidden && isSellingBelowCost(product));
+    if (flagged.length === 0) return [];
+    const sampleNames = flagged.slice(0, 3).map((item) => `«${productName(item)}»`).join("، ");
+    const extraCount = flagged.length - 3;
+    const summary = extraCount > 0
+      ? `${sampleNames} و ${extraCount.toLocaleString("fa-IR")} کالای دیگر`
+      : sampleNames;
+    return [{
+      id: "below-cost-review",
+      kind: "below_cost_review",
+      severity: "warning",
+      count: flagged.length,
+      title: "نیازمند بررسی: فروش زیر قیمت خرید",
+      description: `قیمت فروش ${flagged.length.toLocaleString("fa-IR")} کالا کمتر از قیمت خرید ثبت شده است (${summary}).`,
+      context: "اگر این قیمت‌گذاری عمدی نیست، پیش از فروش آن را بررسی و اصلاح کنید.",
+      route: "/dashboard/products/below-cost",
     }];
   },
   derive(products: readonly Product[]): InventoryNotification[] {

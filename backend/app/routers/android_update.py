@@ -32,4 +32,5 @@ def android_shell(request: Request) -> dict:
         "versionName": published.get("versionName") or "",
         "apkUrl": published.get("apkUrl") or "https://tanzimapp.ir/android/tanzim.apk",
         "releaseNotes": published.get("releaseNotes") or "",
+        "force": bool(published.get("force")),
     }

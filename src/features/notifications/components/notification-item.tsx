@@ -13,14 +13,17 @@ export function NotificationItem({ item, onNavigate }: { item: AppNotification; 
   const critical = item.severity === "critical";
   const informational = item.severity === "info";
   const isPermission = item.kind === "permission_required";
+  const isBelowCost = item.kind === "below_cost_review";
   const StatusIcon = critical ? CrossCircledIcon : informational ? InfoCircledIcon : ExclamationTriangleIcon;
   const label = isPermission
     ? "نیازمند تأیید"
-    : critical
-      ? "بحرانی"
-      : informational
-        ? "اطلاع‌رسانی"
-        : "هشدار";
+    : isBelowCost
+      ? "نیازمند بررسی"
+      : critical
+        ? "بحرانی"
+        : informational
+          ? "اطلاع‌رسانی"
+          : "هشدار";
 
   return (
     <Card size="1" className="app-notification-card" data-severity={item.severity}>
@@ -100,7 +103,13 @@ export function NotificationItem({ item, onNavigate }: { item: AppNotification; 
           ) : (
             <Link to={item.route} onClick={onNavigate}>
               <Button size="2" variant="soft" mt="3" className="app-notification-action w-full sm:w-auto">
-                {item.kind === "profile_completion" ? "تکمیل پروفایل" : item.kind === "app_update_ready" ? "مشاهده و نصب بروزرسانی" : "باز کردن تنظیمات فایل پشتیبان"}
+                {item.kind === "profile_completion"
+                  ? "تکمیل پروفایل"
+                  : item.kind === "app_update_ready"
+                    ? "مشاهده و نصب بروزرسانی"
+                    : item.kind === "below_cost_review"
+                      ? "بررسی کالاها"
+                      : "باز کردن تنظیمات فایل پشتیبان"}
               </Button>
             </Link>
           )}

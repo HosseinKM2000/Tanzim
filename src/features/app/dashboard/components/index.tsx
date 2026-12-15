@@ -22,7 +22,7 @@ type DashboardCard = (typeof dashboardCards)[number];
 type CardVariant = "alert" | "feature" | "metric" | "row";
 
 const sections = {
-  alerts: new Set(["urgent-purchase", "no-price"]),
+  alerts: new Set(["urgent-purchase", "below-cost", "no-price"]),
   priority: new Set(["actions"]),
   overview: new Set(["all", "out-of-stock", "low-stock"]),
   analysis: new Set(["invoice-reports", "financial", "highest-value", "inventory-value"]),
@@ -31,7 +31,7 @@ const sections = {
 
 const emptyStats: DashboardStats = {
   totalProducts: 0, inventoryValue: 0, lowStockCount: 0, outOfStockCount: 0, hiddenCount: 0,
-  noImageCount: 0, noPriceCount: 0, urgentPurchaseCount: 0, addedTodayCount: 0,
+  noImageCount: 0, noPriceCount: 0, urgentPurchaseCount: 0, belowCostCount: 0, addedTodayCount: 0,
   missingClassificationCount: 0, valuedProductsCount: 0, todayActionCount: 0,
 };
 

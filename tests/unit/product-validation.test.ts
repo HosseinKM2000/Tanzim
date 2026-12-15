@@ -8,7 +8,9 @@ import {
   MAX_PRODUCT_PRICE,
   productNameError,
   productNoteError,
+  productBelowCostLoss,
   productPriceError,
+  productPriceMarginDetail,
   productPriceMarginWarning,
 } from "@/features/app/inventory/domain/product-validation";
 import { MAX_PRODUCT_QUANTITY } from "@/features/app/inventory/domain/inventory-quantity";
@@ -20,6 +22,10 @@ describe("Product validation audit (TZM-PRELAUNCH-FIX-009)", () => {
     expect(productPriceMarginWarning(150_000, 100_000)).toBeNull();
     expect(productPriceMarginWarning(null, 100_000)).toBeNull();
     expect(productPriceMarginWarning(0, 100_000)).toBe("قیمت فروش کمتر از قیمت خرید است");
+    expect(productBelowCostLoss(100_000, 150_000)).toBe(50_000);
+    expect(productBelowCostLoss(150_000, 100_000)).toBeNull();
+    expect(productBelowCostLoss(100_000, 0)).toBeNull();
+    expect(productPriceMarginDetail(100_000, 150_000)).toContain("۵۰٬۰۰۰");
 
     const base = createProductInitialValues();
     const result = productSchema.safeParse({

@@ -7,6 +7,7 @@ import { useMe } from "@/features/auth/mutations/use-register";
 import { usePermissionManager } from "@/shared/permissions/use-permission-manager";
 import { useSubscriptionUsage } from "@/features/subscription-experience/use-subscription-usage";
 import { subscriptionNotifications } from "@/features/subscription-experience/subscription-notifications";
+import { accessState } from "@/shared/access/access-state";
 
 export function useNotifications() {
   const products = useProducts();
@@ -15,16 +16,18 @@ export function useNotifications() {
   const me = useMe();
   const permissionSnapshot = usePermissionManager();
   const subscription = useSubscriptionUsage();
+  const canViewPurchasePrice = accessState.hasStorePermission("products.purchase_price.view");
   const otherNotifications = useMemo(
     () => [
       ...notificationService.derivePermissions(permissionSnapshot),
       ...notificationService.deriveBackup(backupStatus),
       ...notificationService.deriveUpdate(appUpdate),
+      ...(canViewPurchasePrice ? notificationService.deriveBelowCost(products.data ?? []) : []),
       ...notificationService.deriveShagerdRecommendation(me.data),
       ...notificationService.deriveProfile(me.data),
       ...notificationService.derive(products.data ?? []),
     ],
-    [appUpdate, backupStatus, me.data, permissionSnapshot, products.data],
+    [appUpdate, backupStatus, canViewPurchasePrice, me.data, permissionSnapshot, products.data],
   );
   const notifications = [...subscriptionNotifications(subscription), ...otherNotifications];
 

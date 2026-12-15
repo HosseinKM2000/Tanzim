@@ -1,11 +1,16 @@
 import { Callout, Card, Flex, Spinner, Text } from "@radix-ui/themes";
 import { Link } from "@tanstack/react-router";
 
+import { accessState } from "@/shared/access/access-state";
 import { useDashboardAnalysis } from "../mutations/use-dashboard";
 
 export function DashboardActions() {
   const { data, isLoading, isError } = useDashboardAnalysis();
-  const hasActions = Boolean(data?.actions.sync || data?.actions.inventory.length);
+  const canViewPurchasePrice = accessState.hasStorePermission("products.purchase_price.view");
+  const visibleInventoryActions = (data?.actions.inventory ?? []).filter(
+    (action) => action.kind !== "below-cost" || canViewPurchasePrice,
+  );
+  const hasActions = Boolean(data?.actions.sync || visibleInventoryActions.length);
 
   return (
     <Flex direction="column" gap="4" className="app-responsive-page p-4" dir="rtl">
@@ -31,11 +36,11 @@ export function DashboardActions() {
           </Link>
         </section>
       )}
-      {data && data.actions.inventory.length > 0 && (
+      {visibleInventoryActions.length > 0 && (
         <section aria-labelledby="inventory-actions-heading">
           <Text id="inventory-actions-heading" as="div" role="heading" aria-level={2} size="3" weight="bold" mb="2">موجودی و اطلاعات محصول</Text>
           <Flex direction="column" gap="3">
-            {data.actions.inventory.map((action) => (
+            {visibleInventoryActions.map((action) => (
               <Link key={action.kind} to={action.to} className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2">
                 <Card className="transition-colors hover:bg-[var(--accent-a2)]">
                   <Flex justify="between" gap="4">

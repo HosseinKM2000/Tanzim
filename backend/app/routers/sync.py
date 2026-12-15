@@ -1496,11 +1496,18 @@ async def push_batch(
     ) or 0
     operations_by_id = {item.operation_id: item for item in batch_request.operations}
     request_id = getattr(http_request.state, "request_id", "unavailable")
+    status_counts: dict[str, int] = {}
+    entity_counts: dict[str, int] = {}
+    error_counts: dict[str, int] = {}
     for result in results:
+        status_counts[result.status] = status_counts.get(result.status, 0) + 1
+        operation = operations_by_id.get(result.operation_id)
+        if operation is not None:
+            entity_counts[operation.entity] = entity_counts.get(operation.entity, 0) + 1
         if result.status == "applied":
             continue
-        operation = operations_by_id.get(result.operation_id)
         error_code = result.error if result.error and _SAFE_DIAGNOSTIC_CODE.fullmatch(result.error) else "UNCLASSIFIED"
+        error_counts[error_code] = error_counts.get(error_code, 0) + 1
         logger.warning(
             "Sync operation not applied request_id=%s store_id=%s actor_user_id=%s operation_id=%s entity=%s action=%s status=%s code=%s",
             request_id,
@@ -1512,6 +1519,62 @@ async def push_batch(
             result.status,
             error_code,
         )
+    applied_count = status_counts.get("applied", 0)
+    rejected_count = sum(
+        count for status, count in status_counts.items() if status not in {"applied", "conflict"}
+    )
+    conflict_count = status_counts.get("conflict", 0)
+    status_summary = ",".join(f"{status}:{count}" for status, count in sorted(status_counts.items()))
+    entity_summary = ",".join(f"{entity}:{count}" for entity, count in sorted(entity_counts.items()))
+    top_error = next(iter(sorted(error_counts.items(), key=lambda item: item[1], reverse=True)), (None, 0))[0]
+    logger.info(
+        "Sync batch summary request_id=%s store_id=%s actor_user_id=%s total=%s applied=%s rejected=%s conflicts=%s status=%s entities=%s top_error=%s",
+        request_id,
+        current_user.store_id,
+        current_user.id,
+        len(results),
+        applied_count,
+        rejected_count,
+        conflict_count,
+        status_summary,
+        entity_summary,
+        top_error,
+    )
+    try:
+        from ..services.logging_service import record_app_log
+
+        record_app_log(
+            db,
+            level="warn" if rejected_count or conflict_count else "info",
+            source="sync",
+            event="sync_batch_summary",
+            message=(
+                f"batch total={len(results)} applied={applied_count} "
+                f"rejected={rejected_count} conflicts={conflict_count}"
+            ),
+            user_id=current_user.id,
+            store_id=current_user.store_id,
+            request_id=str(request_id),
+            path="/sync/operations",
+            details={
+                "pending": None,
+                "applied": applied_count,
+                "rejected": rejected_count,
+                "conflicts": conflict_count,
+                "total": len(results),
+                "byStatusSummary": status_summary,
+                "byEntitySummary": entity_summary,
+                "topError": top_error,
+                "statusCounts": status_counts,
+                "entityCounts": entity_counts,
+                "errorCounts": error_counts,
+            },
+            ip_address=http_request.client.host if http_request.client else None,
+            user_agent=http_request.headers.get("user-agent"),
+            notify_telegram=bool(rejected_count >= 5 or conflict_count >= 3 or len(results) >= 50),
+        )
+    except Exception:
+        logger.exception("Failed to persist sync batch summary log")
     for result in results:
         if isinstance(result.record, InventoryOut):
             raw_record = result.record.model_dump(mode="json")
@@ -1729,7 +1792,7 @@ def pull_changes(
             ],
         )
 
-    changes = list(
+    all_changes = list(
         db.scalars(
             select(SyncChange)
             .where(SyncChange.store_id == current_user.store_id, SyncChange.id > cursor)
@@ -1737,8 +1800,11 @@ def pull_changes(
             .limit(500)
         )
     )
+    # The /sync/changes wire contract currently exposes product deltas only.
+    # Advance the cursor past non-product rows without failing Pydantic validation.
+    product_changes = [change for change in all_changes if change.entity == "product"]
     return SyncChangesResponse(
-        cursor=changes[-1].id if changes else latest,
+        cursor=all_changes[-1].id if all_changes else latest,
         changes=[
             SyncChangeOut(
                 cursor=change.id,
@@ -1747,6 +1813,6 @@ def pull_changes(
                 operation=change.operation,
                 record=_project_record(json.loads(change.payload), permissions, projection_schema) if change.payload else None,
             )
-            for change in changes
+            for change in product_changes
         ],
     )

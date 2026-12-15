@@ -15,6 +15,7 @@ import {
 import { mediaOperationBlocked, mediaTransferService } from "../media/media-transfer.service";
 import { recordDiagnostic } from "@/shared/lib/diagnostics/diagnostic-buffer";
 import { logAppOperation } from "@/shared/lib/diagnostics/remote-logger";
+import { summarizeOutbox } from "./outbox-diagnostics";
 import { fetchRecordedOperationResult } from "./sync-operation-resolution";
 
 export type SyncHandlerResult = {
@@ -36,6 +37,7 @@ const ENTITY_ORDER = ["label", "category", "product", "barcode", "inventory_move
 
 let running: Promise<void> | null = null;
 let onSettled: (() => void) | null = null;
+let lastReportedStuckFingerprint: string | null = null;
 
 export function registerSyncHandler(entity: string, handler: SyncHandler) {
   handlers.set(entity, handler);
@@ -180,10 +182,14 @@ async function runSync() {
     return;
   }
 
-  syncStatusStore.set({ state: "syncing", pending: await queueService.count(), error: null });
+  const pendingAtStart = await queueService.count();
+  syncStatusStore.set({ state: "syncing", pending: pendingAtStart, error: null });
 
   let changed = false;
   let lastError: string | null = null;
+  let claimedThisRun = 0;
+  let mediaSkippedThisRun = 0;
+  let groupsProcessed = 0;
 
   const attemptedThisRun = new Set<string>();
   // Durable work predates the freshly verified entitlement snapshot. Submit it
@@ -203,7 +209,10 @@ async function runSync() {
 
     const groups = new Map<string, SyncQueueItem[]>();
     for (const item of items) {
-      if (mediaOperationBlocked(item)) continue;
+      if (mediaOperationBlocked(item)) {
+        mediaSkippedThisRun += 1;
+        continue;
+      }
       groups.set(item.entity, [...(groups.get(item.entity) ?? []), item]);
     }
 
@@ -213,7 +222,10 @@ async function runSync() {
     );
     for (const [entity, group] of orderedGroups) {
       for (let offset = 0; offset < group.length; offset += BATCH_SIZE) {
-        const result = await processGroup(entity, group.slice(offset, offset + BATCH_SIZE));
+        const batch = group.slice(offset, offset + BATCH_SIZE);
+        claimedThisRun += batch.length;
+        groupsProcessed += 1;
+        const result = await processGroup(entity, batch);
         changed ||= result.changed;
         lastError = result.error ?? lastError;
         if (networkService.isOffline()) break;
@@ -235,6 +247,7 @@ async function runSync() {
   }
 
   const queued = await queueService.getAll();
+  const outbox = summarizeOutbox(queued);
   const terminal = queued.find(
     (item) => item.status === "fatal_error" || item.status === "dead_letter",
   );
@@ -247,17 +260,85 @@ async function runSync() {
     lastSyncedAt: lastError ? syncStatusStore.get().lastSyncedAt : Date.now(),
   });
 
-  if (changed) {
+  if (changed || pendingAtStart > 0 || outbox.total > 0) {
     const user = accessState.user?.();
-    logAppOperation(
-      "sync_completed",
-      "همگام‌سازی موفق اطلاعات با سرور ابری",
-      { pending: queued.length },
-      "sync",
-      user?.store_id ?? user?.id,
-      user?.phone
-    );
-    onSettled?.();
+    const drained = Math.max(0, pendingAtStart - outbox.total);
+    const stuck =
+      outbox.total > 0 &&
+      outbox.dueSendable === 0 &&
+      (outbox.headBlocked > 0 ||
+        outbox.waitingBackoff > 0 ||
+        mediaSkippedThisRun > 0 ||
+        (outbox.byStatus.conflict ?? 0) > 0 ||
+        (outbox.byStatus.fatal_error ?? 0) > 0 ||
+        (outbox.byStatus.dead_letter ?? 0) > 0);
+    const title = outbox.total === 0
+      ? "همگام‌سازی موفق اطلاعات با سرور ابری"
+      : stuck
+        ? "همگام‌سازی جزئی؛ صف محلی هنوز خالی نشده"
+        : "همگام‌سازی اجرا شد؛ بخشی از صف باقی مانده";
+    const byStatusSummary = Object.entries(outbox.byStatus)
+      .map(([status, count]) => `${status}:${count}`)
+      .join(",");
+    const byEntitySummary = Object.entries(outbox.byEntity)
+      .map(([entity, count]) => `${entity}:${count}`)
+      .join(",");
+    const topError = outbox.topErrors[0]?.error ?? lastError ?? null;
+    const actionablePending = outbox.dueSendable + outbox.waitingBackoff;
+    const recoveryItems = Math.max(0, outbox.total - actionablePending);
+    const stuckFingerprint = `${outbox.total}|${outbox.headBlocked}|${byStatusSummary}|${byEntitySummary}|${topError ?? ""}`;
+    const shouldEmitOutboxLog =
+      outbox.total === 0 ||
+      changed ||
+      drained > 0 ||
+      claimedThisRun > 0 ||
+      actionablePending > 0 ||
+      stuckFingerprint !== lastReportedStuckFingerprint;
+
+    if (outbox.total === 0) {
+      lastReportedStuckFingerprint = null;
+    } else if (shouldEmitOutboxLog) {
+      lastReportedStuckFingerprint = stuckFingerprint;
+    }
+
+    if (shouldEmitOutboxLog) {
+      // Flat scalars first so Telegram batch formatting surfaces the useful fields.
+      const details = {
+        pending: outbox.total,
+        actionablePending,
+        recoveryItems,
+        pendingAtStart,
+        drained,
+        dueNow: outbox.dueNow,
+        dueSendable: outbox.dueSendable,
+        headBlocked: outbox.headBlocked,
+        waitingBackoff: outbox.waitingBackoff,
+        mediaBlocked: outbox.mediaBlocked,
+        mediaSkippedThisRun,
+        claimedThisRun,
+        groupsProcessed,
+        attemptedOps: attemptedThisRun.size,
+        byStatusSummary,
+        byEntitySummary,
+        topError,
+        byStatus: outbox.byStatus,
+        byEntity: outbox.byEntity,
+        topErrors: outbox.topErrors,
+        sampleItems: outbox.sampleItems,
+        lastError,
+        platform: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 180) : null,
+      };
+      logAppOperation(
+        outbox.total === 0 ? "sync_completed" : "sync_outbox_remaining",
+        title,
+        details,
+        "sync",
+        user?.store_id ?? user?.id,
+        user?.phone,
+        outbox.total > 0 ? "warn" : "info",
+      );
+    }
+    if (changed) onSettled?.();
   }
 }
 

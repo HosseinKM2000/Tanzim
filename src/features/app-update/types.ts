@@ -12,6 +12,9 @@ export type AppRelease = {
   features: AppReleaseFeature[];
   build_id?: string;
   built_at?: string;
+  /** When true, clients must install before continuing normal use. */
+  force?: boolean;
+  priority?: "normal" | "important" | "critical";
 };
 
 export type AppUpdateStatus =
