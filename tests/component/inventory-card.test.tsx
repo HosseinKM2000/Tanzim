@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProductCard } from "@/features/app/inventory/components/inventory-card";
+import { QuickProductEditDialog } from "@/features/app/inventory/components/quick-product-edit-dialog";
 import type { Product } from "@/features/app/inventory/types";
+import type { ProductViewMode } from "@/features/app/inventory/services/inventory-list-preferences";
 
 const mockNavigate = vi.fn();
 const mockUpdate = vi.fn();
@@ -61,6 +64,26 @@ function makeProduct(): Product {
   } as unknown as Product;
 }
 
+function SwipeCardHarness({ viewMode }: { viewMode: ProductViewMode }) {
+  const product = makeProduct();
+  const [target, setTarget] = useState<{ product: Product; name: string } | null>(null);
+  return <>
+    <ProductCard
+      product={product}
+      viewMode={viewMode}
+      onQuickEdit={(nextProduct, name) => setTarget({ product: nextProduct, name })}
+    />
+    {target ? <QuickProductEditDialog
+      product={target.product}
+      name={target.name}
+      scope="1:2"
+      canChangeQuantity={mockPermission("products.quantity.change")}
+      canChangePrice={mockPermission("products.sale_price.view") && mockPermission("products.sale_price.change")}
+      onClose={() => setTarget(null)}
+    /> : null}
+  </>;
+}
+
 describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
   beforeEach(() => {
     mockNavigate.mockClear();
@@ -79,7 +102,7 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
   }
 
   it("snaps back after a left swipe and sends both edits only after confirmation", async () => {
-    render(<ProductCard product={makeProduct()} viewMode="compact" />);
+    render(<SwipeCardHarness viewMode="compact" />);
     const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
     pointer(card, "pointerdown", 240, 100);
     pointer(card, "pointermove", 145, 105);
@@ -103,7 +126,7 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
 
   it("ignores vertical, short, and incomplete cancelled gestures and hides a forbidden sale price", async () => {
     mockPermission.mockImplementation((permission) => permission !== "products.sale_price.view");
-    render(<ProductCard product={makeProduct()} viewMode="grid" />);
+    render(<SwipeCardHarness viewMode="grid" />);
     const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
     pointer(card, "pointerdown", 240, 100);
     pointer(card, "pointermove", 225, 160);
@@ -125,16 +148,16 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
     expect(screen.queryByRole("textbox", { name: "قیمت فروش (تومان)" })).not.toBeInTheDocument();
   });
 
-  it("completes an established mobile swipe when the browser cancels the pointer", async () => {
-    render(<ProductCard product={makeProduct()} viewMode="compact" />);
+  it("does not open quick edit when the browser cancels the pointer for native scrolling", async () => {
+    render(<SwipeCardHarness viewMode="compact" />);
     const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
 
     pointer(card, "pointerdown", 240, 100);
     pointer(card, "pointermove", 145, 105);
     pointer(card, "pointercancel", 145, 105);
 
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
   });
 
   it("navigates to edit page when clicking product title in comfortable mode", () => {

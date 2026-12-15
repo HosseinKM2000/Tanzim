@@ -16,7 +16,6 @@ import { useCardSwipe } from "../hooks/use-card-swipe";
 import type { Product, ProductStatus } from "../types";
 import type { ProductViewMode } from "../services/inventory-list-preferences";
 import { QuickStockAdjustment } from "./quick-stock-adjustment";
-import { productEditScope, QuickProductEditDialog } from "./quick-product-edit-dialog";
 import { copyPlainText, productClipboardText } from "../services/clipboard.service";
 import "./inventory-card-swipe.css";
 
@@ -36,6 +35,7 @@ type Props = {
   showQuickStock?: boolean;
   onDelete?: (id: number) => void;
   onEdit?: (product: Product) => void;
+  onQuickEdit?: (product: Product, name: string) => void;
   selectionMode?: boolean;
   selected?: boolean;
   onToggleSelection?: (product: Product) => void;
@@ -52,6 +52,7 @@ export function ProductCard({
   showQuickStock = true,
   onDelete,
   onEdit,
+  onQuickEdit,
   selectionMode = false,
   selected = false,
   onToggleSelection,
@@ -103,10 +104,9 @@ export function ProductCard({
   };
 
   const isCardInteractive = selectionMode || canEdit;
-  const [quickEditScope, setQuickEditScope] = useState<string | null>(null);
-  const canSwipe = showActions && !selectionMode
+  const canSwipe = Boolean(onQuickEdit) && showActions && !selectionMode
     && (canAdjustPrice || canAdjustQuantity);
-  const swipe = useCardSwipe(canSwipe ? () => setQuickEditScope(productEditScope()) : null);
+  const swipe = useCardSwipe(canSwipe ? () => onQuickEdit?.(product, name) : null);
 
   const pointerBindings = {
     ...longPress,
@@ -205,20 +205,9 @@ export function ProductCard({
       <span className="inventory-selection-check"><Check size={18} strokeWidth={2.5} /></span>
     </span>
   ) : null;
-  const quickEdit = canSwipe && quickEditScope && quickEditScope === productEditScope() ? (
-    <QuickProductEditDialog
-      product={product}
-      name={name}
-      scope={quickEditScope}
-      canChangeQuantity={canAdjustQuantity}
-      canChangePrice={canAdjustPrice}
-      onClose={() => setQuickEditScope(null)}
-    />
-  ) : null;
-
   if (viewMode === "compact") {
     return (
-      <><Card
+      <Card
         size="1"
         role={isCardInteractive ? "button" : undefined}
         tabIndex={isCardInteractive ? 0 : undefined}
@@ -253,12 +242,12 @@ export function ProductCard({
           {showQuickStock && canAdjustQuantity && !selectionMode && <div className="inventory-compact-quick" data-product-action onClick={(event) => event.stopPropagation()}><QuickStockAdjustment product={product} /></div>}
         </Flex>
         {selectionOverlay}
-      </Card>{quickEdit}</>
+      </Card>
     );
   }
 
   return (
-    <><Card
+    <Card
       size="2"
       role={isCardInteractive ? "button" : undefined}
       tabIndex={isCardInteractive ? 0 : undefined}
@@ -364,6 +353,6 @@ export function ProductCard({
         </div>}
       </Flex>
       {selectionOverlay}
-    </Card>{quickEdit}</>
+    </Card>
   );
 }
