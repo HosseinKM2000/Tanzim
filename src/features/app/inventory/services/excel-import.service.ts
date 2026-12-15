@@ -85,7 +85,7 @@ function textValue(cell: { value: unknown; hyperlinkId?: number } | undefined, e
 }
 
 export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
-  if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("فقط فایل xlsx پذیرفته می‌شود");
+  if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("فقط فایل اکسل پذیرفته می‌شود");
   if (file.size > IMPORT_MAX_BYTES) throw new Error("حجم فایل نباید بیشتر از ۲۰ مگابایت باشد");
   const [{ fromBlob, loadWorkbook }, { getSheetByIndex }, { getCell, getMaxRow }] = await Promise.all([
     import("@office-kit/xlsx/io"), import("@office-kit/xlsx/workbook"), import("@office-kit/xlsx/worksheet"),

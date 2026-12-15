@@ -34,6 +34,10 @@ async function workbookWithHeaders(headers: string[], row: unknown[]) {
 }
 
 describe("Excel product import", () => {
+  it("uses Excel wording in the unsupported-file message", async () => {
+    await expect(parseProductWorkbook(new File([], "products.csv"))).rejects.toThrow("فقط فایل اکسل پذیرفته می‌شود");
+  });
+
   it("normalizes Persian digits and validates a normal row locally", async () => {
     const rows = await parseProductWorkbook(await workbookFile(["محصول تست", "۱۲", "۲۵۰٬۰۰۰", "", "شرح", "یادداشت"]));
     expect(rows).toEqual([expect.objectContaining({ name: "محصول تست", quantity: 12, price: 250_000, errors: [] })]);
