@@ -136,4 +136,34 @@ describe("InteractiveGuidedTour", () => {
 
     await waitFor(() => expect(readGuidedTourStatus(42, 84, "tools-overview")).toBe("completed"));
   });
+
+  it("replays visible settings rows from top to bottom when the header guide is clicked", async () => {
+    routerState.pathname = "/setting";
+    localStorage.setItem("tanzim:guided-tour:v2:42:84:settings-overview", "completed");
+    const { container } = render(
+      <>
+        <header data-spotlight-id="page-guide">تنظیمات</header>
+        <a data-spotlight-id="settings-profile" href="/setting/profile">پروفایل</a>
+        <a data-spotlight-id="settings-appearance" href="/setting/appearance">ظاهر برنامه</a>
+        <InteractiveGuidedTour active />
+      </>,
+    );
+
+    for (const [index, element] of [...container.querySelectorAll<HTMLElement>("[data-spotlight-id]")].entries()) {
+      element.getBoundingClientRect = () => rect(60 + index * 90, 20, 350, 64);
+      element.scrollIntoView = vi.fn();
+    }
+
+    await new Promise((resolve) => window.setTimeout(resolve, 40));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    startGuidedTour();
+
+    expect(await screen.findByRole("dialog", { name: "فرمان دست شماست" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "بعدی" }));
+    expect(await screen.findByRole("dialog", { name: "پروفایل" })).toBeVisible();
+    await waitFor(() => expect(document.querySelector(".guided-tour-spotlight")).toHaveStyle({ top: "143px" }));
+    fireEvent.click(screen.getByRole("button", { name: "بعدی" }));
+    expect(await screen.findByRole("dialog", { name: "ظاهر برنامه" })).toBeVisible();
+    await waitFor(() => expect(document.querySelector(".guided-tour-spotlight")).toHaveStyle({ top: "233px" }));
+  });
 });

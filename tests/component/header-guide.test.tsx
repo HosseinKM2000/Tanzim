@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -34,6 +36,8 @@ vi.mock("@/features/app/layout/connection-status", () => ({ default: () => <span
 
 import Header from "@/features/app/layout/header";
 
+const appStyles = readFileSync(resolve("src/style/index.css"), "utf8");
+
 describe("header guide launcher", () => {
   beforeEach(() => {
     guide.used = false;
@@ -49,6 +53,8 @@ describe("header guide launcher", () => {
     expect(actions?.lastElementChild).toBe(button);
     expect(button).toHaveAttribute("data-unused", "true");
     expect(button).toHaveClass("app-header-guide");
+    expect(appStyles).toMatch(/\.app-header-guide\s*\{[^}]*color:\s*var\(--gray-11\)/s);
+    expect(appStyles).toMatch(/@keyframes app-guide-golden-pulse\s*\{[^}]*color:\s*var\(--gray-11\)[^}]*\}[^}]*color:\s*var\(--color-secondary-4\)/s);
 
     fireEvent.click(button);
 

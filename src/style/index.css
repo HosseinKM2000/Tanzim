@@ -869,17 +869,17 @@ select[aria-invalid="true"],
 
 .app-header-guide {
   flex: 0 0 auto;
+  color: var(--gray-11) !important;
   background: transparent !important;
 }
 
 .app-header-guide[data-unused="true"] {
-  color: var(--amber-10) !important;
   animation: app-guide-golden-pulse 2.8s ease-in-out infinite;
 }
 
 @keyframes app-guide-golden-pulse {
-  0%, 100% { opacity: .7; filter: drop-shadow(0 0 0 transparent); transform: scale(1); }
-  50% { opacity: 1; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--amber-9) 58%, transparent)); transform: scale(1.06); }
+  0%, 100% { color: var(--gray-11); opacity: .78; filter: drop-shadow(0 0 0 transparent); transform: scale(1); }
+  50% { color: var(--color-secondary-4); opacity: 1; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color-secondary-4) 58%, transparent)); transform: scale(1.06); }
 }
 
 @media (prefers-reduced-motion: reduce) {
