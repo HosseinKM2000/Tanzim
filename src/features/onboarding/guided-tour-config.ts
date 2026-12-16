@@ -3,6 +3,8 @@ export const GUIDED_TOUR_STATE_EVENT = "tanzim:guided-tour-state";
 
 export type GuidedTourId =
   | "app-overview"
+  | "tools-overview"
+  | "settings-overview"
   | "products"
   | "product-form"
   | "product-import"
@@ -25,6 +27,7 @@ export type GuidedTourDefinition = {
   id: GuidedTourId;
   title: string;
   steps: readonly GuidedTourStep[];
+  visibleTargetsOnly?: boolean;
 };
 
 const spotlight = (id: string) => `[${SPOTLIGHT_ATTRIBUTE}="${id}"]`;
@@ -64,6 +67,44 @@ export const GUIDED_TOURS: Record<GuidedTourId, GuidedTourDefinition> = {
         title: "تنظیمات و پشتیبان‌گیری",
         description: "ظاهر، امنیت، دسترسی‌ها و پشتیبان محلی مجموعه در تنظیمات مدیریت می‌شوند.",
       },
+    ],
+  },
+  "tools-overview": {
+    id: "tools-overview",
+    title: "گشت کوتاه ابزارها",
+    visibleTargetsOnly: true,
+    steps: [
+      { id: "tools-intro", target: spotlight("page-guide"), title: "جعبه‌ابزار کار شما", description: "اینجا همه کارهای کمکی فروشگاه جمع شده تا سریع‌تر ثبت کنید، مرتب کنید و گزارش بگیرید." },
+      { id: "tools-invoices", target: spotlight("tools-invoices"), title: "فاکتورها", description: "خرید و فروش را ثبت کنید تا موجودی کالاها همان لحظه درست و حساب‌شده به‌روز شود." },
+      { id: "tools-counterparties", target: spotlight("tools-counterparties"), title: "طرف‌حساب‌ها", description: "اسم مشتری‌ها و فروشنده‌ها را یکجا نگه دارید تا معامله‌های بعدی راحت‌تر ثبت شوند." },
+      { id: "tools-activity", target: spotlight("tools-activity"), title: "فعالیت مجموعه", description: "ببینید چه کسی چه کاری انجام داده و کدام تغییر قبول یا رد شده است." },
+      { id: "tools-help", target: spotlight("tools-help"), title: "راهنمای برنامه", description: "اگر جایی گیر کردید، توضیح ساده هر بخش و مسیر انجام کارها را از اینجا ببینید." },
+      { id: "tools-import", target: spotlight("tools-import"), title: "ورودی گروهی", description: "کالاهای زیاد را با فایل اکسل یا عکس فاکتور یکجا وارد کنید و وقت کمتری بگذارید." },
+      { id: "tools-export", target: spotlight("tools-export"), title: "خروجی گرفتن", description: "از اطلاعات فروشگاه فایل بگیرید تا برای حسابداری، گزارش یا نگهداری همراهتان باشد." },
+      { id: "tools-labels", target: spotlight("tools-labels"), title: "برچسب‌ها", description: "روی کالاها برچسب دلخواه بزنید تا جنس‌های پرفروش، فصلی یا ویژه را زود پیدا کنید." },
+      { id: "tools-categories", target: spotlight("tools-categories"), title: "دسته‌ها", description: "کالاها را قفسه‌بندی کنید تا پیدا کردن و مدیریت جنس‌ها برایتان ساده‌تر شود." },
+      { id: "tools-catalog", target: spotlight("tools-catalog"), title: "کاتالوگ آماده", description: "از اطلاعات آماده کالاهای صنف خودتان استفاده کنید و محصول را با دردسر کمتر بسازید." },
+      { id: "tools-recovery", target: spotlight("tools-recovery"), title: "بازیابی اطلاعات", description: "اگر اطلاعات دستگاه عقب افتاد یا به مشکل خورد، نسخه درست فروشگاه را دوباره هماهنگ کنید." },
+    ],
+  },
+  "settings-overview": {
+    id: "settings-overview",
+    title: "گشت کوتاه تنظیمات",
+    visibleTargetsOnly: true,
+    steps: [
+      { id: "settings-intro", target: spotlight("page-guide"), title: "فرمان دست شماست", description: "اطلاعات حساب، ظاهر برنامه، امنیت و دسترسی همکارها را از همین صفحه تنظیم کنید." },
+      { id: "settings-profile", target: spotlight("settings-profile"), title: "پروفایل", description: "نام خودتان و مشخصات اصلی مجموعه را اینجا ببینید و به‌روز کنید." },
+      { id: "settings-profiles", target: spotlight("settings-profiles"), title: "کسب‌وکارهای شما", description: "اگر چند مجموعه دارید، پروفایل تازه بسازید و بین کسب‌وکارها جابه‌جا شوید." },
+      { id: "settings-appearance", target: spotlight("settings-appearance"), title: "ظاهر برنامه", description: "رنگ و اندازه نمایش را طوری بچینید که کار روزانه برای چشم‌تان راحت‌تر باشد." },
+      { id: "settings-security", target: spotlight("settings-security"), title: "امنیت", description: "رمز عبور و قفل دستگاه را مدیریت کنید تا اطلاعات فروشگاه دست آدم مطمئن بماند." },
+      { id: "settings-industry", target: spotlight("settings-industry"), title: "حوزه کاری", description: "صنف مجموعه را مشخص کنید تا ابزارها و کاتالوگ مناسب کار خودتان را ببینید." },
+      { id: "settings-personnel", target: spotlight("settings-personnel"), title: "پرسنل", description: "همکارها را اضافه یا غیرفعال کنید و وضعیت دسترسی هر نفر را ببینید." },
+      { id: "settings-roles", target: spotlight("settings-roles"), title: "نقش‌ها", description: "مشخص کنید هر همکار چه کارهایی را می‌تواند ببیند یا انجام دهد." },
+      { id: "settings-sync", target: spotlight("settings-sync"), title: "همگام‌سازی", description: "ببینید تغییرها به سرور رسیده‌اند یا کاری در صف و منتظر اینترنت مانده است." },
+      { id: "settings-local-backup", target: spotlight("settings-local-backup"), title: "فایل پشتیبان", description: "یک نسخه از داده‌های کاری روی همین دستگاه نگه دارید تا خیالتان راحت‌تر باشد." },
+      { id: "settings-subscription", target: spotlight("settings-subscription"), title: "اشتراک", description: "طرح فعال، زمان باقی‌مانده و امکاناتی که در اختیار دارید را اینجا ببینید." },
+      { id: "settings-app-update", target: spotlight("settings-app-update"), title: "به‌روزرسانی برنامه", description: "نسخه تازه برنامه و امکانات جدید را بررسی کنید و به‌روز بمانید." },
+      { id: "settings-support", target: spotlight("settings-support"), title: "پشتیبانی و تماس", description: "برای گزارش مشکل، پرسیدن سؤال یا پیشنهاد بهتر شدن برنامه از اینجا با ما در تماس باشید." },
     ],
   },
   products: {
@@ -198,10 +239,20 @@ export const GUIDED_TOURS: Record<GuidedTourId, GuidedTourDefinition> = {
 export function contextualTourId(pathname: string): GuidedTourId {
   const path = pathname.replace(/\/+$/, "") || "/";
   if (path === "/dashboard") return "app-overview";
+  if (path === "/tools") return "tools-overview";
+  if (path === "/setting") return "settings-overview";
   if (path === "/inventory" || path === "/inventory/list") return "products";
   if (path === "/inventory/add" || path === "/inventory/edit") return "product-form";
   if (path === "/tools/import") return "product-import";
   if (path === "/tools/invoices" || path === "/invoices") return "invoices";
   return "page-actions";
+}
+
+export function automaticTourId(pathname: string): GuidedTourId | null {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/dashboard") return "app-overview";
+  if (path === "/tools") return "tools-overview";
+  if (path === "/setting") return "settings-overview";
+  return null;
 }
 

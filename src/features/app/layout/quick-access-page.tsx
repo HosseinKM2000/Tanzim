@@ -26,6 +26,7 @@ export function QuickAccessPage({ title, description, items, icon, sectionTo, fo
   const { user } = useAuth();
   const visibleItems = visibleNavigationItems(items, user, access);
   const guidedSection = title === "تنظیمات" || title === "ابزارها" || title === "مدیریت" ? title : null;
+  const spotlightPrefix = sectionTo === "/tools" ? "tools" : sectionTo === "/setting" ? "settings" : null;
 
   return (
     <Box dir="rtl" className="quick-access-page mx-auto w-full max-w-5xl">
@@ -45,6 +46,7 @@ export function QuickAccessPage({ title, description, items, icon, sectionTo, fo
             <Link
               key={item.id}
               to={item.to}
+              data-spotlight-id={spotlightPrefix ? `${spotlightPrefix}-${item.id}` : undefined}
               className="quick-access-menu-item group outline-none"
             >
               <span className="quick-access-item-icon" aria-hidden="true">

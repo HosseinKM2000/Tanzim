@@ -110,4 +110,30 @@ describe("InteractiveGuidedTour", () => {
     expect(readGuidedTourStatus(42, 84, "products")).toBe("skipped");
     expect(readGuidedTourStatus(42, 85, "products")).toBeNull();
   });
+
+  it("automatically tours visible tool sections once in their top-to-bottom order", async () => {
+    routerState.pathname = "/tools";
+    const { container } = render(
+      <>
+        <header data-spotlight-id="page-guide">ابزارها</header>
+        <a data-spotlight-id="tools-invoices" href="/tools/invoices">فاکتورها</a>
+        <a data-spotlight-id="tools-import" href="/tools/import">ورودی گروهی</a>
+        <InteractiveGuidedTour active />
+      </>,
+    );
+
+    for (const [index, element] of [...container.querySelectorAll<HTMLElement>("[data-spotlight-id]")].entries()) {
+      element.getBoundingClientRect = () => rect(60 + index * 90, 20, 350, 64);
+      element.scrollIntoView = vi.fn();
+    }
+
+    expect(await screen.findByRole("dialog", { name: "جعبه‌ابزار کار شما" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "بعدی" }));
+    expect(await screen.findByRole("dialog", { name: "فاکتورها" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "بعدی" }));
+    expect(await screen.findByRole("dialog", { name: "ورودی گروهی" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "پایان راهنما" }));
+
+    await waitFor(() => expect(readGuidedTourStatus(42, 84, "tools-overview")).toBe("completed"));
+  });
 });

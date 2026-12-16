@@ -867,6 +867,25 @@ select[aria-invalid="true"],
   margin-right: 0;
 }
 
+.app-header-guide {
+  flex: 0 0 auto;
+  background: transparent !important;
+}
+
+.app-header-guide[data-unused="true"] {
+  color: var(--amber-10) !important;
+  animation: app-guide-golden-pulse 2.8s ease-in-out infinite;
+}
+
+@keyframes app-guide-golden-pulse {
+  0%, 100% { opacity: .7; filter: drop-shadow(0 0 0 transparent); transform: scale(1); }
+  50% { opacity: 1; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--amber-9) 58%, transparent)); transform: scale(1.06); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-header-guide[data-unused="true"] { animation: none; }
+}
+
 :root[data-appearance="light"] .app-bottom-navigation-surface,
 :root[data-appearance="light"] .app-header,
 .radix-themes.light .app-bottom-navigation-surface,

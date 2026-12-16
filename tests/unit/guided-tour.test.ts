@@ -1,18 +1,31 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { contextualTourId, GUIDED_TOURS } from "@/features/onboarding/guided-tour-config";
-import { calculateTooltipPosition, readGuidedTourStatus } from "@/features/onboarding/guided-tour";
+import { automaticTourId, contextualTourId, GUIDED_TOURS } from "@/features/onboarding/guided-tour-config";
+import { calculateTooltipPosition, hasUsedGuidedTourLauncher, markGuidedTourLauncherUsed, readGuidedTourStatus } from "@/features/onboarding/guided-tour";
 
 describe("contextual spotlight guide", () => {
   beforeEach(() => localStorage.clear());
 
   it("selects a focused guide for important application routes", () => {
     expect(contextualTourId("/dashboard")).toBe("app-overview");
+    expect(contextualTourId("/tools")).toBe("tools-overview");
+    expect(contextualTourId("/setting/")).toBe("settings-overview");
     expect(contextualTourId("/inventory/list")).toBe("products");
     expect(contextualTourId("/inventory/add")).toBe("product-form");
     expect(contextualTourId("/tools/import")).toBe("product-import");
     expect(contextualTourId("/tools/invoices")).toBe("invoices");
     expect(contextualTourId("/setting/profile")).toBe("page-actions");
+    expect(automaticTourId("/tools")).toBe("tools-overview");
+    expect(automaticTourId("/setting/")).toBe("settings-overview");
+    expect(automaticTourId("/tools/import")).toBeNull();
+  });
+
+  it("remembers the first guide-launcher click per authenticated person and store", () => {
+    expect(hasUsedGuidedTourLauncher(10, 20)).toBe(false);
+    markGuidedTourLauncherUsed(10, 20);
+    expect(hasUsedGuidedTourLauncher(10, 20)).toBe(true);
+    expect(hasUsedGuidedTourLauncher(10, 21)).toBe(false);
+    expect(hasUsedGuidedTourLauncher(11, 20)).toBe(false);
   });
 
   it("uses stable spotlight selectors for every configured step", () => {

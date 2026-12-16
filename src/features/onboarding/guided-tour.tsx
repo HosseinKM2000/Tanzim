@@ -6,6 +6,7 @@ import { Cross2Icon, RocketIcon } from "@radix-ui/react-icons";
 import { useAuth } from "@/shared/auth/use-auth";
 import { notifyToast } from "@/shared/lib/notifications/toast";
 import {
+  automaticTourId,
   contextualTourId,
   GUIDED_TOUR_STATE_EVENT,
   GUIDED_TOURS,
@@ -19,6 +20,7 @@ export { GUIDED_TOURS } from "./guided-tour-config";
 
 const START_TOUR_EVENT = "tanzim:start-guided-tour";
 const STORAGE_VERSION = "v2";
+const LAUNCHER_STORAGE_VERSION = "v1";
 const SPOTLIGHT_GAP = 7;
 const TOOLTIP_WIDTH = 360;
 
@@ -34,6 +36,31 @@ function storageKey(userId?: number, storeId?: number | null, tourId: GuidedTour
 function legacyStorageKey(userId?: number, storeId?: number | null) {
   if (!userId) return null;
   return `tanzim:guided-tour:${userId}:${storeId ?? userId}`;
+}
+
+function launcherStorageKey(userId?: number, storeId?: number | null) {
+  if (!userId) return null;
+  return `tanzim:guided-tour-launcher:${LAUNCHER_STORAGE_VERSION}:${userId}:${storeId ?? userId}`;
+}
+
+export function hasUsedGuidedTourLauncher(userId?: number, storeId?: number | null): boolean {
+  const key = launcherStorageKey(userId, storeId);
+  if (!key || typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(key) === "used";
+  } catch {
+    return false;
+  }
+}
+
+export function markGuidedTourLauncherUsed(userId?: number, storeId?: number | null) {
+  const key = launcherStorageKey(userId, storeId);
+  if (!key || typeof window === "undefined") return;
+  try {
+    localStorage.setItem(key, "used");
+  } catch {
+    // The launcher remains usable when optional browser storage is unavailable.
+  }
 }
 
 export function readGuidedTourStatus(
@@ -140,7 +167,14 @@ export function InteractiveGuidedTour({ active }: { active: boolean }) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const previousPathRef = useRef(pathname);
 
-  const definition = GUIDED_TOURS[tourId];
+  const configuredDefinition = GUIDED_TOURS[tourId];
+  const definition = useMemo(() => {
+    if (!open || !configuredDefinition.visibleTargetsOnly || typeof document === "undefined") return configuredDefinition;
+    const visibleSteps = configuredDefinition.steps.filter((candidate) =>
+      candidate.fallback === "center" || Boolean(findSpotlightTarget(candidate.target))
+    );
+    return visibleSteps.length ? { ...configuredDefinition, steps: visibleSteps } : configuredDefinition;
+  }, [configuredDefinition, open]);
   const step = definition.steps[stepIndex];
 
   const openTour = useCallback((nextTourId: GuidedTourId) => {
@@ -174,16 +208,17 @@ export function InteractiveGuidedTour({ active }: { active: boolean }) {
   }, [active, openTour]);
 
   useEffect(() => {
-    if (!active || !user?.id || (pathname.replace(/\/+$/, "") || "/") !== "/dashboard") return;
-    if (readGuidedTourStatus(user.id, user.store_id, "app-overview")) return;
+    const nextTourId = automaticTourId(pathname);
+    if (!active || !user?.id || !nextTourId) return;
+    if (readGuidedTourStatus(user.id, user.store_id, nextTourId)) return;
 
     let stopped = false;
     let observer: MutationObserver | null = null;
     const tryStart = () => {
       if (stopped || blockingDialogIsOpen()) return false;
-      const firstStep = GUIDED_TOURS["app-overview"].steps[0];
+      const firstStep = GUIDED_TOURS[nextTourId].steps[0];
       if (firstStep.fallback !== "center" && !findSpotlightTarget(firstStep.target)) return false;
-      openTour("app-overview");
+      openTour(nextTourId);
       stopped = true;
       observer?.disconnect();
       return true;
