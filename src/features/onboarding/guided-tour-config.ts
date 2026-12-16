@@ -47,10 +47,10 @@ export const GUIDED_TOURS: Record<GuidedTourId, GuidedTourDefinition> = {
         description: "ثبت تکی، ورود از اکسل، اسکن فاکتور و مدیریت موجودی از بخش محصولات شروع می‌شود.",
       },
       {
-        id: "invoices",
-        target: 'a[href="/tools/invoices"]',
-        title: "فاکتورهای خرید و فروش",
-        description: "ثبت قطعی فاکتور، موجودی را بر اساس نوع خرید یا فروش به‌روزرسانی می‌کند.",
+        id: "primary-quick-action",
+        target: spotlight("primary-quick-action"),
+        title: "ثبت سریع عملیات",
+        description: "با دکمه پلاس اصلی، ثبت محصول، فاکتور و دیگر عملیات پرکاربرد را سریع شروع کنید.",
       },
       {
         id: "notifications",

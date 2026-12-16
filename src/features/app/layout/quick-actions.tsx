@@ -48,6 +48,7 @@ export function QuickActions({
         aria-label="عملیات سریع"
         aria-expanded={open}
         aria-haspopup="dialog"
+        data-spotlight-id="primary-quick-action"
         data-testid={desktop ? "desktop-quick-actions-trigger" : "quick-actions-trigger"}
         onClick={() => setOpen((prev) => !prev)}
         className={
