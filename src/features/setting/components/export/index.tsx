@@ -164,7 +164,7 @@ const ExportTools = ({
             <Text as="p" size="1" color="gray">{confirmationCopy.note}</Text>
           </Box>
         }
-        confirmLabel="تأیید و گرفتن خروجی"
+        confirmLabel="گرفتن خروجی"
         cancelLabel="فعلاً نه"
         loading={busy !== null}
         disabled={busy !== null}
