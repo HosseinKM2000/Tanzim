@@ -1,100 +1,158 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { CameraIcon, Cross2Icon, FileTextIcon, PlusIcon, UploadIcon } from "@radix-ui/react-icons";
-import { Badge, Box, Dialog, Flex, IconButton, Popover, Text } from "@radix-ui/themes";
+import { Cross2Icon, PlusIcon } from "@radix-ui/react-icons";
+import { Dialog, IconButton } from "@radix-ui/themes";
+import {
+  ChevronLeft,
+  Crown,
+  FileSpreadsheet,
+  LockKeyhole,
+  PackagePlus,
+  ScanLine,
+} from "lucide-react";
 
-import { Button } from "@/shared/ui/button/button";
 import { accessState } from "@/shared/access/access-state";
+import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import { networkService } from "@/shared/lib/infrastructure/network/network-service";
 import { notifyToast } from "@/shared/lib/notifications/toast";
+import { Button } from "@/shared/ui/button/button";
+import "./add-product-menu.css";
 
 export type AddProductMethodId = "manual" | "excel" | "invoice_scan";
-
+export type AddProductDisabledKind =
+  | "plan"
+  | "permission"
+  | "offline"
+  | "unavailable";
 export type AddProductOption = {
   id: AddProductMethodId;
   title: string;
   description: string;
   to: "/inventory/add" | "/tools/import" | "/tools/invoices";
   enabled: boolean;
+  disabledKind?: AddProductDisabledKind;
   disabledReason?: string;
 };
 
-export function getAddProductOptions(params: {
+export function getAddProductOptions({
+  isOffline,
+  capacityFull = false,
+}: {
   isOffline: boolean;
   capacityFull?: boolean;
 }): AddProductOption[] {
   const canWrite = accessState.canWrite();
-  const canCreateProduct = canWrite && accessState.hasStorePermission("products.create");
-  const canImportExcel =
-    canWrite &&
-    accessState.hasStorePermission("tools.import") &&
-    accessState.canUseTool("import");
-  const canScanInvoice =
-    canWrite &&
-    (accessState.hasStorePermission("invoices.post") ||
-      accessState.hasStorePermission("invoices.view"));
+  const canCreate = accessState.hasStorePermission("products.create");
+  const canImport = accessState.hasStorePermission("tools.import");
+  const importIncluded = accessState.canUse("import.xlsx");
+  const importAvailable = accessState.isDomainToolEnabled("import");
+  const invoiceIncluded =
+    accessState.canUse("invoices.purchase") ||
+    accessState.canUse("invoices.sale");
+  const canInvoice =
+    accessState.hasStorePermission("invoices.post") ||
+    accessState.hasStorePermission("invoices.view");
+  const capacityReason = "ظرفیت مجاز محصولات در پلن فعلی تکمیل شده است.";
 
   return [
     {
       id: "manual",
       title: "ثبت محصول",
-      description: "افزودن محصول به‌صورت تکی و دستی.",
+      description: "افزودن محصول به‌صورت تکی و دستی",
       to: "/inventory/add",
-      enabled: canCreateProduct && !params.capacityFull,
-      disabledReason: params.capacityFull
-        ? "ظرفیت مجاز محصولات در طرح فعلی تکمیل شده است."
-        : !canCreateProduct
-          ? "دسترسی ثبت محصول برای نقش شما فعال نیست."
-          : undefined,
+      enabled: canWrite && canCreate && !capacityFull,
+      disabledKind:
+        capacityFull || !canWrite
+          ? "plan"
+          : !canCreate
+            ? "permission"
+            : undefined,
+      disabledReason: capacityFull
+        ? capacityReason
+        : !canWrite
+          ? "ثبت محصول در پلن فعلی فعال نیست."
+          : !canCreate
+            ? "نقش شما مجوز ثبت محصول را ندارد."
+            : undefined,
     },
     {
       id: "excel",
       title: "ورود محصولات از اکسل",
-      description: "ثبت گروهی محصولات با استفاده از فایل اکسل.",
+      description: "ثبت گروهی محصولات با فایل اکسل",
       to: "/tools/import",
-      enabled: canImportExcel && !params.capacityFull,
-      disabledReason: params.capacityFull
-        ? "ظرفیت مجاز محصولات در طرح فعلی تکمیل شده است."
-        : !canImportExcel
-          ? "دسترسی ورود گروهی اکسل در طرح یا نقش فعلی فعال نیست."
-          : undefined,
+      enabled:
+        canWrite &&
+        canImport &&
+        importIncluded &&
+        importAvailable &&
+        !capacityFull,
+      disabledKind:
+        capacityFull || !canWrite || !importIncluded
+          ? "plan"
+          : !importAvailable
+            ? "unavailable"
+            : !canImport
+              ? "permission"
+              : undefined,
+      disabledReason: capacityFull
+        ? capacityReason
+        : !canWrite || !importIncluded
+          ? "ورود گروهی اکسل در پلن فعلی شما فعال نیست."
+          : !importAvailable
+            ? "ابزار ورود اکسل در حال حاضر در دسترس نیست."
+            : !canImport
+              ? "نقش شما مجوز ورود گروهی محصولات را ندارد."
+              : undefined,
     },
     {
       id: "invoice_scan",
       title: "اسکن فاکتور",
-      description: "استخراج و ثبت اطلاعات محصولات از طریق اسکن فاکتور.",
+      description: "استخراج و ثبت اطلاعات محصولات از فاکتور کاغذی یا تصویر",
       to: "/tools/invoices",
-      enabled: canScanInvoice && !params.isOffline,
-      disabledReason: params.isOffline
-        ? "اسکن هوشمند فاکتور نیازمند اتصال اینترنت است."
-        : !canScanInvoice
-            ? "دسترسی ثبت فاکتور برای نقش شما فعال نیست."
-            : undefined,
+      enabled: canWrite && invoiceIncluded && canInvoice && !isOffline,
+      disabledKind:
+        !canWrite || !invoiceIncluded
+          ? "plan"
+          : !canInvoice
+            ? "permission"
+            : isOffline
+              ? "offline"
+              : undefined,
+      disabledReason:
+        !canWrite || !invoiceIncluded
+          ? "اسکن فاکتور در پلن فعلی شما فعال نیست."
+          : !canInvoice
+            ? "نقش شما مجوز استفاده از فاکتورها را ندارد."
+            : isOffline
+              ? "اسکن هوشمند فاکتور به اتصال اینترنت نیاز دارد."
+              : undefined,
     },
   ];
 }
 
-function OptionIcon({ id }: { id: AddProductMethodId }) {
-  if (id === "manual") return <PlusIcon width="18" height="18" />;
-  if (id === "excel") return <UploadIcon width="18" height="18" />;
-  return <CameraIcon width="18" height="18" />;
-}
-
-function useIsMobileViewport() {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)").matches : false,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-  return isMobile;
-}
+const icons: Record<
+  AddProductMethodId,
+  ComponentType<{ size?: number; strokeWidth?: number }>
+> = { manual: PackagePlus, excel: FileSpreadsheet, invoice_scan: ScanLine };
+const statusLabel = (kind?: AddProductDisabledKind) =>
+  kind === "plan"
+    ? "ویژه پلن بالاتر"
+    : kind === "offline"
+      ? "نیازمند اینترنت"
+      : kind === "permission"
+        ? "بدون دسترسی"
+        : kind === "unavailable"
+          ? "موقتاً غیرفعال"
+          : undefined;
+const upgradeMessage = (options: AddProductOption[]) => {
+  const locked = options.filter((option) => option.disabledKind === "plan");
+  return locked.length === 0
+    ? "برای استفاده حرفه‌ای‌تر از ابزارهای ورود محصول، پلن خود را ارتقا دهید."
+    : locked.length === 1
+      ? `برای استفاده از «${locked[0].title}»، پلن خود را ارتقا دهید.`
+      : "برای دسترسی به ابزارهای محدودشده ورود محصول، پلن خود را ارتقا دهید.";
+};
 
 export function AddProductMenu({
   label = "افزودن محصول",
@@ -106,105 +164,145 @@ export function AddProductMenu({
   capacityFull?: boolean;
 }) {
   const navigate = useNavigate();
-  const isMobile = useIsMobileViewport();
   useEntitlementAccess();
   const [open, setOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(() => networkService.isOffline());
-
-  useEffect(() => networkService.subscribe(() => setIsOffline(networkService.isOffline())), []);
-
+  useEffect(
+    () =>
+      networkService.subscribe(() => setIsOffline(networkService.isOffline())),
+    [],
+  );
   const options = getAddProductOptions({ isOffline, capacityFull });
 
-  const handleSelect = (option: AddProductOption) => {
+  const select = (option: AddProductOption) => {
     if (!option.enabled) {
-      if (capacityFull && option.id !== "invoice_scan" && accessState.canWrite() && accessState.hasStorePermission("products.create")) {
+      if (capacityFull && option.id !== "invoice_scan") {
         setOpen(false);
         notifySubscriptionRestriction(new Error("INVENTORY_LIMIT_REACHED"));
         return;
       }
-      notifyToast.warning(option.disabledReason ?? "امکان استفاده از این روش در حال حاضر وجود ندارد.");
+      notifyToast.warning(
+        option.disabledReason ?? "این روش در حال حاضر در دسترس نیست.",
+      );
       return;
     }
     setOpen(false);
-    if (option.to === "/inventory/add") {
-      void navigate({ to: "/inventory/add", search: { catalogId: undefined } });
-    } else {
-      void navigate({ to: option.to });
-    }
+    if (option.to === "/inventory/add")
+      void navigate({ to: option.to, search: { catalogId: undefined } });
+    else void navigate({ to: option.to });
   };
 
-  const triggerButton = (
-    <Button type="button" size={size} variant="solid" color="violet" className="shrink-0" data-spotlight-id="products-add">
-      <PlusIcon width="16" height="16" aria-hidden="true" />
-      <span>{label}</span>
-    </Button>
-  );
-
-  const listContent = (
-    <Flex direction="column" gap="2" dir="rtl">
-      {options.map((option) => (
-        <button
-          key={option.id}
-          type="button"
-          onClick={() => handleSelect(option)}
-          aria-disabled={!option.enabled}
-          className={`flex w-full items-start gap-3 rounded-xl border p-3 text-right transition-colors ${
-            option.enabled
-              ? "cursor-pointer border-gray-200/80 hover:border-violet-400 hover:bg-violet-50/70 dark:border-gray-800 dark:hover:border-violet-700 dark:hover:bg-violet-950/30"
-              : "cursor-not-allowed border-gray-200/50 opacity-60 dark:border-gray-800/50"
-          }`}
-        >
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-700 dark:text-violet-300">
-            <OptionIcon id={option.id} />
-          </span>
-          <Box className="min-w-0 flex-1">
-            <Flex align="center" gap="2" wrap="wrap">
-              <Text size="2" weight="bold">{option.title}</Text>
-              {!option.enabled ? (
-                <Badge size="1" color="amber" variant="soft" radius="full">
-                  {option.id === "invoice_scan" && isOffline ? "نیازمند اینترنت" : "محدود"}
-                </Badge>
-              ) : null}
-            </Flex>
-            <Text as="div" size="1" color="gray" mt="1">
-              {option.enabled ? option.description : (option.disabledReason ?? option.description)}
-            </Text>
-          </Box>
-        </button>
-      ))}
-    </Flex>
-  );
-
-  if (isMobile) {
-    return (
-      <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog.Trigger>{triggerButton}</Dialog.Trigger>
-        <Dialog.Content dir="rtl" className="app-bottom-sheet-dialog">
-          <Flex align="center" justify="between" mb="3">
-            <Flex align="center" gap="2">
-              <FileTextIcon width="18" height="18" />
-              <Dialog.Title size="4" mb="0">انتخاب روش افزودن محصول</Dialog.Title>
-            </Flex>
-            <Dialog.Close>
-              <IconButton type="button" variant="soft" color="gray" aria-label="بستن">
-                <Cross2Icon />
-              </IconButton>
-            </Dialog.Close>
-          </Flex>
-          {listContent}
-        </Dialog.Content>
-      </Dialog.Root>
-    );
-  }
-
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger>{triggerButton}</Popover.Trigger>
-      <Popover.Content dir="rtl" align="start" sideOffset={8} width="340px">
-        <Text as="div" size="2" weight="bold" mb="2">انتخاب روش افزودن محصول</Text>
-        {listContent}
-      </Popover.Content>
-    </Popover.Root>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger>
+        <Button
+          type="button"
+          size={size}
+          variant="solid"
+          color="violet"
+          className="shrink-0"
+          data-spotlight-id="products-add"
+        >
+          <PlusIcon aria-hidden="true" />
+          <span>{label}</span>
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Content
+        dir="rtl"
+        className="add-product-methods-dialog"
+        aria-describedby="add-product-methods-description"
+      >
+        <header className="add-product-methods-header">
+          <span className="add-product-methods-heading-icon" aria-hidden="true">
+            <PackagePlus size={23} />
+          </span>
+          <div>
+            <Dialog.Title className="add-product-methods-title">
+              انتخاب روش افزودن محصول
+            </Dialog.Title>
+            <Dialog.Description
+              id="add-product-methods-description"
+              className="add-product-methods-subtitle"
+            >
+              روشی را انتخاب کنید که با حجم و نوع اطلاعات شما هماهنگ است.
+            </Dialog.Description>
+          </div>
+          <Dialog.Close>
+            <IconButton
+              type="button"
+              variant="soft"
+              color="gray"
+              radius="large"
+              className="add-product-methods-close"
+              aria-label="بستن"
+            >
+              <Cross2Icon width="20" height="20" />
+            </IconButton>
+          </Dialog.Close>
+        </header>
+        <div className="add-product-methods-list">
+          {options.map((option) => {
+            const MethodIcon = icons[option.id];
+            const status = statusLabel(option.disabledKind);
+            return (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => select(option)}
+                aria-disabled={!option.enabled}
+                data-disabled-kind={option.disabledKind}
+                className="add-product-method-card"
+              >
+                <span className="add-product-method-icon" aria-hidden="true">
+                  <MethodIcon size={28} strokeWidth={1.8} />
+                </span>
+                <span className="add-product-method-copy">
+                  <span className="add-product-method-title-row">
+                    <strong>{option.title}</strong>
+                    {status ? (
+                      <span className="add-product-method-status">
+                        {status}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="add-product-method-description">
+                    {option.enabled
+                      ? option.description
+                      : option.disabledReason}
+                  </span>
+                </span>
+                <span className="add-product-method-action" aria-hidden="true">
+                  {option.enabled ? (
+                    <ChevronLeft size={22} />
+                  ) : (
+                    <LockKeyhole size={21} />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <aside className="add-product-upgrade-widget">
+          <span className="add-product-upgrade-crown" aria-hidden="true">
+            <Crown size={45} />
+          </span>
+          <div className="add-product-upgrade-copy">
+            <strong>دسترسی به قابلیت‌های بیشتر</strong>
+            <span>{upgradeMessage(options)}</span>
+          </div>
+          <button
+            type="button"
+            className="add-product-upgrade-button"
+            onClick={() => {
+              setOpen(false);
+              void navigate({ to: "/setting/subscription" });
+            }}
+          >
+            <Crown size={19} aria-hidden="true" />
+            خرید یا ارتقای پلن
+          </button>
+        </aside>
+      </Dialog.Content>
+    </Dialog.Root>
   );
 }
-import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
