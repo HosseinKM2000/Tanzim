@@ -19,6 +19,7 @@ const basePrimaryNavigationItems = [
 ] as const satisfies readonly NavigationItem[];
 
 export const settingsNavigationItems = [
+  { id: "subscription", label: "اشتراک", description: "طرح، محدودیت‌ها و وضعیت اشتراک مجموعه", to: "/setting/subscription", icon: StarIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "profile", label: "پروفایل", description: "اطلاعات حساب و نام مجموعه", to: "/setting/profile", icon: PersonIcon, group: "settings", requiresOnline: true },
   { id: "profiles", label: "پروفایل‌ها و کسب‌وکارها", description: "ایجاد و جابه‌جایی بین حداکثر ۳ پروفایل", to: "/setting/profiles", icon: LayersIcon, group: "settings", requiresOnline: true },
   { id: "appearance", label: "ظاهر", description: "رنگ و حالت نمایش برنامه", to: "/setting/appearance", icon: MixerHorizontalIcon, group: "settings" },
@@ -28,7 +29,6 @@ export const settingsNavigationItems = [
   { id: "roles", label: "نقش‌ها", description: "نقش‌های مجموعه و مجوزهای هر نقش", to: "/setting/roles", icon: LockClosedIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "sync", label: "همگام‌سازی", description: "وضعیت اتصال، صف تغییرات، آخرین رویدادها و خطاهای همگام‌سازی", to: "/setting/sync", icon: ReloadIcon, group: "settings" },
   { id: "local-backup", label: "فایل پشتیبان محلی", description: "ذخیره و بازیابی نسخه کامل داده‌ها روی همین دستگاه", to: "/setting/backup", icon: ArchiveIcon, group: "settings", ownerOnly: true },
-  { id: "subscription", label: "اشتراک", description: "طرح، محدودیت‌ها و وضعیت اشتراک مجموعه", to: "/setting/subscription", icon: StarIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "app-update", label: "بروزرسانی", description: "بررسی و نصب آخرین نسخه برنامه و مشاهده امکانات تازه", to: "/setting/update", icon: DownloadIcon, group: "settings" },
   { id: "support", label: "پشتیبانی و تماس", description: "تماس تلفنی، گزارش مشکل و پیشنهاد بهبود", to: "/setting/support", icon: ChatBubbleIcon, group: "settings" },
 ] as const satisfies readonly NavigationItem[];
