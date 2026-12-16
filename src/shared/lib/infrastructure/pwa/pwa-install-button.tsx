@@ -1,6 +1,7 @@
 import { Cross1Icon, DownloadIcon } from "@radix-ui/react-icons";
-import { Box, Dialog, Flex, IconButton, Text, Tooltip } from "@radix-ui/themes";
+import { Dialog, Flex, IconButton, Tooltip } from "@radix-ui/themes";
 import { useEffect, useState } from "react";
+import { Bell, Headphones, Layers3, Monitor, Smartphone, Zap } from "lucide-react";
 import { Button } from "@/shared/ui/button/button";
 import { useAuth } from "@/shared/auth/use-auth";
 
@@ -172,37 +173,66 @@ export function PwaInstallPromotion({ visible = true }: { visible?: boolean } = 
       open={controller.instructionsOpen}
       onOpenChange={controller.setInstructionsOpen}
     >
-      <aside
-        dir="rtl"
-        role="status"
-        aria-live="polite"
-        className="pwa-install-promotion fixed z-[60] w-[min(25rem,calc(100dvw-2rem))]"
-      >
-        <span className="pwa-install-promotion-icon" aria-hidden="true"><DownloadIcon width="22" height="22" /></span>
-        <Box className="pwa-install-promotion-content">
-          <Text as="div" size="3" weight="bold" className="pwa-install-promotion-title">تنظیم را به دستگاه اضافه کنید</Text>
-          <Text as="p" size="2" color="gray" mt="1" className="pwa-install-promotion-description">
-            دسترسی سریع‌تر و استفادهٔ آفلاین مطمئن‌تر، بدون نیاز به باز کردن مرورگر.
-          </Text>
-          <Flex mt="4" gap="2" className="pwa-install-promotion-actions">
-            <Button intent="positive" onClick={() => { void controller.install(); }} className="pwa-install-primary-action">
+      <div className="pwa-install-promotion-backdrop fixed inset-0 z-[60]" dir="rtl">
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pwa-install-title"
+          aria-describedby="pwa-install-description"
+          className="pwa-install-promotion"
+        >
+          <button
+            type="button"
+            aria-label="بستن پیشنهاد نصب"
+            className="pwa-install-promotion-close"
+            onClick={controller.dismiss}
+          >
+            <Cross1Icon />
+          </button>
+
+          <header className="pwa-install-promotion-header">
+            <span className="pwa-install-brand">تنظیم</span>
+            <div>
+              <h2 id="pwa-install-title">تنظیم را به دستگاه خود اضافه کنید</h2>
+              <p id="pwa-install-description">سریع‌تر وارد شوید و حتی با اینترنت ناپایدار، کارهایتان را ادامه دهید.</p>
+            </div>
+          </header>
+
+          <div className="pwa-install-promotion-body">
+            <div className="pwa-install-device" aria-hidden="true">
+              <Monitor className="pwa-install-device-desktop" />
+              <Smartphone className="pwa-install-device-mobile" />
+              <span className="pwa-install-device-app"><Layers3 /></span>
+              <span className="pwa-install-device-alert"><Bell /></span>
+            </div>
+
+            <div className="pwa-install-benefits" aria-label="مزایای نصب برنامه">
+              <div className="pwa-install-benefit">
+                <span><Zap /></span>
+                <div><strong>اجرای سریع و روان</strong><small>ورود مستقیم، بدون باز کردن مرورگر</small></div>
+              </div>
+              <div className="pwa-install-benefit">
+                <span><Layers3 /></span>
+                <div><strong>دسترسی مطمئن‌تر</strong><small>ادامه کار با پشتیبانی بهتر از حالت آفلاین</small></div>
+              </div>
+              <div className="pwa-install-benefit">
+                <span><Headphones /></span>
+                <div><strong>همیشه در دسترس</strong><small>همان تجربه تنظیم روی موبایل و دسکتاپ</small></div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pwa-install-promotion-actions">
+            <Button size="3" onClick={() => { void controller.install(); }} className="pwa-install-primary-action">
               <DownloadIcon />
               نصب برنامه
             </Button>
-            <Button variant="soft" color="gray" onClick={controller.dismiss}>
+            <Button size="3" variant="outline" color="gray" onClick={controller.dismiss} className="pwa-install-later-action">
               بعداً
             </Button>
-          </Flex>
-        </Box>
-        <button
-          type="button"
-          aria-label="بستن پیشنهاد نصب"
-          className="pwa-install-promotion-close"
-          onClick={controller.dismiss}
-        >
-          <Cross1Icon />
-        </button>
-      </aside>
+          </div>
+        </aside>
+      </div>
       <Dialog.Content maxWidth="420px" dir="rtl">
         <Dialog.Title>نصب تنظیم روی آیفون و آیپد (iOS)</Dialog.Title>
         <Dialog.Description>
