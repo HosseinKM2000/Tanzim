@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +23,8 @@ import {
   readGuidedTourStatus,
   startGuidedTour,
 } from "@/features/onboarding/guided-tour";
+
+const guidedTourStyles = readFileSync(resolve("src/features/onboarding/guided-tour.css"), "utf8");
 
 const rect = (top: number, left: number, width: number, height: number) => ({
   top,
@@ -91,6 +95,7 @@ describe("InteractiveGuidedTour", () => {
     const dialog = await screen.findByRole("dialog", { name: "روش‌های ثبت محصول" });
     expect(dialog).toBeVisible();
     expect(document.documentElement).toHaveAttribute("data-guided-tour-open");
+    expect(guidedTourStyles).toMatch(/\.guided-tour-mask\s*\{[^}]*backdrop-filter:\s*none;/s);
     await waitFor(() => expect(document.querySelector(".guided-tour-spotlight")).toBeVisible());
     const spotlight = document.querySelector<HTMLElement>(".guided-tour-spotlight");
     await waitFor(() => expect(spotlight).toHaveStyle({ top: "73px", left: "13px", width: "354px", height: "78px" }));
