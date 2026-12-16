@@ -36,6 +36,8 @@
   animation: guided-tour-pulse 1.8s ease-in-out infinite;
 }
 
+.guided-tour-spotlight[data-step-id="primary-quick-action"] { border-radius: 999px; }
+
 .guided-tour-target-shield { background: transparent; cursor: default; }
 
 .guided-tour-tooltip {
