@@ -201,11 +201,11 @@ export function InteractiveGuidedTour({ active }: { active: boolean }) {
     if (!active) return;
     const handleStart = (event: Event) => {
       const requested = (event as CustomEvent<{ tourId?: GuidedTourId }>).detail?.tourId;
-      openTour(requested ?? contextualTourId(window.location.pathname));
+      openTour(requested ?? contextualTourId(pathname));
     };
     window.addEventListener(START_TOUR_EVENT, handleStart);
     return () => window.removeEventListener(START_TOUR_EVENT, handleStart);
-  }, [active, openTour]);
+  }, [active, openTour, pathname]);
 
   useEffect(() => {
     const nextTourId = automaticTourId(pathname);
