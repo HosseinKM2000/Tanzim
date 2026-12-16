@@ -348,7 +348,7 @@ export function InteractiveGuidedTour({ active }: { active: boolean }) {
       {masks.map((style, index) => (
         <button key={index} type="button" className="guided-tour-mask" style={style} aria-label="بستن راهنما" tabIndex={-1} onClick={dismiss} />
       ))}
-      {spotlightStyle ? <div className="guided-tour-spotlight" data-placement={tooltipPosition.placement} style={spotlightStyle} aria-hidden="true" /> : null}
+      {spotlightStyle ? <div className="guided-tour-spotlight" data-step-id={step.id} data-placement={tooltipPosition.placement} style={spotlightStyle} aria-hidden="true" /> : null}
       {spotlightStyle && !step.allowTargetInteraction ? <div className="guided-tour-target-shield" style={spotlightStyle} aria-hidden="true" /> : null}
 
       <div

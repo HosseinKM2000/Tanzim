@@ -48,7 +48,7 @@ export function QuickActions({
         aria-label="عملیات سریع"
         aria-expanded={open}
         aria-haspopup="dialog"
-        data-spotlight-id="primary-quick-action"
+        data-spotlight-id={desktop ? "primary-quick-action" : undefined}
         data-testid={desktop ? "desktop-quick-actions-trigger" : "quick-actions-trigger"}
         onClick={() => setOpen((prev) => !prev)}
         className={
@@ -63,6 +63,7 @@ export function QuickActions({
               ? "inline-flex items-center justify-center"
               : "app-bottom-navigation-add-button"
           }
+          data-spotlight-id={desktop ? undefined : "primary-quick-action"}
           aria-hidden="true"
         >
           {desktop ? (
