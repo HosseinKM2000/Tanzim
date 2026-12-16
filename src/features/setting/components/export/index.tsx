@@ -1,6 +1,7 @@
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { useSyncStatus } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { Button } from "@/shared/ui/button/button";
+import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { DownloadIcon, FaceIcon } from "@radix-ui/react-icons";
 import { Box, Callout, Flex, Separator, Text } from "@radix-ui/themes";
 import { useState } from "react";
@@ -42,6 +43,7 @@ const ExportTools = ({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
   const [busy, setBusy] = useState<"local" | "server" | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<"local" | "server" | null>(null);
 
   const options = { format, scope, categoryId, selectedIds };
   const selectionValid =
@@ -67,8 +69,23 @@ const ExportTools = ({
       );
     } finally {
       setBusy(null);
+      setPendingConfirmation(null);
     }
   };
+
+  const confirmationCopy = pendingConfirmation === "server"
+    ? {
+        title: "خروجی از داده‌های سرور گرفته شود؟",
+        description: "آخرین اطلاعات تأییدشده فروشگاه از سرور دریافت می‌شود و فایل خروجی روی دستگاه شما دانلود خواهد شد.",
+        source: "اطلاعات تأییدشده روی سرور",
+        note: "این کار به اینترنت نیاز دارد و هیچ اطلاعاتی را تغییر نمی‌دهد یا حذف نمی‌کند.",
+      }
+    : {
+        title: "خروجی از داده‌های محلی گرفته شود؟",
+        description: "از اطلاعاتی که الان روی همین دستگاه دارید فایل خروجی ساخته و دانلود می‌شود.",
+        source: "اطلاعات ذخیره‌شده روی همین دستگاه",
+        note: "این کار بدون تغییر یا حذف اطلاعات انجام می‌شود.",
+      };
 
   return (
     <Box mt={"6"}>
@@ -105,7 +122,7 @@ const ExportTools = ({
         <Button
           disabled={!localAllowed || !selectionValid}
           loading={busy === "local"}
-          onClick={() => run("local")}
+          onClick={() => setPendingConfirmation("local")}
         >
           <DownloadIcon />
           خروجی داده های محلی
@@ -115,7 +132,7 @@ const ExportTools = ({
           variant="soft"
           disabled={!online || !serverAllowed || !selectionValid}
           loading={busy === "server"}
-          onClick={() => run("server")}
+          onClick={() => setPendingConfirmation("server")}
         >
           <DownloadIcon />
           خروجی داده های سرور
@@ -131,6 +148,30 @@ const ExportTools = ({
             : localAllowed ? "در حالت آفلاین فقط خروجی داده های محلی در دسترس است." : "قابلیت خروجی در طرح فعلی فعال نیست."}
         </Text>
       </Flex>
+
+      <ConfirmDialog
+        open={pendingConfirmation !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirmation(null);
+        }}
+        title={confirmationCopy.title}
+        description={confirmationCopy.description}
+        icon={<DownloadIcon width="22" height="22" />}
+        details={
+          <Box className="export-confirm-summary">
+            <Text as="span" size="1" color="gray">مبنای فایل خروجی</Text>
+            <Text as="span" size="2" weight="bold">{confirmationCopy.source}</Text>
+            <Text as="p" size="1" color="gray">{confirmationCopy.note}</Text>
+          </Box>
+        }
+        confirmLabel="تأیید و گرفتن خروجی"
+        cancelLabel="فعلاً نه"
+        loading={busy !== null}
+        disabled={busy !== null}
+        onConfirm={() => {
+          if (pendingConfirmation) void run(pendingConfirmation);
+        }}
+      />
     </Box>
   );
 };
