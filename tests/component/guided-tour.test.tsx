@@ -92,6 +92,10 @@ describe("InteractiveGuidedTour", () => {
     expect(dialog).toBeVisible();
     expect(document.documentElement).toHaveAttribute("data-guided-tour-open");
     await waitFor(() => expect(document.querySelector(".guided-tour-spotlight")).toBeVisible());
+    const spotlight = document.querySelector<HTMLElement>(".guided-tour-spotlight");
+    await waitFor(() => expect(spotlight).toHaveStyle({ top: "73px", left: "13px", width: "354px", height: "78px" }));
+    expect(spotlight?.style.right).toBe("");
+    expect(spotlight?.style.bottom).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "بعدی" }));
     expect(await screen.findByRole("dialog", { name: "جست‌وجو و فیلتر" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "رد کردن" }));

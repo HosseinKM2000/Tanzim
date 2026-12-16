@@ -1,6 +1,6 @@
 .guided-tour-root {
-  --tour-accent: var(--violet-9, #7c3aed);
-  --tour-accent-strong: var(--violet-10, #6d28d9);
+  --tour-accent: var(--amber-9, #c9822b);
+  --tour-accent-strong: var(--amber-10, #a86518);
   --tour-panel: var(--gray-1, #fff);
   position: fixed;
   inset: 0;
@@ -54,17 +54,17 @@
 }
 
 .guided-tour-header { display: grid; grid-template-columns: 38px minmax(0, 1fr) 32px; align-items: start; gap: 10px; }
-.guided-tour-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: var(--violet-4, #ede9fe); color: var(--tour-accent-strong); }
+.guided-tour-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: var(--amber-a4, #f8e5cc); color: var(--tour-accent-strong); }
 .guided-tour-icon svg { width: 19px; height: 19px; }
 .guided-tour-heading { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-.guided-tour-kicker { color: var(--violet-11, #6d28d9); font-size: 12px; font-weight: 700; }
+.guided-tour-kicker { color: var(--amber-11, #824b0b); font-size: 12px; font-weight: 700; }
 .guided-tour-heading strong { font-size: 17px; line-height: 1.45; }
 .guided-tour-close { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 10px; background: var(--gray-a3, #f3f1f5); color: inherit; cursor: pointer; }
 .guided-tour-close:hover { background: var(--gray-a5, #e7e3ea); }
 .guided-tour-close:focus-visible, .guided-tour-actions button:focus-visible { outline: 2px solid var(--tour-accent); outline-offset: 2px; }
 
 .guided-tour-progress { height: 5px; margin: 14px 0 12px; overflow: hidden; border-radius: 999px; background: var(--gray-a4, #e8e5ec); }
-.guided-tour-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--violet-8, #8b5cf6), var(--tour-accent)); transition: width 190ms ease; }
+.guided-tour-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--amber-8, #e8b775), var(--tour-accent)); transition: width 190ms ease; }
 .guided-tour-tooltip p { margin: 0; color: var(--gray-11, #62566f); font-size: 14px; line-height: 1.8; }
 .guided-tour-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; }
 .guided-tour-count { flex: none; color: var(--gray-10, #766b80); font-size: 12px; font-weight: 700; }

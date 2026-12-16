@@ -20,7 +20,6 @@ export { GUIDED_TOURS } from "./guided-tour-config";
 const START_TOUR_EVENT = "tanzim:start-guided-tour";
 const STORAGE_VERSION = "v2";
 const SPOTLIGHT_GAP = 7;
-const TOOLTIP_GAP = 14;
 const TOOLTIP_WIDTH = 360;
 
 type TourStatus = "completed" | "skipped";
@@ -104,52 +103,17 @@ function paddedRect(element: HTMLElement): TargetRect {
 }
 
 export function calculateTooltipPosition(
-  target: TargetRect | null,
-  requested: GuidedTourPlacement = "auto",
+  _target: TargetRect | null,
+  _requested: GuidedTourPlacement = "auto",
   viewport = { width: window.innerWidth, height: window.innerHeight },
   tooltip = { width: Math.min(TOOLTIP_WIDTH, viewport.width - 24), height: 250 },
 ): TooltipPosition {
+  void _requested;
   const margin = 12;
-  if (!target) {
-    return {
-      top: Math.max(margin, (viewport.height - tooltip.height) / 2),
-      left: Math.max(margin, (viewport.width - tooltip.width) / 2),
-      placement: "bottom",
-    };
-  }
-
-  const room = {
-    top: target.top,
-    bottom: viewport.height - target.bottom,
-    start: target.left,
-    end: viewport.width - target.right,
-  };
-  const placement = requested === "auto"
-    ? (room.bottom >= tooltip.height + TOOLTIP_GAP
-        ? "bottom"
-        : room.top >= tooltip.height + TOOLTIP_GAP
-          ? "top"
-          : room.end >= tooltip.width + TOOLTIP_GAP
-            ? "end"
-            : "start")
-    : requested;
-
-  let top = target.bottom + TOOLTIP_GAP;
-  let left = target.left + (target.width - tooltip.width) / 2;
-  if (placement === "top") top = target.top - tooltip.height - TOOLTIP_GAP;
-  if (placement === "start") {
-    top = target.top + (target.height - tooltip.height) / 2;
-    left = target.left - tooltip.width - TOOLTIP_GAP;
-  }
-  if (placement === "end") {
-    top = target.top + (target.height - tooltip.height) / 2;
-    left = target.right + TOOLTIP_GAP;
-  }
-
   return {
-    top: Math.min(Math.max(margin, top), Math.max(margin, viewport.height - tooltip.height - margin)),
-    left: Math.min(Math.max(margin, left), Math.max(margin, viewport.width - tooltip.width - margin)),
-    placement,
+    top: Math.max(margin, (viewport.height - tooltip.height) / 2),
+    left: Math.max(margin, (viewport.width - tooltip.width) / 2),
+    placement: "bottom",
   };
 }
 
@@ -347,6 +311,9 @@ export function InteractiveGuidedTour({ active }: { active: boolean }) {
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === definition.steps.length - 1;
   const progress = ((stepIndex + 1) / definition.steps.length) * 100;
+  const spotlightStyle = targetRect
+    ? { top: targetRect.top, left: targetRect.left, width: targetRect.width, height: targetRect.height }
+    : undefined;
   const masks = targetRect
     ? [
         { inset: "0 0 auto 0", height: targetRect.top },
@@ -381,8 +348,8 @@ export function InteractiveGuidedTour({ active }: { active: boolean }) {
       {masks.map((style, index) => (
         <button key={index} type="button" className="guided-tour-mask" style={style} aria-label="بستن راهنما" tabIndex={-1} onClick={dismiss} />
       ))}
-      {targetRect ? <div className="guided-tour-spotlight" data-placement={tooltipPosition.placement} style={targetRect} aria-hidden="true" /> : null}
-      {targetRect && !step.allowTargetInteraction ? <div className="guided-tour-target-shield" style={targetRect} aria-hidden="true" /> : null}
+      {spotlightStyle ? <div className="guided-tour-spotlight" data-placement={tooltipPosition.placement} style={spotlightStyle} aria-hidden="true" /> : null}
+      {spotlightStyle && !step.allowTargetInteraction ? <div className="guided-tour-target-shield" style={spotlightStyle} aria-hidden="true" /> : null}
 
       <div
         ref={tooltipRef}

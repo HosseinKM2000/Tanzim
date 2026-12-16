@@ -35,7 +35,7 @@ describe("contextual spotlight guide", () => {
     expect(readGuidedTourStatus(11, 20)).toBeNull();
   });
 
-  it("keeps the tooltip inside a narrow mobile viewport", () => {
+  it("centers the tooltip in both mobile and desktop viewports", () => {
     const position = calculateTooltipPosition(
       { top: 620, left: 12, right: 378, bottom: 690, width: 366, height: 70 },
       "auto",
@@ -43,9 +43,15 @@ describe("contextual spotlight guide", () => {
       { width: 366, height: 230 },
     );
 
-    expect(position.placement).toBe("top");
-    expect(position.left).toBeGreaterThanOrEqual(12);
-    expect(position.left + 366).toBeLessThanOrEqual(378);
-    expect(position.top).toBeGreaterThanOrEqual(12);
+    expect(position).toMatchObject({ top: 245, left: 12 });
+
+    const desktopPosition = calculateTooltipPosition(
+      { top: 80, left: 900, right: 1160, bottom: 140, width: 260, height: 60 },
+      "start",
+      { width: 1280, height: 800 },
+      { width: 360, height: 240 },
+    );
+
+    expect(desktopPosition).toMatchObject({ top: 280, left: 460 });
   });
 });
