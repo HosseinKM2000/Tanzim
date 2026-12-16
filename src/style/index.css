@@ -3374,64 +3374,165 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
   color: var(--gray-11);
 }
 
-.pwa-install-promotion {
-  inset-inline-start: 1rem;
-  top: calc(4.5rem + env(safe-area-inset-top, 0px));
+.pwa-install-promotion-backdrop {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 14px;
   box-sizing: border-box;
-  max-inline-size: calc(100dvw - 2rem);
-  padding: 18px 18px 18px 48px;
-  color: var(--app-text-primary);
-  border: 1px solid var(--accent-a6);
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--app-surface-raised) 94%, transparent);
-  box-shadow: 0 22px 60px color-mix(in srgb, var(--app-overlay) 30%, transparent);
-  backdrop-filter: blur(24px);
-  animation: pwa-promotion-in 220ms cubic-bezier(.16, 1, .3, 1) both;
-}
-
-.pwa-install-promotion-icon {
-  display: grid;
-  width: 44px;
-  height: 44px;
+  padding: clamp(1rem, 4vw, 3rem);
   place-items: center;
-  color: var(--accent-11);
-  border-radius: 14px;
-  background: var(--accent-a3);
+  overflow-y: auto;
+  background: color-mix(in srgb, #20132f 52%, transparent);
+  backdrop-filter: blur(10px);
 }
 
-.pwa-install-promotion-content {
-  min-width: 0;
+.pwa-install-promotion {
+  position: relative;
+  isolation: isolate;
+  width: min(58rem, 100%);
+  max-height: calc(100dvh - clamp(2rem, 8vw, 6rem));
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: clamp(1.4rem, 3vw, 2.25rem);
+  color: #201632;
+  border: 1px solid rgb(92 55 147 / 18%);
+  border-radius: 1.75rem;
+  background:
+    radial-gradient(circle at 10% 10%, rgb(126 83 203 / 12%), transparent 18rem),
+    linear-gradient(145deg, rgb(255 255 255 / 99%), #f7f3fd);
+  box-shadow: 0 2rem 6rem rgb(31 16 53 / 32%);
+  animation: pwa-promotion-in 240ms cubic-bezier(.16, 1, .3, 1) both;
 }
 
-.pwa-install-promotion-description {
-  max-width: 34ch;
-  line-height: 1.75;
+.pwa-install-promotion::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  background-image: linear-gradient(135deg, transparent 49.7%, rgb(91 52 145 / 5%) 50%, transparent 50.3%);
+  background-size: 6rem 6rem;
+  mask-image: linear-gradient(90deg, black, transparent 42%);
+  pointer-events: none;
 }
 
-.pwa-install-promotion-actions {
-  flex-wrap: wrap;
+.pwa-install-promotion-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding-inline-end: 2.5rem;
 }
 
-.pwa-install-primary-action {
-  box-shadow: none;
+.pwa-install-brand {
+  flex: 0 0 auto;
+  padding: .5rem .9rem;
+  color: #32165c;
+  border: 1px solid #f7c75a;
+  border-radius: .85rem;
+  background: linear-gradient(145deg, #ffe7a3, #f5b83b);
+  box-shadow: 0 .6rem 1.6rem rgb(216 148 15 / 18%);
+  font-family: var(--app-display-font-family);
+  font-weight: 800;
 }
+
+.pwa-install-promotion-header h2 {
+  margin: 0;
+  font-family: var(--app-display-font-family);
+  font-size: clamp(1.45rem, 3vw, 2.25rem);
+  line-height: 1.35;
+}
+
+.pwa-install-promotion-header p {
+  max-width: 52rem;
+  margin: .55rem 0 0;
+  color: #6d6678;
+  font-size: clamp(.85rem, 1.5vw, 1rem);
+  line-height: 1.8;
+}
+
+.pwa-install-promotion-body {
+  display: grid;
+  grid-template-columns: minmax(15rem, .85fr) minmax(20rem, 1.15fr);
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 3rem);
+  margin-block: 1.75rem;
+}
+
+.pwa-install-device {
+  position: relative;
+  display: grid;
+  min-height: 15rem;
+  place-items: center;
+  color: #3e2765;
+}
+
+.pwa-install-device::after {
+  position: absolute;
+  z-index: -1;
+  inset: 18% 5%;
+  content: "";
+  border-radius: 50%;
+  background: #dfcff7;
+  filter: blur(2.5rem);
+  opacity: .56;
+}
+
+.pwa-install-device > svg {
+  width: 14rem;
+  height: 14rem;
+  stroke-width: 1.2;
+}
+
+.pwa-install-device-mobile { display: none; }
+.pwa-install-device-app,
+.pwa-install-device-alert {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  border-radius: 1rem;
+  background: linear-gradient(145deg, #8151ca, #4a277f);
+  box-shadow: 0 1rem 2.5rem rgb(68 35 113 / 28%);
+}
+.pwa-install-device-app { width: 5rem; height: 5rem; }
+.pwa-install-device-app svg { width: 2.6rem; height: 2.6rem; }
+.pwa-install-device-alert { width: 2.5rem; height: 2.5rem; translate: -3rem -3.2rem; color: #38205c; background: #f8bf45; }
+.pwa-install-device-alert svg { width: 1.2rem; height: 1.2rem; }
+
+.pwa-install-benefits { display: grid; gap: .65rem; }
+.pwa-install-benefit {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  align-items: center;
+  gap: .8rem;
+  padding: .85rem 1rem;
+  border: 1px solid rgb(93 56 149 / 13%);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 68%);
+}
+.pwa-install-benefit > span { display: grid; width: 3rem; height: 3rem; place-items: center; color: #6432a7; border-radius: .85rem; background: #eee4fb; }
+.pwa-install-benefit svg { width: 1.45rem; height: 1.45rem; }
+.pwa-install-benefit div { display: grid; min-width: 0; gap: .1rem; }
+.pwa-install-benefit strong { font-size: .95rem; }
+.pwa-install-benefit small { color: #756d80; font-size: .78rem; line-height: 1.65; }
+
+.pwa-install-promotion-actions { display: grid !important; grid-template-columns: minmax(0, 2fr) minmax(8rem, .65fr); gap: .75rem; }
+.pwa-install-promotion-actions > .rt-Button { width: 100%; min-height: 3.15rem; justify-content: center; }
+.pwa-install-primary-action { color: #fff !important; background: linear-gradient(100deg, #3f2071, #6935a8, #4a267d) !important; box-shadow: 0 .85rem 1.8rem rgb(72 36 118 / 22%); }
+.pwa-install-primary-action:hover { filter: brightness(1.08); }
+.pwa-install-later-action { color: #4d2a7b !important; border-color: rgb(80 40 128 / 38%) !important; background: rgb(255 255 255 / 46%) !important; }
 
 .pwa-install-promotion-close {
   position: absolute;
-  left: 10px;
-  top: 10px;
+  left: 1rem;
+  top: 1rem;
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 2.5rem;
+  height: 2.5rem;
   padding: 0;
   place-items: center;
   color: var(--gray-11);
   border: 0;
-  border-radius: 10px;
-  background: transparent;
+  border: 1px solid rgb(85 49 135 / 15%);
+  border-radius: .8rem;
+  background: rgb(255 255 255 / 62%);
   cursor: pointer;
 }
 
@@ -3446,7 +3547,7 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 }
 
 @keyframes pwa-promotion-in {
-  from { opacity: 0; transform: translateY(-12px); }
+  from { opacity: 0; transform: translateY(1rem) scale(.985); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -4913,27 +5014,34 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   }
 
   .pwa-install-promotion {
-    inset-inline: .5rem;
-    top: auto;
-    bottom: var(--app-content-bottom-inset);
-    width: auto !important;
-    max-inline-size: none;
-    grid-template-columns: 40px minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px 14px 14px 44px;
-    border-radius: 18px;
+    width: 100%;
+    max-height: calc(100dvh - 1rem);
+    padding: 1.15rem;
+    border-radius: 1.35rem;
   }
 
-  .pwa-install-promotion-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-  }
-
-  .pwa-install-promotion-actions > .rt-Button {
-    flex: 1 1 auto;
-    justify-content: center;
-  }
+  .pwa-install-promotion-backdrop { align-items: end; padding: .5rem; }
+  .pwa-install-promotion-header { display: grid; justify-items: center; gap: .65rem; padding-inline: 2rem; text-align: center; }
+  .pwa-install-brand { padding: .35rem .75rem; font-size: .8rem; }
+  .pwa-install-promotion-header h2 { font-size: 1.28rem; }
+  .pwa-install-promotion-header p { margin-top: .35rem; font-size: .78rem; line-height: 1.65; }
+  .pwa-install-promotion-body { grid-template-columns: 1fr; gap: .7rem; margin-block: .9rem; }
+  .pwa-install-device { min-height: 7rem; }
+  .pwa-install-device-desktop { display: none; }
+  .pwa-install-device-mobile { display: block; }
+  .pwa-install-device > svg { width: 7.5rem; height: 7.5rem; }
+  .pwa-install-device-app { width: 3.25rem; height: 3.25rem; border-radius: .8rem; }
+  .pwa-install-device-app svg { width: 1.8rem; height: 1.8rem; }
+  .pwa-install-device-alert { width: 1.9rem; height: 1.9rem; translate: -2rem -2rem; }
+  .pwa-install-benefits { gap: .4rem; }
+  .pwa-install-benefit { grid-template-columns: 2.35rem minmax(0, 1fr); gap: .65rem; padding: .55rem .7rem; border-radius: .8rem; }
+  .pwa-install-benefit > span { width: 2.35rem; height: 2.35rem; border-radius: .65rem; }
+  .pwa-install-benefit svg { width: 1.1rem; height: 1.1rem; }
+  .pwa-install-benefit strong { font-size: .82rem; }
+  .pwa-install-benefit small { font-size: .7rem; line-height: 1.45; }
+  .pwa-install-promotion-actions { grid-template-columns: 1fr; gap: .5rem; }
+  .pwa-install-promotion-actions > .rt-Button { min-height: 2.75rem; }
+  .pwa-install-promotion-close { left: .75rem; top: .75rem; width: 2.25rem; height: 2.25rem; }
 }
 
 /* Ultra-narrow devices: isolate every adjustment below 300px. */
@@ -5137,24 +5245,13 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   }
 
   .pwa-install-promotion {
-    grid-template-columns: 36px minmax(0, 1fr);
-    gap: 10px;
-    padding: 12px 12px 12px 40px;
+    padding: .9rem;
   }
 
-  .pwa-install-promotion-icon {
-    width: 36px;
-    height: 36px;
-  }
-
-  .pwa-install-promotion-actions {
-    display: grid !important;
-    grid-template-columns: 1fr;
-  }
-
-  .pwa-install-promotion-actions > .rt-Button {
-    width: 100%;
-  }
+  .pwa-install-device { min-height: 5.5rem; }
+  .pwa-install-device > svg { width: 6rem; height: 6rem; }
+  .pwa-install-promotion-header h2 { font-size: 1.1rem; }
+  .pwa-install-benefit small { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

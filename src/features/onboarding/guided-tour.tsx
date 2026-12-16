@@ -252,6 +252,17 @@ export function InteractiveGuidedTour({ active }: { active: boolean }) {
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
+    const closeBehindBlockingDialog = () => {
+      if (blockingDialogIsOpen()) setOpen(false);
+    };
+    closeBehindBlockingDialog();
+    const observer = new MutationObserver(closeBehindBlockingDialog);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal"] });
+    return () => observer.disconnect();
+  }, [open]);
+
+  useEffect(() => {
     document.documentElement.toggleAttribute("data-guided-tour-open", open);
     window.dispatchEvent(new CustomEvent(GUIDED_TOUR_STATE_EVENT, { detail: { open } }));
     return () => {

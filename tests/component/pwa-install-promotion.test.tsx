@@ -53,4 +53,15 @@ describe("PWA install promotion", () => {
 
     expect(screen.queryByRole("button", { name: "نصب برنامه" })).not.toBeInTheDocument();
   });
+
+  it("exposes the install promotion as a labelled modal with concise benefits", async () => {
+    render(<PwaInstallPromotion />);
+    fireEvent(window, installableEvent());
+
+    const dialog = await screen.findByRole("dialog", { name: "تنظیم را به دستگاه خود اضافه کنید" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByText("اجرای سریع و روان")).toBeInTheDocument();
+    expect(screen.getByText("دسترسی مطمئن‌تر")).toBeInTheDocument();
+    expect(screen.getByText("همیشه در دسترس")).toBeInTheDocument();
+  });
 });
