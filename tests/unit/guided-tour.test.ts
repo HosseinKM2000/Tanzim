@@ -24,6 +24,7 @@ describe("contextual spotlight guide", () => {
       expect(step.description.length).toBeGreaterThan(20);
       expect(step.target).not.toMatch(/:nth-|#[0-9]/);
     }
+    expect(GUIDED_TOURS["app-overview"].steps[2].target).toBe('[data-spotlight-id="primary-quick-action"]');
   });
 
   it("partitions completion state by authenticated person and store", () => {

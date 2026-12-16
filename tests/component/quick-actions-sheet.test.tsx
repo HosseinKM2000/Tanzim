@@ -78,6 +78,7 @@ describe("QuickActionsSheet & config-driven filtering", () => {
 
     const trigger = screen.getByRole("button", { name: "عملیات سریع" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAttribute("data-spotlight-id", "primary-quick-action");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     fireEvent.click(trigger);
