@@ -309,7 +309,12 @@ def cancel_invoice(
     if invoice is None:
         raise ValueError("INVOICE_NOT_FOUND")
     if invoice.status == "cancelled":
-        raise ValueError("INVOICE_ALREADY_CANCELLED")
+        # Idempotent cancel: already cancelled on server, never reverse stock twice.
+        current_products = _locked_products(db, actor.store_id, sorted(line.product_id for line in invoice.lines))
+        return {
+            "invoice": _invoice_record(invoice),
+            "products": [_product_record(current_products[pid]) for pid in sorted(current_products)],
+        }
     products = _locked_products(db, actor.store_id, sorted(line.product_id for line in invoice.lines))
     if len(products) != len(invoice.lines):
         raise ValueError("INVOICE_PRODUCT_NOT_FOUND")

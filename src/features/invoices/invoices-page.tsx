@@ -551,6 +551,7 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   onError: (error: unknown) => void;
 }) {
   const [receipt, setReceipt] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const access = useEntitlementAccess();
   const status = INVOICE_STATUS_META[invoice.status] ?? { label: "در انتظار", icon: Clock3 };
   const StatusIcon = status.icon;
@@ -572,7 +573,26 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
     {(mayOutput || mayCancel) ? <div className="invoice-history-actions">
       {mayOutput ? <>{invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}<Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}>Excel</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>{invoice.status === "accepted" && <Button type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}>لینک مشتری (۷ روز)</Button>}</> : null}
       {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button type="button" onClick={() => onQuote(invoice)}>بازبینی برای اعمال موجودی</Button>}
-      {mayCancel ? <Button className="invoice-history-cancel" color="red" variant="soft" onClick={() => void invoiceService.cancel(invoice.id).then(onReload).catch(onError)}><Trash2 /> لغو کامل فاکتور</Button> : null}
+      {mayCancel ? (
+        <Button
+          className="invoice-history-cancel"
+          color="red"
+          variant="soft"
+          disabled={cancelling}
+          loading={cancelling}
+          onClick={() => {
+            if (cancelling) return;
+            setCancelling(true);
+            void invoiceService
+              .cancel(invoice.id)
+              .then(onReload)
+              .catch(onError)
+              .finally(() => setCancelling(false));
+          }}
+        >
+          <Trash2 /> لغو کامل فاکتور
+        </Button>
+      ) : null}
     </div> : null}
   </article>;
 }
