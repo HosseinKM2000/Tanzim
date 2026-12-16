@@ -60,7 +60,7 @@ describe("ExportTools confirmations", () => {
     expect(exportLocal).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /خروجی داده های محلی/ }));
-    fireEvent.click(screen.getByRole("button", { name: "تأیید و گرفتن خروجی" }));
+    fireEvent.click(screen.getByRole("button", { name: "گرفتن خروجی" }));
 
     await waitFor(() => expect(exportLocal).toHaveBeenCalledTimes(1));
     expect(exportServer).not.toHaveBeenCalled();
@@ -75,7 +75,7 @@ describe("ExportTools confirmations", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent("آخرین اطلاعات تأییدشده");
     expect(screen.getByRole("alertdialog")).toHaveTextContent("به اینترنت نیاز دارد");
 
-    fireEvent.click(screen.getByRole("button", { name: "تأیید و گرفتن خروجی" }));
+    fireEvent.click(screen.getByRole("button", { name: "گرفتن خروجی" }));
 
     await waitFor(() => expect(exportServer).toHaveBeenCalledTimes(1));
     expect(exportLocal).not.toHaveBeenCalled();
