@@ -24,7 +24,7 @@ function SettingsAccessPage() {
       sectionTo="/setting"
       footer={
         <div className="flex w-full flex-col gap-4">
-          <SubscriptionStatusCard detail />
+          <SubscriptionStatusCard detail showcase />
           <PermissionSettingsCard />
           <div className="flex flex-wrap items-center gap-3">
             <Button
