@@ -3,17 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { Callout, Card, Flex, Grid, Spinner, Text } from "@radix-ui/themes";
 import type { InvoiceReportMetric, UnconfirmedInvoiceWindow } from "../services/invoice-dashboard-report";
 import { invoiceReportService } from "../services/invoice-report.service";
+import { useCurrencyLabel } from "@/shared/lib/currency";
 
 const periods = [
   ["today", "امروز"], ["sevenDays", "۷ روز اخیر"], ["thirtyDays", "۳۰ روز اخیر"],
 ] as const;
 
 function Metric({ label, metric, partial }: { label: string; metric: InvoiceReportMetric; partial: boolean }) {
+  const currencyLabel = useCurrencyLabel();
   if (metric.kind === "restricted") return <Card><Text as="div" size="2" color="gray">{label}</Text><Text as="div" mt="2" weight="bold">دسترسی محدود</Text><Text as="p" size="1" color="gray" mt="1">مبلغ و تعداد برای این حساب نمایش داده نمی‌شود.</Text></Card>;
   const noData = metric.count === 0;
   return <Card>
     <Text as="div" size="2" color="gray">{label}</Text>
-    <Text as="div" mt="2" size="5" weight="bold">{noData ? "داده‌ای ثبت نشده" : `${metric.total.toLocaleString("fa-IR")} تومان`}</Text>
+    <Text as="div" mt="2" size="5" weight="bold">{noData ? "داده‌ای ثبت نشده" : `${metric.total.toLocaleString("fa-IR")} ${currencyLabel}`}</Text>
     <Text as="div" mt="1" size="2" color="gray">{metric.count.toLocaleString("fa-IR")} فاکتور{partial && !noData ? " · جمع قابل مشاهده" : ""}</Text>
     {metric.incompleteCount > 0 ? <Text as="p" size="1" color="amber" mt="1">{metric.incompleteCount.toLocaleString("fa-IR")} فاکتور مبلغ قابل مشاهده ندارد؛ جمع کامل نیست.</Text> : null}
     {metric.pendingCancellationCount > 0 ? <Text as="p" size="1" color="amber" mt="1">لغو {metric.pendingCancellationCount.toLocaleString("fa-IR")} فاکتور هنوز قطعی نشده؛ آخرین وضعیت تأییدشده در جمع مانده است.</Text> : null}
@@ -21,15 +23,16 @@ function Metric({ label, metric, partial }: { label: string; metric: InvoiceRepo
 }
 
 function Unconfirmed({ value }: { value: UnconfirmedInvoiceWindow }) {
+  const currencyLabel = useCurrencyLabel();
   const purchase = value.purchase.kind === "value" && value.purchase.count > 0 ? value.purchase : null;
   const sale = value.sale.kind === "value" && value.sale.count > 0 ? value.sale : null;
   if (!purchase && !sale) return null;
   return <Card mt="3" variant="surface">
     <Text weight="bold">ثبت محلی تأییدنشده</Text>
     <Text as="p" size="2" color="gray" mt="1">
-      {purchase ? `خرید: ${purchase.count.toLocaleString("fa-IR")} فاکتور، ${purchase.total.toLocaleString("fa-IR")} تومان` : ""}
+      {purchase ? `خرید: ${purchase.count.toLocaleString("fa-IR")} فاکتور، ${purchase.total.toLocaleString("fa-IR")} ${currencyLabel}` : ""}
       {purchase && sale ? " · " : ""}
-      {sale ? `فروش: ${sale.count.toLocaleString("fa-IR")} فاکتور، ${sale.total.toLocaleString("fa-IR")} تومان` : ""}
+      {sale ? `فروش: ${sale.count.toLocaleString("fa-IR")} فاکتور، ${sale.total.toLocaleString("fa-IR")} ${currencyLabel}` : ""}
     </Text>
   </Card>;
 }

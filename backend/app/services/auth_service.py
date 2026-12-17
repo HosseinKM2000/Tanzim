@@ -276,11 +276,16 @@ def update_user(
         data.pop("phone", None)
     store_name_supplied = "store_name" in data
     store_name = data.pop("store_name", None)
+    store_currency_supplied = "store_currency_unit" in data
+    store_currency_unit = data.pop("store_currency_unit", None)
 
     if store_name_supplied:
         if not store_name:
             raise HTTPException(status_code=422, detail="STORE_NAME_REQUIRED")
         owner_store_context(db, user).store.name = store_name
+
+    if store_currency_supplied and store_currency_unit is not None:
+        owner_store_context(db, user).store.currency_unit = store_currency_unit
 
     username = data.get("username")
 

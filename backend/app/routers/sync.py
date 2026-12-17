@@ -25,6 +25,7 @@ from ..models import (
     InventoryMovement,
     InventoryTransaction,
     Invoice,
+    InvoiceLine,
     Label,
     MediaAsset,
     ProductBarcode,
@@ -1059,7 +1060,7 @@ async def _apply_product_operation(
     )
 
     if operation.operation == "DELETE":
-        if item is not None:
+        if item is not None and item.deleted_at is None:
             if item.is_catalog_backed:
                 raise ValueError("CATALOG_BACKED_PRODUCT_DELETE_FORBIDDEN")
             private_catalog = item.catalog_product if not item.catalog_product.is_shared else None
@@ -1072,11 +1073,41 @@ async def _apply_product_operation(
             )):
                 reservation.status = "deleted"
                 reservation.retired_at = accepted_at
-            db.delete(item)
-            db.flush()
-            if private_catalog is not None:
-                db.delete(private_catalog)
+            has_invoice_ref = db.scalar(
+                select(InvoiceLine.id)
+                .where(
+                    InvoiceLine.store_id == current_user.store_id,
+                    InvoiceLine.product_id == item.id,
+                )
+                .limit(1)
+            ) is not None
+            has_tx_ref = db.scalar(
+                select(InventoryTransaction.id)
+                .where(
+                    InventoryTransaction.store_id == current_user.store_id,
+                    InventoryTransaction.inventory_item_id == item.id,
+                )
+                .limit(1)
+            ) is not None
+            if has_invoice_ref or has_tx_ref:
+                for barcode in db.scalars(select(ProductBarcode).where(
+                    ProductBarcode.store_id == current_user.store_id,
+                    ProductBarcode.product_id == item.id,
+                )):
+                    barcode.is_active = False
+                    barcode.is_default = False
+                    barcode.lifecycle_status = "deleted"
+                item.deleted_at = accepted_at
+                item.is_hidden = True
+                item.image_url = None
+                item.version = (item.version or 1) + 1
                 db.flush()
+            else:
+                db.delete(item)
+                db.flush()
+                if private_catalog is not None:
+                    db.delete(private_catalog)
+                    db.flush()
         _record_change(db, current_user, operation.entity_id, "DELETE", None)
         return SyncOperationResult(
             operation_id=operation.operation_id,
@@ -1085,7 +1116,7 @@ async def _apply_product_operation(
         )
 
     payload = operation.payload or {}
-    if operation.operation == "UPDATE" and item is None:
+    if operation.operation == "UPDATE" and (item is None or item.deleted_at is not None):
         raise ValueError("PRODUCT_NOT_FOUND")
     if item is not None and operation.base_version is not None and item.version != operation.base_version:
         return SyncOperationResult(
@@ -1170,7 +1201,8 @@ async def _apply_product_operation(
         )
         count = db.scalar(
             select(func.count(InventoryItem.id)).where(
-                InventoryItem.store_id == current_user.store_id
+                InventoryItem.store_id == current_user.store_id,
+                InventoryItem.deleted_at.is_(None),
             )
         ) or 0
         if limit is not None and count >= limit:
@@ -1182,6 +1214,7 @@ async def _apply_product_operation(
                 used_catalog = db.scalar(select(func.count(InventoryItem.id)).where(
                     InventoryItem.store_id == current_user.store_id,
                     InventoryItem.is_catalog_backed.is_(True),
+                    InventoryItem.deleted_at.is_(None),
                 )) or 0
                 if used_catalog >= catalog_limit:
                     raise ValueError("CATALOG_LIMIT_REACHED")
@@ -1776,7 +1809,10 @@ def pull_changes(
             db.scalars(
                 select(InventoryItem)
                 .options(joinedload(InventoryItem.catalog_product), selectinload(InventoryItem.labels))
-                .where(InventoryItem.store_id == current_user.store_id)
+                .where(
+                    InventoryItem.store_id == current_user.store_id,
+                    InventoryItem.deleted_at.is_(None),
+                )
             )
         )
         return SyncChangesResponse(

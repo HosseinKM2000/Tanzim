@@ -4,10 +4,12 @@ import { useState } from "react";
 
 import { useDashboardAnalysis } from "../mutations/use-dashboard";
 import { DashboardProductCard } from "./dashboard-product-card";
+import { useCurrencyLabel } from "@/shared/lib/currency";
 
 type Mode = "products" | "categories";
 
 export function DashboardHighestValue() {
+  const currencyLabel = useCurrencyLabel();
   const [mode, setMode] = useState<Mode>("products");
   const { data, isLoading, isError } = useDashboardAnalysis();
   const empty = mode === "products"
@@ -39,7 +41,7 @@ export function DashboardHighestValue() {
       )}
       {data && mode === "categories" && data.excludedUncategorizedValue > 0 && (
         <Text size="2" color="gray">
-          ارزش محصولات بدون دسته‌بندی: {data.excludedUncategorizedValue.toLocaleString("fa-IR")} تومان (در جمع دسته‌ها لحاظ نشده)
+          ارزش محصولات بدون دسته‌بندی: {data.excludedUncategorizedValue.toLocaleString("fa-IR")} {currencyLabel} (در جمع دسته‌ها لحاظ نشده)
         </Text>
       )}
       {!isLoading && !isError && empty && (
@@ -47,7 +49,7 @@ export function DashboardHighestValue() {
       )}
 
       {data && mode === "products" && data.productValues.map(({ product, value }) => (
-        <DashboardProductCard key={product.id} product={product} variant="inventory-value" valueLabel={`${value.toLocaleString("fa-IR")} تومان`} />
+        <DashboardProductCard key={product.id} product={product} variant="inventory-value" valueLabel={`${value.toLocaleString("fa-IR")} ${currencyLabel}`} />
       ))}
 
       {data && mode === "categories" && data.categoryValues.map((category) => (
@@ -64,7 +66,7 @@ export function DashboardHighestValue() {
             </div>
             <div className="text-end">
               <Text as="div" size="1" color="gray">جمع تعداد × قیمت فروش هر محصول</Text>
-              <Text as="div" weight="bold" color="green">{category.value.toLocaleString("fa-IR")} تومان</Text>
+              <Text as="div" weight="bold" color="green">{category.value.toLocaleString("fa-IR")} {currencyLabel}</Text>
             </div>
           </Flex>
         </Card>

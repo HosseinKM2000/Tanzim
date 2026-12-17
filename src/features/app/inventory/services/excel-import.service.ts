@@ -1,6 +1,7 @@
 import { barcodeLookupCandidates, inferSymbology, validateBarcode } from "@/features/barcode/domain/barcode";
 import { barcodeRepository } from "@/features/barcode/services/barcode-repository";
 import { accessState } from "@/shared/access/access-state";
+import { currencyUnitLabel } from "@/shared/lib/currency";
 import type { Product } from "../types";
 import { createProductInitialValues } from "../form/product-form.initial";
 import { inventoryRepository } from "./inventory.repository";
@@ -65,7 +66,7 @@ function integer(value: unknown, field: string, errors: string[]) {
   if (!Number.isSafeInteger(number) || number < 0) errors.push(`${field} باید عدد صحیح و نامنفی باشد`);
   else if (field === "تعداد" && number > MAX_PRODUCT_QUANTITY) errors.push(PRODUCT_QUANTITY_LIMIT_MESSAGE);
   else if (field !== "تعداد" && number > MAX_PRODUCT_PRICE) {
-    errors.push(`${field} نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} تومان باشد`);
+    errors.push(`${field} نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} ${currencyUnitLabel()} باشد`);
   }
   return number;
 }

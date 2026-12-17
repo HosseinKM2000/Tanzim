@@ -9,6 +9,7 @@ import { productQuantityError } from "../domain/inventory-quantity";
 import { productPriceError, productPriceMarginDetail } from "../domain/product-validation";
 import { persianQuantityWords } from "../domain/persian-quantity-words";
 import { useUpdateProduct } from "../mutations/use-products";
+import { useCurrencyLabel } from "@/shared/lib/currency";
 import type { Product, ProductInput } from "../types";
 import "./quick-product-edit-dialog.css";
 
@@ -32,6 +33,7 @@ type Props = {
 };
 
 export function QuickProductEditDialog({ product, name, scope, canChangeQuantity, canChangePrice, onClose }: Props) {
+  const currencyLabel = useCurrencyLabel();
   const salePrice = product.sale_price ?? (product.price_missing ? null : product.price);
   const [initial] = useState({ quantity: product.quantity, salePrice });
   const [quantity, setQuantity] = useState(initial.quantity.toLocaleString("en-US"));
@@ -112,12 +114,12 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
               {quantityWords && <span className="quick-product-edit-quantity-words" aria-live="polite">{quantityWords} عدد</span>}
             </label>}
             {canChangePrice && <label className="quick-product-edit-field">
-              <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش (تومان)</span>
+              <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش ({currencyLabel})</span>
               <span className="quick-product-edit-price-input">
                 <input inputMode="numeric" dir="ltr" value={price} aria-invalid={Boolean(priceError)} disabled={update.isPending} onChange={(event) => setPrice(event.target.value)} onBlur={() => {
                   if (Number.isSafeInteger(nextPrice) && nextPrice >= 0) setPrice(nextPrice.toLocaleString("en-US"));
                 }} />
-                <span aria-hidden="true">تومان</span>
+                <span aria-hidden="true">{currencyLabel}</span>
               </span>
             </label>}
           </div>

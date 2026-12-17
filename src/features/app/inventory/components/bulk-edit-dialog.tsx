@@ -29,6 +29,7 @@ import {
   assertSyncAccountCurrent,
   captureSyncAccountContext,
 } from "@/shared/lib/infrastructure/sync/sync-account-context";
+import { useCurrencyLabel } from "@/shared/lib/currency";
 
 type Props = {
   open: boolean;
@@ -38,6 +39,7 @@ type Props = {
 };
 
 export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: Props) {
+  const currencyLabel = useCurrencyLabel();
   const { data: categories = [] } = useCategories();
   const mutation = useBulkUpdateProducts();
   const submitting = useRef(false);
@@ -220,7 +222,7 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
                 {pricePreview.samples.map((s) => (
                   <Text as="div" size="1" color="gray" key={s.id} mt="1">
                     {s.name}: {s.current.toLocaleString("fa-IR")} ←{" "}
-                    <strong className="text-emerald-700 dark:text-emerald-400">{s.next.toLocaleString("fa-IR")} تومان</strong>
+                    <strong className="text-emerald-700 dark:text-emerald-400">{s.next.toLocaleString("fa-IR")} {currencyLabel}</strong>
                   </Text>
                 ))}
               </Box>

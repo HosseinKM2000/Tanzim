@@ -1,5 +1,6 @@
 import type { Product } from "@/features/app/inventory/types";
 import type { BarcodeSymbology, LabelProfile, ProductBarcode } from "../types";
+import { currencyUnitLabel } from "@/shared/lib/currency";
 
 export type LabelItem = { product: Product; barcode: ProductBarcode; copies: number };
 
@@ -55,7 +56,7 @@ function renderOne(item: LabelItem, profile: LabelProfile, toSVG: SvgRenderer, s
   const packageText = item.barcode.meaning === "package" && profile.showPackageQuantity
     ? `<div class="meta">هر اسکن: ${item.barcode.scan_quantity.toLocaleString("fa-IR")} واحد</div>` : "";
   const salePrice = item.product.sale_price ?? (item.product.price_missing ? null : item.product.price);
-  const price = profile.showPrice && salePrice != null ? `<div class="price">${salePrice.toLocaleString("fa-IR")} تومان</div>` : "";
+  const price = profile.showPrice && salePrice != null ? `<div class="price">${salePrice.toLocaleString("fa-IR")} ${currencyUnitLabel()}</div>` : "";
   const store = profile.showStoreName && storeName ? `<div class="store">${escapeHtml(storeName)}</div>` : "";
   const barcodeClass = isMatrix ? "barcode barcode--matrix" : "barcode barcode--linear";
   const valueClass = item.barcode.value.length > 32 ? "value value--long" : "value";

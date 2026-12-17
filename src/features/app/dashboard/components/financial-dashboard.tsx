@@ -8,10 +8,12 @@ import { useState } from "react";
 import { BanknoteArrowDown, BanknoteArrowUp, ChartNoAxesCombined, CircleAlert, PackageSearch } from "lucide-react";
 import { calculateFinancialInsights, formatToman } from "../services/financial-insights";
 import { DashboardProductCard } from "./dashboard-product-card";
+import { useCurrencyLabel } from "@/shared/lib/currency";
 
 type DetailMode = "profit" | "below" | "missing" | "categories";
 
 export function FinancialDashboard() {
+  const currencyLabel = useCurrencyLabel();
   const allowed = accessState.hasStorePermission("finance.view");
   const [mode, setMode] = useState<DetailMode>("profit");
   const query = useQuery({
@@ -44,7 +46,7 @@ export function FinancialDashboard() {
     <Callout.Root color="gray" mt="4"><Callout.Text>سود بالقوه فقط برای کالاهای دارای هر دو قیمت محاسبه می‌شود و تخفیف، مالیات، هزینه عملیاتی و فروش تحقق‌یافته را نشان نمی‌دهد.</Callout.Text></Callout.Root>
     <Flex direction="column" gap="2" mt="5">
       {mode === "profit" ? data.highestPotentialProfit.slice(0, 50).map((row) => <FinancialRow key={row.product.id} row={row} detail={`سود بالقوه موجودی: ${formatToman(row.potentialProfit!)}`} />) : null}
-      {mode === "below" ? data.belowCost.map((row) => <FinancialRow key={row.product.id} row={row} detail={`اختلاف هر واحد: ${row.unitDifference!.toLocaleString("fa-IR")} تومان`} danger />) : null}
+      {mode === "below" ? data.belowCost.map((row) => <FinancialRow key={row.product.id} row={row} detail={`اختلاف هر واحد: ${row.unitDifference!.toLocaleString("fa-IR")} ${currencyLabel}`} danger />) : null}
       {mode === "missing" ? missingRows.map((row) => <FinancialRow key={row.product.id} row={row} detail={`${row.purchaseValue == null ? "قیمت خرید نامشخص" : ""}${row.purchaseValue == null && row.saleValue == null ? "، " : ""}${row.saleValue == null ? "قیمت فروش نامشخص" : ""}`} />) : null}
       {mode === "categories" ? data.categoryContribution.map((category) => <Card key={category.categoryId ?? "none"}><Flex justify="between" gap="3"><div><Text weight="bold">{category.name}</Text><Text as="div" size="1" color="gray">{category.productCount.toLocaleString("fa-IR")} کالای واجد هر دو قیمت</Text></div><Text weight="bold">{formatToman(category.potentialProfit)}</Text></Flex></Card>) : null}
       {((mode === "profit" && data.highestPotentialProfit.length === 0) || (mode === "below" && data.belowCost.length === 0) || (mode === "missing" && missingRows.length === 0) || (mode === "categories" && data.categoryContribution.length === 0)) ? <Card className="py-8 text-center"><PackageSearch className="mx-auto mb-2" aria-hidden="true" /><Text color="gray">موردی برای نمایش وجود ندارد.</Text></Card> : null}

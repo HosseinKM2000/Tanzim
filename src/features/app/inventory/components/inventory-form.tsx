@@ -39,6 +39,7 @@ import {
   getContextualReturn,
   setContextualReturn,
 } from "@/shared/lib/navigation/contextual-return";
+import { useCurrencyLabel } from "@/shared/lib/currency";
 
 export type ProductFormTab = "main" | "barcode" | "details" | "inventory" | "history";
 
@@ -87,6 +88,7 @@ export function ProductForm({
   onDelete,
   deleting = false,
 }: ProductFormProps) {
+  const currencyLabel = useCurrencyLabel();
   const { data: categories = [] } = useCategories();
   const { data: labels = [] } = useLabels();
   const readOnly = mode === "view";
@@ -521,7 +523,7 @@ export function ProductForm({
               />
             </FormField>
 
-            {canViewSalePrice ? <FormField id="sale_price" label="قیمت (تومان)" error={form.errors.sale_price}>
+            {canViewSalePrice ? <FormField id="sale_price" label={`قیمت (${currencyLabel})`} error={form.errors.sale_price}>
               <TextInput
                 id="sale_price"
                 size="3"
@@ -535,7 +537,7 @@ export function ProductForm({
               />
             </FormField> : null}
 
-            {canViewPurchasePrice ? <FormField id="purchase_price" label="قیمت خرید (تومان)" error={form.errors.purchase_price}>
+            {canViewPurchasePrice ? <FormField id="purchase_price" label={`قیمت خرید (${currencyLabel})`} error={form.errors.purchase_price}>
               <TextInput
                 id="purchase_price"
                 size="3"

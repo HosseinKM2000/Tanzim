@@ -150,6 +150,7 @@ class Store(Base):
         ForeignKey("industries.id", ondelete="RESTRICT"), nullable=True, index=True
     )
     operating_mode: Mapped[str] = mapped_column(String(10), default="solo")
+    currency_unit: Mapped[str] = mapped_column(String(10), default="toman", server_default="toman")
     taxonomy_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     taxonomy_adopted_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
     taxonomy_adopted_by_user_id: Mapped[int | None] = mapped_column(

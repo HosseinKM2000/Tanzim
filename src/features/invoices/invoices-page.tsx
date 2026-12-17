@@ -44,6 +44,7 @@ import { invoiceOutput } from "./invoice-output";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
 import { archiveInvoice, standaloneInvoice, validDocumentLine } from "./invoice-standalone";
+import { currencyUnitLabel, useCurrencyLabel } from "@/shared/lib/currency";
 import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
 
@@ -52,7 +53,7 @@ type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
 const emptyLine = (): DraftLine => ({ productId: "", quantity: "1", price: "", unit: "unit" });
 const hasLineInput = (line: DraftLine) => Boolean(line.productId || line.scannedName || line.price || line.quantity !== "1" || line.unit !== "unit");
 const number = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
-const toman = (value: number | null) => value == null ? "قابل مشاهده نیست" : `${number(value)} تومان`;
+const toman = (value: number | null) => value == null ? "قابل مشاهده نیست" : `${number(value)} ${currencyUnitLabel()}`;
 const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.${invoice.invoice_type}`)
   && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
   && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
@@ -87,6 +88,7 @@ export function InvoicesPage() {
   const canPurchase = canView && accessState.canUse("invoices.purchase") && accessState.hasStorePermission("products.purchase_price.view");
   const canSale = canView && accessState.canUse("invoices.sale") && accessState.hasStorePermission("products.sale_price.view");
   const canEdit = canPurchase || canSale;
+  const currencyLabel = useCurrencyLabel();
   const [tab, setTab] = useState("create");
   const activeTab = canEdit ? tab : "history";
   const tabListRef = useRef<HTMLDivElement>(null);
@@ -465,7 +467,7 @@ export function InvoicesPage() {
                 <Button type="button" variant="soft" onClick={() => setLines(current => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف</Button>
               </div>
             </div>
-            <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد (تومان)</span><span>جمع ردیف (تومان)</span><span /></div>
+            <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد ({currencyLabel})</span><span>جمع ردیف ({currencyLabel})</span><span /></div>
             <div className="invoice-lines">{lines.map((line, index) => {
               const product = products.find((item) => item.id === Number(line.productId));
               const suggestion = products.find((item) => item.id === line.suggestedProductId);
@@ -485,7 +487,7 @@ export function InvoicesPage() {
                 </div>
                 <label className="invoice-line-quantity"><span>تعداد</span><div className="invoice-stepper"><button type="button" aria-label={`یک واحد بیشتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, 1)}><PlusIcon /></button><input aria-label={`تعداد ردیف ${index + 1}`} type="number" min="1" max={MAX_PRODUCT_QUANTITY} step="1" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })}/><button type="button" aria-label={`یک واحد کمتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, -1)}><MinusIcon /></button></div></label>
                 <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
-                <label className="invoice-line-price"><span>قیمت هر واحد (تومان)</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step="1" value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
+                <label className="invoice-line-price"><span>قیمت هر واحد ({currencyLabel})</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step="1" value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
                 <div className="invoice-line-total"><span>جمع ردیف</span><strong>{toman(lineTotal)}</strong></div>
                 <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.length === 1 ? [emptyLine()] : current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
               </article>;

@@ -1,3 +1,5 @@
+import { currencyUnitLabel } from "@/shared/lib/currency";
+
 export async function copyPlainText(text: string) {
   if (navigator.clipboard?.writeText) {
     try {
@@ -23,5 +25,5 @@ export async function copyPlainText(text: string) {
 }
 
 export function productClipboardText(name: string, salePrice: number | null | undefined) {
-  return `${name}\n${salePrice == null ? "قیمت فروش ثبت نشده" : `${salePrice.toLocaleString("fa-IR")} تومان`}`;
+  return `${name}\n${salePrice == null ? "قیمت فروش ثبت نشده" : `${salePrice.toLocaleString("fa-IR")} ${currencyUnitLabel()}`}`;
 }
