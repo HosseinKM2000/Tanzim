@@ -39,6 +39,11 @@ describe("contextual spotlight guide", () => {
     }
     expect(GUIDED_TOURS["app-overview"].steps[2].target).toBe('[data-spotlight-id="primary-quick-action"]');
     expect(GUIDED_TOURS["settings-overview"].steps[1].target).toBe('[data-spotlight-id="settings-subscription"]');
+    expect(GUIDED_TOURS.products.visibleTargetsOnly).toBe(true);
+    expect(GUIDED_TOURS.products.steps).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "filter-button", target: '[data-spotlight-id="products-filter-button"]' }),
+      expect.objectContaining({ id: "share-products", target: '[data-spotlight-id="products-share"]' }),
+    ]));
   });
 
   it("partitions completion state by authenticated person and store", () => {
