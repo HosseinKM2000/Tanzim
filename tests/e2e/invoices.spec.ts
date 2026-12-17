@@ -129,6 +129,12 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await seed(page);
   await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
   await page.reload();
+  await page.locator(".invoice-products-empty").getByRole("button", { name: "انتخاب محصولات" }).click();
+  const mobilePicker = await page.getByRole("dialog", { name: "انتخاب محصولات" }).boundingBox();
+  expect(mobilePicker).not.toBeNull();
+  expect(mobilePicker!.width).toBeGreaterThanOrEqual(640);
+  expect(mobilePicker!.height).toBeGreaterThanOrEqual(910);
+  await page.getByRole("button", { name: "لغو", exact: true }).click();
   await page.getByRole("button", { name: "افزودن ردیف جدید" }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   const firstLine = page.locator("[data-invoice-line='0']");
@@ -198,7 +204,11 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await expect(page.locator(".invoice-count-desktop")).toContainText("۰ قلم کالا");
   await expect(page.locator("[data-invoice-line]")).toHaveCount(0);
   await page.locator(".invoice-products-empty").getByRole("button", { name: "انتخاب محصولات" }).click();
-  await expect(page.getByRole("dialog", { name: "انتخاب محصولات" })).toHaveCSS("position", "fixed");
+  const desktopPicker = await page.getByRole("dialog", { name: "انتخاب محصولات" }).boundingBox();
+  expect(desktopPicker).not.toBeNull();
+  expect(desktopPicker!.width).toBeLessThan(800);
+  expect(desktopPicker!.height).toBeLessThan(800);
+  expect(Math.abs(desktopPicker!.x + desktopPicker!.width / 2 - 1667 / 2)).toBeLessThanOrEqual(10);
   await expect(page.getByRole("searchbox", { name: "جست‌وجوی محصول" })).not.toBeFocused();
   await page.getByRole("option", { name: /کالای تست/ }).click();
   await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
