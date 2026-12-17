@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import type { ComponentType } from "react";
 import { PageGuide } from "./page-guide";
+import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
+import { toast } from "sonner";
 
 import {
   visibleNavigationItems,
@@ -24,6 +26,7 @@ type Props = {
 export function QuickAccessPage({ title, description, items, icon, sectionTo, footer }: Props) {
   const access = useEntitlementAccess();
   const { user } = useAuth();
+  const online = useOnline();
   const visibleItems = visibleNavigationItems(items, user, access);
   const guidedSection = title === "تنظیمات" || title === "ابزارها" || title === "مدیریت" ? title : null;
   const spotlightPrefix = sectionTo === "/tools" ? "tools" : sectionTo === "/setting" ? "settings" : null;
@@ -48,6 +51,12 @@ export function QuickAccessPage({ title, description, items, icon, sectionTo, fo
               to={item.to}
               data-spotlight-id={spotlightPrefix ? `${spotlightPrefix}-${item.id}` : undefined}
               className="quick-access-menu-item group outline-none"
+              data-offline={item.requiresOnline && !online || undefined}
+              onClick={(event) => {
+                if (!item.requiresOnline || online) return;
+                void event;
+                toast.warning(`«${item.label}» به اتصال اینترنت نیاز دارد.`);
+              }}
             >
               <span className="quick-access-item-icon" aria-hidden="true">
                 <Icon width="18" height="18" />

@@ -30,7 +30,7 @@ _ALLOWED_IMAGE_TYPES = {
     "image/avif": ".avif",
     "image/gif": ".gif",
 }
-MAX_FILE_SIZE = 5 * 1024 * 1024
+MAX_FILE_SIZE = 12 * 1024 * 1024
 
 SortOption = Literal["newest", "price_desc", "price_asc", "name"]
 

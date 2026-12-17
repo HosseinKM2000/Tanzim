@@ -26,7 +26,7 @@ import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { Form } from "@/shared/ui/form/form";
 import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon, TrashIcon } from "@radix-ui/react-icons";
-import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
+import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Popover, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -76,6 +76,45 @@ function InvoiceProductThumb({ product }: { product?: Product }) {
   const resolved = useResolvedImage(imagePath);
   const name = product?.custom_label?.trim() || product?.catalog_product?.name?.trim() || "محصول";
   return <img className="invoice-product-thumb" src={resolved.src ?? productPlaceholder} alt={imagePath ? name : ""} />;
+}
+
+function InvoiceProductPicker({ products, value, label, onChange }: {
+  products: Product[];
+  value: string;
+  label: string;
+  onChange(value: string): void;
+}) {
+  const [query, setQuery] = useState("");
+  const selected = products.find((item) => String(item.id) === value);
+  const normalized = query.trim().toLocaleLowerCase("fa-IR");
+  const visible = normalized
+    ? products.filter((item) => (item.custom_label || item.catalog_product?.name || String(item.id)).toLocaleLowerCase("fa-IR").includes(normalized))
+    : products;
+  const selectedName = selected?.custom_label || selected?.catalog_product?.name;
+
+  return <Popover.Root onOpenChange={(open) => { if (!open) setQuery(""); }}>
+    <Popover.Trigger>
+      <button type="button" className="invoice-product-picker-trigger" aria-label={label}>
+        <InvoiceProductThumb product={selected} />
+        <span>{selectedName || "انتخاب محصول"}</span>
+      </button>
+    </Popover.Trigger>
+    <Popover.Content dir="rtl" className="invoice-product-picker-content" width="min(390px, calc(100vw - 2rem))">
+      <input autoFocus type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="جست‌وجوی نام محصول…" aria-label="جست‌وجوی محصول" />
+      <div className="invoice-product-picker-options" role="listbox" aria-label={label}>
+        {visible.map((item) => {
+          const name = item.custom_label || item.catalog_product?.name || `#${item.id}`;
+          return <Popover.Close key={item.id}>
+            <button type="button" role="option" aria-selected={String(item.id) === value} onClick={() => onChange(String(item.id))}>
+              <InvoiceProductThumb product={item} />
+              <span><strong>{name}</strong><small>کد: {number(item.catalog_product_id || item.id)}</small></span>
+            </button>
+          </Popover.Close>;
+        })}
+        {visible.length === 0 ? <Box p="3"><Text size="2" color="gray">محصولی با این نام پیدا نشد.</Text></Box> : null}
+      </div>
+    </Popover.Content>
+  </Popover.Root>;
 }
 
 export function InvoicesPage() {
@@ -472,7 +511,7 @@ export function InvoicesPage() {
               const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
               return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
                 <div className="invoice-line-index">{number(index + 1)}</div>
-                <label className="invoice-line-product"><span>محصول</span><div className="invoice-product-select"><InvoiceProductThumb product={product}/><div className="invoice-product-choice"><select aria-label={`محصول ردیف ${index + 1}`} value={line.productId} onChange={(event) => selectProduct(index, event.target.value)}><option value="">انتخاب محصول</option>{products.map((item) => <option key={item.id} value={item.id}>{item.custom_label || item.catalog_product?.name || `#${item.id}`}</option>)}</select>{product ? <small>کد: {number(product.catalog_product_id || product.id)}</small> : null}</div></div></label>
+                <label className="invoice-line-product"><span>محصول</span><div className="invoice-product-choice"><InvoiceProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} />{product ? <small>کد: {number(product.catalog_product_id || product.id)}</small> : null}</div></label>
                 <div className="invoice-scan-review">
                   <label>شرح کالا در فاکتور <input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "نام کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
                   {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}

@@ -108,7 +108,7 @@ export function ProductOcrImport() {
   const chooseImage = (image?: File) => {
     if (!image || working.current) return;
     if (!image.type.startsWith("image/") || image.size > OCR_MAX_IMAGE_BYTES) {
-      setStatus({ text: "یک فایل تصویر تا ۸ مگابایت انتخاب کنید." });
+      setStatus({ text: "یک فایل تصویر تا ۱۲ مگابایت انتخاب کنید." });
       return;
     }
     if (files.length >= OCR_MAX_PAGES) {

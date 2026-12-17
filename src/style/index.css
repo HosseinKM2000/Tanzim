@@ -1021,12 +1021,13 @@ select[aria-invalid="true"],
 
 .pill-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: .45rem;
-  overflow-x: auto;
+  overflow: visible;
   max-width: 100%;
   padding: .35rem;
-  border-radius: 9999px;
+  border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--product-form-accent, var(--gray-9)) 16%, var(--gray-a5));
   background: color-mix(in srgb, var(--color-panel-solid) 88%, var(--product-form-accent-soft, var(--gray-a3)));
   scrollbar-width: none;
@@ -1038,7 +1039,7 @@ select[aria-invalid="true"],
 }
 
 .pill-tab {
-  flex: 0 0 auto;
+  flex: 1 1 max(8rem, calc(25% - .45rem));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1053,6 +1054,10 @@ select[aria-invalid="true"],
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+@media (max-width: 520px) {
+  .pill-tab { flex-basis: calc(50% - .45rem); padding-inline: .65rem; }
 }
 
 .pill-tab:hover {
@@ -6388,6 +6393,8 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   background: color-mix(in srgb, var(--color-panel-solid) 88%, var(--accent-a3));
   translate: 0 -2px;
 }
+.quick-access-menu-item[data-offline="true"] { opacity: .82; }
+.quick-access-menu-item[data-offline="true"] .quick-access-online { color: var(--amber-11); background: var(--amber-a3); }
 .quick-access-menu-item:focus-visible { box-shadow: 0 0 0 3px var(--accent-a5), 0 9px 26px color-mix(in srgb, var(--app-overlay) 7%, transparent); }
 
 .quick-access-item-icon {
@@ -6963,6 +6970,18 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-line-index { display: grid; width: 2.65rem; height: 2.65rem; place-items: center; justify-self: center; color: var(--gray-12); border-radius: 9px; background: linear-gradient(135deg, var(--red-a2), var(--amber-a2)); font-weight: 850; }
 .invoice-product-select { direction: rtl; display: grid; grid-template-columns: 3.55rem minmax(0, 1fr); align-items: center; gap: .55rem; }
 .invoice-product-choice { position: relative; min-width: 0; }
+.invoice-product-picker-trigger { display: grid; width: 100%; min-height: 3.65rem; grid-template-columns: 3rem minmax(0, 1fr); align-items: center; gap: .65rem; padding: .3rem .45rem .8rem; color: var(--gray-12); border: 1px solid var(--gray-a7); border-radius: 9px; background: var(--gray-a3); font: inherit; font-weight: 750; text-align: start; cursor: pointer; }
+.invoice-product-picker-trigger .invoice-product-thumb { width: 3rem; height: 3rem; }
+.invoice-product-picker-content { padding: .7rem !important; }
+.invoice-product-picker-content > input { width: 100%; height: 2.8rem; padding-inline: .8rem; color: var(--gray-12); border: 1px solid var(--gray-a7); border-radius: 9px; background: var(--color-panel-solid); font: inherit; outline: none; }
+.invoice-product-picker-content > input:focus { border-color: var(--accent-8); box-shadow: 0 0 0 3px var(--accent-a3); }
+.invoice-product-picker-options { display: grid; max-height: min(20rem, 55dvh); gap: .3rem; margin-top: .55rem; overflow-y: auto; }
+.invoice-product-picker-options button { display: grid; width: 100%; grid-template-columns: 2.8rem minmax(0, 1fr); align-items: center; gap: .65rem; padding: .45rem; color: var(--gray-12); border: 0; border-radius: 9px; background: transparent; font: inherit; text-align: start; cursor: pointer; }
+.invoice-product-picker-options button:hover, .invoice-product-picker-options button[aria-selected="true"] { background: var(--accent-a3); }
+.invoice-product-picker-options .invoice-product-thumb { width: 2.8rem; height: 2.8rem; }
+.invoice-product-picker-options button > span { display: grid; min-width: 0; }
+.invoice-product-picker-options strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invoice-product-picker-options small { color: var(--gray-10); }
 .invoice-product-choice select { height: 3.55rem; padding-bottom: 1rem; font-weight: 750; }
 .invoice-product-choice small { position: absolute; right: .8rem; bottom: .35rem; max-width: calc(100% - 1.6rem); overflow: hidden; color: var(--gray-10); font-size: .66rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .invoice-product-thumb { width: 3.55rem; height: 3.55rem; object-fit: cover; border: 1px solid var(--gray-a6); border-radius: 9px; background: var(--gray-a3); }

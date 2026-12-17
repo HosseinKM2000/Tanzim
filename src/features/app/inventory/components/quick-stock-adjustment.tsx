@@ -1,6 +1,6 @@
 import { CubeIcon, MinusIcon, PlusIcon } from "@radix-ui/react-icons";
 import { Flex } from "@radix-ui/themes";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { accessState } from "@/shared/access/access-state";
@@ -36,6 +36,7 @@ export function QuickStockAdjustment({ product }: Props) {
   const [editingQuantity, setEditingQuantity] = useState(false);
   const [quantityDraft, setQuantityDraft] = useState(String(product.quantity));
   const pendingDeltaRef = useRef(0);
+  const confirmationFrameRef = useRef<number | null>(null);
   const mutation = useAdjustProductQuantity();
   const canWrite = accessState.canAccess() && accessState.canWrite();
   const previewQuantity = Math.max(0, product.quantity + pendingDelta);
@@ -49,6 +50,8 @@ export function QuickStockAdjustment({ product }: Props) {
   );
 
   const resetPreview = () => {
+    if (confirmationFrameRef.current !== null) cancelAnimationFrame(confirmationFrameRef.current);
+    confirmationFrameRef.current = null;
     pendingDeltaRef.current = 0;
     setPendingDelta(0);
     setAwaitingDecision(false);
@@ -57,12 +60,25 @@ export function QuickStockAdjustment({ product }: Props) {
     setQuantityDraft(String(product.quantity));
   };
 
+  useEffect(() => () => {
+    if (confirmationFrameRef.current !== null) cancelAnimationFrame(confirmationFrameRef.current);
+  }, []);
+
+  const openConfirmationAfterCurrentGesture = () => {
+    if (confirmationFrameRef.current !== null) cancelAnimationFrame(confirmationFrameRef.current);
+    confirmationFrameRef.current = requestAnimationFrame(() => {
+      confirmationFrameRef.current = null;
+      setAwaitingDecision(true);
+      setConfirmationOpen(true);
+    });
+  };
+
   const beginDirectEdit = () => {
     setQuantityDraft(previewQuantity === 0 ? "" : String(previewQuantity));
     setEditingQuantity(true);
   };
 
-  const commitDirectQuantity = () => {
+  const commitDirectQuantity = (deferForPointerGesture = false) => {
     const normalized = normalizeIntegerText(quantityDraft);
     const nextQuantity = normalized === "" ? 0 : Number(normalized);
     const quantityError = productQuantityError(nextQuantity);
@@ -83,8 +99,11 @@ export function QuickStockAdjustment({ product }: Props) {
 
     pendingDeltaRef.current = nextDelta;
     setPendingDelta(nextDelta);
-    setAwaitingDecision(true);
-    setConfirmationOpen(true);
+    if (deferForPointerGesture) openConfirmationAfterCurrentGesture();
+    else {
+      setAwaitingDecision(true);
+      setConfirmationOpen(true);
+    }
   };
 
   const applyStep = (amount: -1 | 1) => {
@@ -239,11 +258,11 @@ export function QuickStockAdjustment({ product }: Props) {
               className="quick-stock-count quick-stock-input"
               value={quantityDraft}
               onChange={(event) => setQuantityDraft(normalizeIntegerText(event.target.value))}
-              onBlur={commitDirectQuantity}
+              onBlur={() => commitDirectQuantity(true)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  commitDirectQuantity();
+                  commitDirectQuantity(false);
                 } else if (event.key === "Escape") {
                   event.preventDefault();
                   setEditingQuantity(false);

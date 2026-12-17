@@ -45,7 +45,7 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
 
   async function scan() {
     if (!files.length || pending.current) return;
-    if (files.some((item) => item.size > OCR_MAX_IMAGE_BYTES)) { setError("حداکثر اندازهٔ هر تصویر ۸ مگابایت است."); return; }
+    if (files.some((item) => item.size > OCR_MAX_IMAGE_BYTES)) { setError("حداکثر اندازهٔ هر تصویر ۱۲ مگابایت است."); return; }
     pending.current = true; setBusy(true); setError("");
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), OCR_CLIENT_TIMEOUT_MS);

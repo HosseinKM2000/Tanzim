@@ -7,7 +7,7 @@ import type { SubscriptionPlanInput } from "../types";
 export const useAdminUsers = () => useQuery({ queryKey: adminKeys.users, queryFn: listUsers });
 export const useAdminPlans = () => useQuery({ queryKey: adminKeys.plans, queryFn: listAdminPlans });
 export const useEntitlementRegistry = () => useQuery({ queryKey: adminKeys.entitlementRegistry, queryFn: getEntitlementRegistry });
-export const useAvailablePlans = () => useQuery({ queryKey: planKeys.all, queryFn: listAvailablePlans });
+export const useAvailablePlans = (enabled = true) => useQuery({ queryKey: planKeys.all, queryFn: listAvailablePlans, enabled });
 export const usePlanSubscribers = (planId: string, enabled: boolean) => useQuery({
   queryKey: adminKeys.subscribers(planId),
   queryFn: () => listPlanSubscribers(planId),

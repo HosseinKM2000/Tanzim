@@ -78,7 +78,7 @@ _IMAGE_EXTENSIONS = {
     "image/avif": ".avif",
     "image/gif": ".gif",
 }
-_MAX_IMAGE_BYTES = 10 * 1024 * 1024
+_MAX_IMAGE_BYTES = 12 * 1024 * 1024
 _MINIMUM_CLIENT_DATA_SCHEMA = 2
 
 

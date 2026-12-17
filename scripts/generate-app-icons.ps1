@@ -60,6 +60,26 @@ function Save-ResizedPng(
   }
 }
 
+function Save-PaddedIconPng(
+  [System.Drawing.Image]$source,
+  [int]$size,
+  [string]$destination
+) {
+  # Android launchers may place `any` icons on a white system tile. Keeping
+  # the artwork inside 82% gives it a deliberate inset instead of clipping.
+  $artSize = [int][Math]::Round($size * 0.82)
+  $offset = [int][Math]::Round(($size - $artSize) / 2)
+  $canvas = New-Canvas $size $size
+  try {
+    $graphics = New-HighQualityGraphics $canvas
+    try {
+      $graphics.Clear([System.Drawing.Color]::White)
+      $graphics.DrawImage($source, $offset, $offset, $artSize, $artSize)
+    } finally { $graphics.Dispose() }
+    $canvas.Save($destination, [System.Drawing.Imaging.ImageFormat]::Png)
+  } finally { $canvas.Dispose() }
+}
+
 function Get-AlphaBounds([System.Drawing.Bitmap]$bitmap) {
   $minX = $bitmap.Width
   $minY = $bitmap.Height
@@ -145,7 +165,7 @@ try {
   Save-SafeForegroundPng $foreground 432 (Join-Path $androidRoot "ic_launcher_foreground.png")
 
   foreach ($size in @(96, 128, 144, 192, 256, 384, 512)) {
-    Save-ResizedPng $iosMaster $size (Join-Path $publicRoot "pwa-icon-$size.png")
+    Save-PaddedIconPng $iosMaster $size (Join-Path $publicRoot "pwa-icon-$size.png")
     Save-MaskablePng $background $foreground $size (Join-Path $publicRoot "pwa-icon-maskable-$size.png")
   }
 
