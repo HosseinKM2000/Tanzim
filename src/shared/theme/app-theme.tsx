@@ -83,7 +83,7 @@ export function AppTheme({ children }: PropsWithChildren) {
           dir="rtl"
           expand={false}
           duration={4000}
-          swipeDirections={["top", "left", "right"]}
+          swipeDirections={["left"]}
           position="top-center"
           gap={10}
           visibleToasts={4}
