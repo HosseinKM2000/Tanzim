@@ -4,6 +4,7 @@ import { Badge, Callout, Card, Flex, Text, TextField } from "@radix-ui/themes";
 
 import { inventoryService } from "@/features/app/inventory/services/inventory-service";
 import type { Product } from "@/features/app/inventory/types";
+import { ProductPicker } from "@/features/app/inventory/components/product-picker";
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { userErrorMessage } from "@/shared/lib/presentation/user-error";
@@ -265,14 +266,15 @@ export function ProductOcrImport() {
             </div>
             {row.state === "AMBIGUOUS" && !row.excluded && <label className="ocr-match-field">
               محصول موجود
-              <select aria-label={`انتخاب محصول ردیف ${index + 1}`} value="" disabled={readOnly} onChange={(event) => {
-                const productId = Number(event.currentTarget.value);
+              <ProductPicker
+                products={products.filter(product => row.candidateIds.includes(product.id))}
+                value={extracted[index]?.productId ? String(extracted[index].productId) : ""}
+                label={`انتخاب محصول ردیف ${index + 1}`}
+                disabled={readOnly}
+                onChange={(value) => {
+                const productId = Number(value);
                 setExtracted(current => current.map(item => item.sourceId === row.sourceId ? { ...item, productId } : item));
-              }}>
-                <option value="">انتخاب کالا</option>
-                {products.filter(product => row.candidateIds.includes(product.id)).map(product =>
-                  <option value={product.id} key={product.id}>{product.custom_label || product.catalog_product?.name} · {product.id}</option>)}
-              </select>
+              }} />
             </label>}
             {!row.excluded && row.errors.length > 0 && <Text as="p" size="1" color="red" role="alert">{row.errors.join(" · ")}</Text>}
           </div>;

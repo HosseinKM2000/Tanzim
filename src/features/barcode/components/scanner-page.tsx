@@ -11,7 +11,6 @@ import {
   Text,
   TextField,
 } from "@radix-ui/themes";
-import { Select } from "@/shared/ui/select";
 import { CameraIcon, CheckCircledIcon, Cross2Icon, MagnifyingGlassIcon } from "@radix-ui/react-icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,6 +21,7 @@ import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import { Button } from "@/shared/ui/button/button";
 import { inventoryRepository } from "@/features/app/inventory/services/inventory.repository";
 import type { Product } from "@/features/app/inventory/types";
+import { ProductPicker } from "@/features/app/inventory/components/product-picker";
 import { sanitizeScannedValue } from "../domain/barcode";
 import { CameraDuplicateGate } from "../input/camera-duplicate-gate";
 import { startCameraScanner, type CameraSession } from "../input/camera-scanner";
@@ -446,7 +446,12 @@ export function ScannerPage() {
           <Dialog.Title weight="bold">اتصال بارکد به محصول</Dialog.Title>
           <Dialog.Description color="gray">این کد به‌عنوان بارکد یک‌واحدی ذخیره می‌شود؛ تنظیم بسته را بعداً در ویرایش محصول انجام دهید.</Dialog.Description>
           <Flex direction="column" gap="4" mt="5">
-            <Select.Root value={linkProductId} onValueChange={setLinkProductId}><Select.Trigger placeholder="انتخاب محصول" /><Select.Content>{linkProducts.map((product) => <Select.Item key={product.id} value={String(product.id)}>{productName(product)}</Select.Item>)}</Select.Content></Select.Root>
+            <ProductPicker
+              products={linkProducts}
+              value={linkProductId}
+              label="انتخاب محصول برای اتصال بارکد"
+              onChange={setLinkProductId}
+            />
             <Flex justify="end" gap="3"><Dialog.Close><Button color="gray" variant="soft">لغو</Button></Dialog.Close><Button intent="positive" color="green" variant="outline" disabled={!linkProductId} loading={busy} onClick={() => void linkUnknown()}>اتصال</Button></Flex>
           </Flex>
         </Dialog.Content>
