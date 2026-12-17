@@ -15,6 +15,6 @@ describe("invoice OCR review signals", () => {
   it("uses one client resize ceiling and the shared byte limit", () => {
     expect(OCR_MAX_EDGE).toBe(2048);
     expect(OCR_JPEG_QUALITY).toBe(0.9);
-    expect(OCR_MAX_IMAGE_BYTES).toBe(8 * 1024 * 1024);
+    expect(OCR_MAX_IMAGE_BYTES).toBe(12 * 1024 * 1024);
   });
 });

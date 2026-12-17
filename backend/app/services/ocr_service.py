@@ -63,7 +63,7 @@ COLUMN_PATTERNS = {
     "barcode": re.compile(r"(بارکد|باركد|کد\s*کالا|کدکالا|شناسه\s*کالا|کد\s*محصول)"),
 }
 
-OCR_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+OCR_MAX_IMAGE_BYTES = 12 * 1024 * 1024
 OCR_MAX_PAGES = 5
 OCR_SERVER_MAX_EDGE = 2048
 OCR_DEADLINE_SECONDS = 80

@@ -1,6 +1,6 @@
 import { apiFetch } from "@/shared/api/client";
 
-export const OCR_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+export const OCR_MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 export const OCR_MAX_EDGE = 2048;
 export const OCR_JPEG_QUALITY = 0.9;
 export const OCR_CLIENT_TIMEOUT_MS = 90_000;
