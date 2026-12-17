@@ -7035,9 +7035,12 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .product-picker-empty { text-align: center; }
 .invoice-product-choice select { height: 3.55rem; padding-bottom: 1rem; font-weight: 750; }
 .invoice-product-choice small { position: absolute; right: .8rem; bottom: .35rem; max-width: calc(100% - 1.6rem); overflow: hidden; color: var(--gray-10); font-size: .66rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
-.invoice-stepper { display: grid; grid-template-columns: 3rem minmax(3rem, 1fr) 3rem; grid-template-rows: 3rem; direction: rtl; }
+.invoice-line > label { min-width: 0; }
+.invoice-line select,
+.invoice-line input { width: 100%; min-width: 0; box-sizing: border-box; }
+.invoice-stepper { display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(2.25rem, .7fr) minmax(0, 1fr) minmax(2.25rem, .7fr); grid-template-rows: 3rem; direction: rtl; }
 .invoice-stepper input { grid-column: 2; grid-row: 1; height: 3rem; padding: 0 .25rem; border-radius: 0; text-align: center; font-variant-numeric: tabular-nums; font-weight: 800; }
-.invoice-stepper button { display: grid; width: 3rem; height: 3rem; padding: 0; place-items: center; color: var(--gray-11); border: 1px solid var(--gray-a7); background: var(--gray-a3); line-height: 0; cursor: pointer; }
+.invoice-stepper button { display: grid; width: 100%; min-width: 0; height: 3rem; padding: 0; place-items: center; color: var(--gray-11); border: 1px solid var(--gray-a7); background: var(--gray-a3); line-height: 0; cursor: pointer; }
 .invoice-stepper button svg { display: block; width: 1rem; height: 1rem; }
 .invoice-stepper button:first-child { grid-column: 1; grid-row: 1; border-radius: 0 9px 9px 0; }
 .invoice-stepper button:last-child { grid-column: 3; grid-row: 1; border-radius: 9px 0 0 9px; }
