@@ -878,11 +878,27 @@ test("toast notifications enter with lightweight motion", async ({ page, context
   await expect(toast).toBeVisible();
   const motion = await toast.evaluate((element) => {
     const style = getComputedStyle(element);
-    return { name: style.animationName, duration: Number.parseFloat(style.animationDuration) };
+    const icon = element.querySelector<HTMLElement>(".app-toast-icon");
+    const close = element.querySelector<HTMLElement>(".app-toast-close");
+    const toastRect = element.getBoundingClientRect();
+    const iconRect = icon?.getBoundingClientRect();
+    const closeRect = close?.getBoundingClientRect();
+    return {
+      name: style.animationName,
+      duration: Number.parseFloat(style.animationDuration),
+      overflow: style.overflow,
+      iconOverflow: icon ? getComputedStyle(icon).overflow : null,
+      iconInside: iconRect ? iconRect.left >= toastRect.left && iconRect.right <= toastRect.right : false,
+      closeInside: closeRect ? closeRect.left >= toastRect.left && closeRect.right <= toastRect.right : false,
+    };
   });
   expect(motion.name).toContain("app-toast-enter");
   expect(motion.duration).toBeGreaterThanOrEqual(.15);
   expect(motion.duration).toBeLessThanOrEqual(.25);
+  expect(motion.overflow).toBe("visible");
+  expect(motion.iconOverflow).toBe("visible");
+  expect(motion.iconInside).toBe(true);
+  expect(motion.closeInside).toBe(true);
 });
 
 test("long press selection covers the card and bulk actions stay inside mobile viewport", async ({ page }) => {
