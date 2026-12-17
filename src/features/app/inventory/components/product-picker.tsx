@@ -91,13 +91,13 @@ export function ProductPicker({ products, value, label, onChange, disabled = fal
   </>;
 }
 
-export function BulkProductPicker({ products, excludedIds = [], onConfirm, disabled = false }: {
-  products: readonly Product[]; excludedIds?: readonly string[]; onConfirm(values: string[]): void; disabled?: boolean;
+export function BulkProductPicker({ products, excludedIds = [], onConfirm, disabled = false, triggerLabel = "انتخاب محصولات" }: {
+  products: readonly Product[]; excludedIds?: readonly string[]; onConfirm(values: string[]): void; disabled?: boolean; triggerLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const available = useMemo(() => products.filter((item) => !excludedIds.includes(String(item.id))), [excludedIds, products]);
   return <>
-    <Button type="button" variant="soft" disabled={disabled || available.length === 0} onClick={() => setOpen(true)}><PlusIcon /> انتخاب محصولات</Button>
+    <Button type="button" variant="soft" disabled={disabled || available.length === 0} onClick={() => setOpen(true)}><PlusIcon /> {triggerLabel}</Button>
     <ProductPickerDialog products={available} selectedIds={[]} label="انتخاب گروهی محصولات" multiple open={open} onOpenChange={setOpen} onConfirm={onConfirm} />
   </>;
 }
