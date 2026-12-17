@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { MAX_PRODUCT_QUANTITY } from "@/features/app/inventory/domain/inventory-quantity";
 import { inventoryRepository } from "@/features/app/inventory/services/inventory.repository";
 import type { Product } from "@/features/app/inventory/types";
-import { ProductPicker } from "@/features/app/inventory/components/product-picker";
+import { BulkProductPicker, ProductPicker } from "@/features/app/inventory/components/product-picker";
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
 import { counterpartiesApi, counterpartyKeys } from "@/features/counterparties/api";
 import { accessState } from "@/shared/access/access-state";
@@ -92,7 +92,7 @@ export function InvoicesPage() {
   const [title, setTitle] = useState("");
   const [counterparty, setCounterparty] = useState("");
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
-  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  const [lines, setLines] = useState<DraftLine[]>([]);
   const [barcode, setBarcode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -202,6 +202,14 @@ export function InvoicesPage() {
       priceSuggested: Boolean(useSuggestion && suggested != null),
     });
   };
+  const addSelectedProducts = (values: string[]) => setLines((current) => [
+    ...current,
+    ...values.map((value) => {
+      const product = products.find((item) => item.id === Number(value));
+      const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
+      return { ...emptyLine(), productId: value, price: String(suggested ?? ""), priceSuggested: suggested != null };
+    }),
+  ]);
   const changeQuantity = (index: number, delta: number) => updateLine(index, { quantity: String(Math.min(MAX_PRODUCT_QUANTITY, Math.max(1, (Number(lines[index].quantity) || 1) + delta))) });
   const setInvoiceType = (next: "purchase" | "sale") => {
     setSelectedType(next);
@@ -275,7 +283,7 @@ export function InvoicesPage() {
       }
       setReviewOpen(false); setSuccessInvoice(invoice); setQuoteId(undefined);
       localStorage.removeItem(draftKey); setHasDraft(false);
-      setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([emptyLine()]); setBarcode("");
+      setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setBarcode("");
       await load();
     } catch (cause) {
       setReviewOpen(false);
@@ -296,7 +304,7 @@ export function InvoicesPage() {
 
   const resetDraft = () => {
     setQuoteId(undefined); setSelectedType(null);
-    setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([emptyLine()]); setBarcode("");
+    setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setBarcode("");
     setError(null); setErrorCode(null);
   };
   const actor = accessState.user();
@@ -452,10 +460,20 @@ export function InvoicesPage() {
                       scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: row.unit_price == null ? "" : String(row.unit_price),
                       unit: row.unit === "pack" ? "pack" as const : "unit" as const }))]);
                 }} />}
+                <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} />
                 <Button type="button" variant="soft" onClick={() => setLines(current => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف</Button>
               </div>
             </div>
             <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد (تومان)</span><span>جمع ردیف (تومان)</span><span /></div>
+            {lines.length === 0 ? <div className="invoice-products-empty">
+              <Boxes aria-hidden="true" />
+              <Heading size="4">هنوز محصولی به فاکتور اضافه نشده است</Heading>
+              <Text as="p" color="gray">چند محصول را یکجا انتخاب کنید یا ابتدا یک ردیف خالی بسازید.</Text>
+              <Flex gap="2" wrap="wrap" justify="center">
+                <BulkProductPicker products={products} onConfirm={addSelectedProducts} />
+                <Button type="button" variant="soft" color="gray" onClick={() => setLines([emptyLine()])}><PlusIcon /> افزودن ردیف جدید</Button>
+              </Flex>
+            </div> : null}
             <div className="invoice-lines">{lines.map((line, index) => {
               const product = products.find((item) => item.id === Number(line.productId));
               const suggestion = products.find((item) => item.id === line.suggestedProductId);
@@ -477,10 +495,13 @@ export function InvoicesPage() {
                 <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
                 <label className="invoice-line-price"><span>قیمت هر واحد (تومان)</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step="1" value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
                 <div className="invoice-line-total"><span>جمع ردیف</span><strong>{toman(lineTotal)}</strong></div>
-                <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.length === 1 ? [emptyLine()] : current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
+                <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
               </article>;
             })}</div>
-            <button type="button" className="invoice-add-line" onClick={() => setLines((current) => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف جدید</button>
+            {lines.length > 0 ? <div className="invoice-add-actions">
+              <button type="button" className="invoice-add-line" onClick={() => setLines((current) => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف جدید</button>
+              <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} />
+            </div> : null}
             <div className="invoice-table-totals"><span><Package /> جمع اقلام این صفحه: <b>{number(totalItems)}</b></span><span><Database /> جمع مبلغ این صفحه: <b>{toman(total)}</b></span></div>
           </Card>
         </main>

@@ -195,7 +195,15 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   const saleMode = page.getByRole("button", { name: "فروش", exact: true });
   await expect(saleMode).toBeEnabled();
   await saleMode.click();
-  await expect(page.locator(".invoice-count-desktop")).toContainText("قلم کالا");
+  await expect(page.locator(".invoice-count-desktop")).toContainText("۰ قلم کالا");
+  await expect(page.locator("[data-invoice-line]")).toHaveCount(0);
+  await page.locator(".invoice-products-empty").getByRole("button", { name: "انتخاب محصولات" }).click();
+  await expect(page.getByRole("dialog", { name: "انتخاب محصولات" })).toHaveCSS("position", "fixed");
+  await expect(page.getByRole("searchbox", { name: "جست‌وجوی محصول" })).not.toBeFocused();
+  await page.getByRole("option", { name: /کالای تست/ }).click();
+  await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   const stepperGeometry = await page.getByRole("button", { name: "یک واحد بیشتر برای ردیف 1" }).evaluate((button) => {
     const input = button.parentElement?.querySelector("input");
     const icon = button.querySelector("svg");
@@ -218,11 +226,6 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(stepperGeometry.iconOffsetX).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetY).toBeLessThanOrEqual(1);
   await page.getByLabel("عنوان فاکتور").fill("فروش آزمایشی");
-  await page.getByRole("button", { name: "محصول ردیف 1", exact: true }).click();
-  await page.getByRole("searchbox", { name: "جست‌وجوی محصول" }).fill("کالای تست");
-  await expect(page.getByRole("option", { name: /کالای تست/ }).locator("img")).toBeVisible();
-  await page.getByRole("option", { name: /کالای تست/ }).click();
-  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
   await page.getByLabel("تعداد ردیف 1").fill("2");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
