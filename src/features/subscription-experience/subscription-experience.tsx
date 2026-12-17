@@ -2,7 +2,6 @@ import { Badge, Box, Callout, Card, Dialog, Flex, Progress, Text } from "@radix-
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { CheckIcon, LightningBoltIcon, StarFilledIcon } from "@radix-ui/react-icons";
 import { Button } from "@/shared/ui/button/button";
 import { getCheckoutStatus, listAvailablePlans } from "@/features/setting/api/plans.api";
 import { planKeys } from "@/features/setting/query/query-keys";
@@ -68,46 +67,14 @@ export function SubscriptionStatusCard({ detail = false, usageOnly = false, show
   if (showcase && !usageOnly) {
     const statusLabel = !known ? "در انتظار تأیید" : expired ? "منقضی" : expiring ? "نزدیک انقضا" : "فعال";
     const actionLabel = usage.user.is_store_owner && known && (expired || expiring) ? "تمدید اشتراک" : "مشاهده و ارتقای طرح";
-    return <article className={`subscription-showcase ${className ?? ""}`} dir="rtl" aria-label="اشتراک ویژه">
-      <div className="subscription-showcase__art" aria-hidden="true">
-        <img src="/subscription-crown-showcase.png" alt="" />
-        <span className="subscription-showcase__spark subscription-showcase__spark--one" />
-        <span className="subscription-showcase__spark subscription-showcase__spark--two" />
-      </div>
-      <div className="subscription-showcase__content">
-        <div className="subscription-showcase__heading">
-          <span className="subscription-showcase__seal" aria-hidden="true"><StarFilledIcon /></span>
-          <div>
-            <span className="subscription-showcase__eyebrow">اشتراک ویژه تنظیم</span>
-            <h2>{known ? (administrator ? "دسترسی کامل مدیریتی" : entitlement?.label) : "قابلیت‌های بیشتر، محدودیت‌های کمتر"}</h2>
-          </div>
-        </div>
-        <p className="subscription-showcase__description">
-          وضعیت طرح، ظرفیت‌ها و قابلیت‌های فعال کسب‌وکارتان را یک‌جا ببینید.
-        </p>
-        <div className="subscription-showcase__benefits" aria-label="مزایای اشتراک">
-          <span><CheckIcon aria-hidden="true" /> قابلیت‌های پیشرفته</span>
-          <span><CheckIcon aria-hidden="true" /> پشتیبانی اختصاصی</span>
-        </div>
-        <div className="subscription-showcase__footer">
-          <div className="subscription-showcase__status">
-            <span className={`subscription-showcase__status-dot subscription-showcase__status-dot--${!known ? "unknown" : expired ? "expired" : expiring ? "expiring" : "active"}`} />
-            <span>وضعیت اشتراک</span>
-            <strong>{statusLabel}</strong>
-          </div>
-          {!administrator && <Link
-            to="/setting/subscription"
-            search={{ plan: undefined, renew: expired || expiring ? true : undefined }}
-            className="subscription-showcase__action"
-          >
-            {actionLabel}<LightningBoltIcon aria-hidden="true" />
-          </Link>}
-        </div>
-        {visible.length > 0 && <div className="subscription-showcase__usage">
-          {visible.map(meter => <UsageIndicator key={meter.key} meter={meter} />)}
-          <UsageSource usage={usage} />
-        </div>}
-      </div>
+    const artwork = <img className="subscription-showcase__image" src="/subscription-crown-showcase.png" alt="دسترسی به قابلیت‌های ویژه، پشتیبانی اختصاصی و ارتقای حساب" />;
+    return <article className={`subscription-showcase ${className ?? ""}`} dir="rtl" aria-label={`اشتراک ویژه؛ وضعیت ${statusLabel}`}>
+      {administrator ? artwork : <Link
+        to="/setting/subscription"
+        search={{ plan: undefined, renew: expired || expiring ? true : undefined }}
+        className="subscription-showcase__artwork-link"
+        aria-label={actionLabel}
+      >{artwork}</Link>}
     </article>;
   }
   return <Card size="2" dir="rtl" className={className} aria-label={usageOnly ? "مصرف و ظرفیت اشتراک" : "وضعیت اشتراک"}>
