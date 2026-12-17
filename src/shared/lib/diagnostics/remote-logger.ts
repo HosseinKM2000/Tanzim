@@ -96,7 +96,9 @@ export function isBenignBrowserError(message: string | null | undefined): boolea
   if (!message) return false;
   return (
     message.includes("ResizeObserver loop completed with undelivered notifications") ||
-    message.includes("ResizeObserver loop limit exceeded")
+    message.includes("ResizeObserver loop limit exceeded") ||
+    message.includes("Failed to update a ServiceWorker") ||
+    message.includes("Failed to register a ServiceWorker")
   );
 }
 
@@ -139,6 +141,9 @@ export function installRemoteErrorHandlers() {
     const reason = event.reason instanceof Error
       ? event.reason.message
       : String(event.reason ?? "Unhandled promise rejection");
+    if (isBenignBrowserError(reason)) {
+      return;
+    }
     enqueueRemoteLog({
       level: "error",
       source: "frontend",
