@@ -218,8 +218,11 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(stepperGeometry.iconOffsetX).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetY).toBeLessThanOrEqual(1);
   await page.getByLabel("عنوان فاکتور").fill("فروش آزمایشی");
-  await page.getByLabel("طرف حساب").fill("مشتری مصنوعی");
-  await page.getByLabel("محصول ردیف 1").selectOption("501");
+  await page.getByRole("button", { name: "محصول ردیف 1", exact: true }).click();
+  await page.getByRole("searchbox", { name: "جست‌وجوی محصول" }).fill("کالای تست");
+  await expect(page.getByRole("option", { name: /کالای تست/ }).locator("img")).toBeVisible();
+  await page.getByRole("option", { name: /کالای تست/ }).click();
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
   await page.getByLabel("تعداد ردیف 1").fill("2");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
@@ -247,7 +250,7 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   });
   await page.getByLabel("کد بارکد").fill("6260000501");
   await page.getByLabel("کد بارکد").press("Enter");
-  await expect(page.getByLabel("محصول ردیف 1")).toHaveValue("501");
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.getByLabel("کد بارکد").fill("6260000501");
   await page.getByLabel("کد بارکد").press("Enter");
@@ -334,7 +337,7 @@ test("receipt review creates an unknown purchase item once and only posts quanti
   await page.getByRole("button", { name: "بستن", exact: true }).click();
   await page.getByRole("button", { name: "بازبینی برای اعمال موجودی" }).click();
   await page.getByRole("button", { name: "تأیید ساخت کالا با موجودی صفر" }).click();
-  await expect(page.getByLabel("محصول ردیف 1")).not.toHaveValue("");
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).not.toContainText("انتخاب محصول");
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();

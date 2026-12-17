@@ -96,6 +96,8 @@ describe("InteractiveGuidedTour", () => {
     expect(dialog).toBeVisible();
     expect(document.documentElement).toHaveAttribute("data-guided-tour-open");
     expect(guidedTourStyles).toMatch(/\.guided-tour-mask\s*\{[^}]*backdrop-filter:\s*none;/s);
+    expect(guidedTourStyles).toMatch(/\.guided-tour-tooltip\s*\{[^}]*width:\s*min\(22\.5rem[^}]*max-height:\s*calc\(100dvh - 1\.5rem\)/s);
+    expect(guidedTourStyles).toMatch(/\.radix-themes\.dark \.guided-tour-root\s*\{[^}]*--tour-panel:\s*var\(--gray-2\)/s);
     await waitFor(() => expect(document.querySelector(".guided-tour-spotlight")).toBeVisible());
     const spotlight = document.querySelector<HTMLElement>(".guided-tour-spotlight");
     await waitFor(() => expect(spotlight).toHaveStyle({ top: "73px", left: "13px", width: "354px", height: "78px" }));
