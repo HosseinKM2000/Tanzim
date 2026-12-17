@@ -20,10 +20,11 @@ type Props = {
   items: readonly NavigationItem[];
   icon?: ComponentType<{ width?: number | string; height?: number | string }>;
   sectionTo?: "/setting" | "/tools" | "/management";
+  topContent?: ReactNode;
   footer?: ReactNode;
 };
 
-export function QuickAccessPage({ title, description, items, icon, sectionTo, footer }: Props) {
+export function QuickAccessPage({ title, description, items, icon, sectionTo, topContent, footer }: Props) {
   const access = useEntitlementAccess();
   const { user } = useAuth();
   const online = useOnline();
@@ -41,6 +42,8 @@ export function QuickAccessPage({ title, description, items, icon, sectionTo, fo
           <Text as="p" size="2" color="gray" mt="2" className="max-w-2xl leading-6">{description}</Text>
         </Box>
       )}
+
+      {topContent ? <Box mt="4" className="quick-access-top-content">{topContent}</Box> : null}
 
       <nav aria-label={title} className="quick-access-menu mt-4">
         {visibleItems.map((item) => {

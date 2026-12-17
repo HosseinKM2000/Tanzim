@@ -74,6 +74,21 @@ describe("quick-access navigation", () => {
     expect(screen.getByRole("link", { name: /نقش‌ها/ })).toHaveAttribute("href", "/setting/roles");
   });
 
+  it("renders top content before the section navigation", () => {
+    render(
+      <QuickAccessPage
+        title="تنظیمات"
+        description="تنظیمات حساب"
+        items={settingsNavigationItems}
+        topContent={<div data-testid="settings-banner">بنر اشتراک</div>}
+      />,
+    );
+
+    const banner = screen.getByTestId("settings-banner");
+    const navigation = screen.getByRole("navigation", { name: "تنظیمات" });
+    expect(banner.compareDocumentPosition(navigation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("hides admin entries from standard users and exposes them to administrators", () => {
     const { rerender } = render(
       <QuickAccessPage title="مدیریت" description="مدیریت سامانه" items={managementNavigationItems} />,
