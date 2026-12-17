@@ -2882,12 +2882,13 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
   box-sizing: border-box;
   max-inline-size: 100%;
   min-height: 72px;
-  padding: 12px 48px 12px 14px;
+  padding: 12px 14px 12px 48px;
   gap: 12px;
+  align-items: center;
   border-width: 1px;
   border-radius: 18px;
   box-shadow: 0 14px 38px color-mix(in srgb, var(--app-overlay) 22%, transparent);
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
   animation: app-toast-enter var(--app-motion-slow) var(--app-motion-ease-out) both;
   transition: opacity var(--app-motion-base) ease, translate var(--app-motion-base) var(--app-motion-ease-out);
@@ -2905,7 +2906,7 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
   max-width: 100%;
   flex: 1;
   gap: 3px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .app-toaster .app-toast-title {
@@ -2944,7 +2945,7 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
   align-items: center;
   margin: 0 !important;
   place-items: center;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: 13px;
   color: currentColor;
@@ -2965,15 +2966,16 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 }
 
 .app-toaster .app-toast .app-toast-close {
-  right: auto;
-  left: 10px;
-  top: 10px;
+  position: absolute;
+  right: auto !important;
+  left: 10px !important;
+  top: 10px !important;
   width: 28px;
   height: 28px;
   color: color-mix(in srgb, currentColor 70%, transparent);
   border: 0;
   background: color-mix(in srgb, currentColor 9%, transparent);
-  transform: none;
+  transform: none !important;
 }
 
 .app-toaster .app-toast-close:hover {
@@ -3085,6 +3087,7 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
   --notification-tone-soft: var(--amber-a3);
   border: 1px solid color-mix(in srgb, var(--notification-tone) 28%, var(--gray-a5));
   border-radius: 18px;
+  overflow: visible;
   background: color-mix(in srgb, var(--notification-tone-soft) 56%, var(--app-surface-card));
   box-shadow: 0 8px 22px color-mix(in srgb, var(--app-overlay) 9%, transparent);
 }
@@ -3101,9 +3104,12 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 
 .app-notification-icon {
   display: grid;
+  box-sizing: border-box;
   width: 40px;
   height: 40px;
+  flex: 0 0 40px;
   place-items: center;
+  overflow: visible;
   color: var(--notification-tone);
   border-radius: 13px;
   background: color-mix(in srgb, var(--notification-tone) 12%, transparent);
@@ -4988,6 +4994,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
     margin-inline: auto;
     min-height: 68px;
     flex-wrap: wrap;
+    row-gap: 10px;
   }
 
   .app-toaster .app-toast-content {
@@ -5228,7 +5235,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   }
 
   .app-toaster .app-toast {
-    padding: 10px 42px 10px 10px;
+    padding: 10px 10px 10px 42px;
     gap: 10px;
     border-radius: 16px;
   }
