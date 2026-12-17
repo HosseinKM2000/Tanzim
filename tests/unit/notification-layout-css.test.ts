@@ -8,7 +8,7 @@ describe("shared notification layout styles", () => {
   it("wraps long text without clipping toast chrome or status icons", () => {
     expect(css).toMatch(/\.rt-CalloutRoot\s*\{[^}]*overflow:\s*hidden/s);
     expect(css).toMatch(/\.rt-CalloutRoot\s+:is\([^}]*overflow-wrap:\s*anywhere/s);
-    expect(css).toMatch(/\.app-toaster \.app-toast\s*\{[^}]*max-inline-size:\s*100%[^}]*overflow:\s*visible/s);
+    expect(css).toMatch(/\.app-toaster \.app-toast\s*\{[^}]*max-inline-size:\s*100%[^}]*overflow:\s*visible[^}]*pointer-events:\s*auto[^}]*cursor:\s*grab/s);
     expect(css).toMatch(/\.app-toaster \.app-toast-content\s*\{[^}]*overflow:\s*visible/s);
     expect(css).toMatch(/\.app-toaster \.app-toast \.app-toast-icon\s*\{[^}]*flex:\s*0 0 32px[^}]*overflow:\s*visible[^}]*border:\s*0[^}]*background:\s*transparent[^}]*box-shadow:\s*none/s);
     expect(css).toMatch(/\.app-toaster \.app-toast-icon > svg\s*\{[^}]*width:\s*25px[^}]*height:\s*25px/s);
