@@ -2889,7 +2889,8 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
   border-radius: 18px;
   box-shadow: 0 14px 38px color-mix(in srgb, var(--app-overlay) 22%, transparent);
   overflow: visible;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: grab;
   animation: app-toast-enter var(--app-motion-slow) var(--app-motion-ease-out) both;
   backface-visibility: hidden;
   transition:
@@ -2907,6 +2908,8 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 
 .app-toaster .app-toast[data-swiping="true"],
 .app-toaster .app-toast[data-swipe-out="true"] { will-change: transform, opacity; }
+
+.app-toaster .app-toast[data-swiping="true"] { cursor: grabbing; }
 
 .app-toaster .app-toast[data-swipe-out="true"][data-swipe-direction="left"] {
   animation-duration: 260ms;
