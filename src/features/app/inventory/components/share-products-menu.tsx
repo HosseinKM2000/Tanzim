@@ -145,6 +145,7 @@ export function ShareProductsMenu({
       variant="soft"
       color={selectedProductIds ? "teal" : "gray"}
       className="inventory-share-trigger h-10 w-10 shrink-0"
+      data-spotlight-id="products-share"
       aria-label={shareLabel}
       title={shareLabel}
     >

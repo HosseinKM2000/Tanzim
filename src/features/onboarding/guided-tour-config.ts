@@ -110,6 +110,7 @@ export const GUIDED_TOURS: Record<GuidedTourId, GuidedTourDefinition> = {
   products: {
     id: "products",
     title: "راهنمای صفحه محصولات",
+    visibleTargetsOnly: true,
     steps: [
       {
         id: "add-methods",
@@ -122,6 +123,18 @@ export const GUIDED_TOURS: Record<GuidedTourId, GuidedTourDefinition> = {
         target: spotlight("products-filters"),
         title: "جست‌وجو و فیلتر",
         description: "محصول‌ها را با نام، دسته، برچسب، وضعیت کاتالوگ و ترتیب دلخواه محدود کنید.",
+      },
+      {
+        id: "filter-button",
+        target: spotlight("products-filter-button"),
+        title: "باز کردن فیلترها",
+        description: "در نمایش موبایل با این دکمه فیلترها را باز کنید و نتیجه‌ها را سریع‌تر محدود کنید.",
+      },
+      {
+        id: "share-products",
+        target: spotlight("products-share"),
+        title: "اشتراک‌گذاری محصولات",
+        description: "از محصولات محدوده فعلی یا موارد انتخاب‌شده فایل بسازید و آن را به اشتراک بگذارید.",
       },
       {
         id: "view-mode",

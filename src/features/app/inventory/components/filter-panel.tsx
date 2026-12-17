@@ -151,7 +151,12 @@ export default function FilterPanel({
         </div>
         <Dialog.Root open={dialogOpen} onOpenChange={handleDialogOpenChange}>
           <Dialog.Trigger>
-            <Button type="button" variant="outline" className="inventory-mobile-filter-trigger">
+            <Button
+              type="button"
+              variant="outline"
+              className="inventory-mobile-filter-trigger"
+              data-spotlight-id="products-filter-button"
+            >
               <Filter size={23} strokeWidth={1.9} aria-hidden="true" />
               <span className="max-[400px]:sr-only">فیلترها</span>
               {activeFilterCount > 0 ? (
