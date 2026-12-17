@@ -7001,18 +7001,26 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .product-picker-trigger:focus-visible { outline: none; border-color: var(--accent-8); box-shadow: 0 0 0 3px var(--accent-a4); }
 .product-picker-trigger:disabled { cursor: not-allowed; opacity: .58; }
 .product-picker-thumb { width: 3rem; height: 3rem; object-fit: cover; border: 1px solid var(--gray-a6); border-radius: calc(var(--app-radius-control) - 2px); background: var(--gray-a3); }
-.product-picker-content { padding: .7rem !important; border-color: var(--app-border-strong) !important; background: var(--app-surface-raised) !important; }
+.product-picker-dialog.rt-DialogContent { position: fixed !important; inset: 0 !important; display: grid; width: 100vw !important; max-width: none !important; height: 100dvh !important; max-height: none !important; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: .85rem; margin: 0 !important; padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)) !important; border: 0 !important; border-radius: 0 !important; background: var(--app-surface-raised, var(--color-panel-solid)) !important; transform: none !important; }
+.product-picker-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding-bottom: .85rem; border-bottom: 1px solid var(--gray-a5); }
+.product-picker-dialog-header .rt-DialogTitle { margin-bottom: .25rem; }
+.product-picker-close { display: grid; width: 2.75rem; height: 2.75rem; flex: 0 0 auto; place-items: center; color: var(--gray-12); border: 1px solid var(--gray-a6); border-radius: 50%; background: var(--gray-a3); cursor: pointer; }
+.product-picker-close svg { width: 1.25rem; height: 1.25rem; }
 .product-picker-search { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; gap: .5rem; min-height: 2.9rem; padding-inline: .75rem; color: var(--gray-10); border: 1px solid var(--gray-a7); border-radius: var(--app-radius-control); background: var(--app-surface-control, var(--color-panel-solid)); }
 .product-picker-search:focus-within { color: var(--accent-10); border-color: var(--accent-8); box-shadow: 0 0 0 3px var(--accent-a3); }
 .product-picker-search input { width: 100%; min-width: 0; height: 2.8rem; padding: 0; color: var(--gray-12); border: 0; outline: none; background: transparent; font: inherit; }
-.product-picker-options { display: grid; max-height: min(20rem, 55dvh); gap: .3rem; margin-top: .55rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.product-picker-options button { display: grid; width: 100%; grid-template-columns: 2.8rem minmax(0, 1fr); align-items: center; gap: .65rem; padding: .45rem; color: var(--gray-12); border: 1px solid transparent; border-radius: var(--app-radius-control); background: transparent; font: inherit; text-align: start; cursor: pointer; }
+.product-picker-options { display: grid; align-content: start; gap: .45rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.product-picker-options button { display: grid; width: 100%; grid-template-columns: 3.25rem minmax(0, 1fr) 2rem; align-items: center; gap: .75rem; padding: .55rem; color: var(--gray-12); border: 1px solid var(--gray-a5); border-radius: var(--app-radius-control); background: var(--gray-a2); font: inherit; text-align: start; cursor: pointer; }
 .product-picker-options button:hover, .product-picker-options button[aria-selected="true"] { border-color: var(--accent-a5); background: var(--accent-a3); }
 .product-picker-options button:focus-visible { outline: 2px solid var(--focus-8); outline-offset: -2px; }
 .product-picker-options .product-picker-thumb { width: 2.8rem; height: 2.8rem; }
 .product-picker-options button > span { display: grid; min-width: 0; }
 .product-picker-options strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .product-picker-options small { color: var(--gray-10); }
+.product-picker-check { display: grid !important; width: 1.65rem; height: 1.65rem; place-items: center; color: white; border: 1px solid var(--gray-a7); border-radius: 50%; background: var(--gray-a2); }
+.product-picker-options button[aria-selected="true"] .product-picker-check { border-color: var(--accent-9); background: var(--accent-9); }
+.product-picker-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: .65rem; padding-top: .85rem; border-top: 1px solid var(--gray-a5); }
+.product-picker-dialog-actions .rt-Button { min-width: 8rem; min-height: 2.8rem; }
 .product-picker-empty { text-align: center; }
 .invoice-product-choice select { height: 3.55rem; padding-bottom: 1rem; font-weight: 750; }
 .invoice-product-choice small { position: absolute; right: .8rem; bottom: .35rem; max-width: calc(100% - 1.6rem); overflow: hidden; color: var(--gray-10); font-size: .66rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
@@ -7029,6 +7037,9 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-line-total strong { overflow: hidden; color: var(--green-11); font-size: .92rem; text-overflow: ellipsis; white-space: nowrap; }
 .invoice-line > .rt-IconButton { width: 2.8rem; height: 2.8rem; justify-self: center; color: var(--red-11); background: var(--red-a3); }
 .invoice-add-line { display: flex; min-height: 3.1rem; align-items: center; justify-content: center; gap: .5rem; color: var(--amber-11); border: 1px dashed var(--amber-8); border-radius: 13px; background: var(--amber-a2); font: inherit; font-weight: 750; cursor: pointer; }
+.invoice-add-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.invoice-products-empty { display: grid; min-height: 18rem; place-items: center; align-content: center; gap: .75rem; padding: 2rem 1rem; border: 1px dashed var(--gray-a7); border-radius: 14px; background: var(--gray-a2); text-align: center; }
+.invoice-products-empty > svg { width: 3rem; height: 3rem; color: var(--accent-9); }
 .invoice-table-pagination { display: flex; align-self: end; align-items: center; justify-content: space-between; gap: 1rem; margin-top: auto; color: var(--gray-11); font-size: .78rem; }
 .invoice-table-pagination > div { display: flex; gap: .35rem; direction: ltr; }
 .invoice-table-pagination button { display: grid; width: 2rem; height: 2rem; place-items: center; color: var(--gray-11); border: 0; border-radius: 7px; background: transparent; cursor: pointer; }
