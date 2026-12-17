@@ -69,12 +69,12 @@ export function SubscriptionStatusCard({ detail = false, usageOnly = false, show
     const actionLabel = usage.user.is_store_owner && known && (expired || expiring) ? "تمدید اشتراک" : "مشاهده و ارتقای طرح";
     const artwork = <img className="subscription-showcase__image" src="/subscription-crown-showcase.png" alt="دسترسی به قابلیت‌های ویژه، پشتیبانی اختصاصی و ارتقای حساب" />;
     return <article className={`subscription-showcase ${className ?? ""}`} dir="rtl" aria-label={`اشتراک ویژه؛ وضعیت ${statusLabel}`}>
-      {administrator ? artwork : <Link
+      <Link
         to="/setting/subscription"
         search={{ plan: undefined, renew: expired || expiring ? true : undefined }}
         className="subscription-showcase__artwork-link"
         aria-label={actionLabel}
-      >{artwork}</Link>}
+      >{artwork}</Link>
     </article>;
   }
   return <Card size="2" dir="rtl" className={className} aria-label={usageOnly ? "مصرف و ظرفیت اشتراک" : "وضعیت اشتراک"}>
