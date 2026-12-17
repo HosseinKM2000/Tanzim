@@ -225,6 +225,26 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
   await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  await page.setViewportSize({ width: 1384, height: 768 });
+  const controlGeometry = await page.locator("[data-invoice-line='0']").evaluate((line) => {
+    const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+    const quantity = box(".invoice-line-quantity");
+    const stepper = box(".invoice-stepper");
+    const unit = box(".invoice-line-unit");
+    const unitInput = box(".invoice-line-unit select");
+    const price = box(".invoice-line-price");
+    const priceInput = box(".invoice-line-price input");
+    const contained = (parent: DOMRect, child: DOMRect) => child.left >= parent.left - 1 && child.right <= parent.right + 1;
+    const separated = (first: DOMRect, second: DOMRect) => first.right <= second.left + 1 || second.right <= first.left + 1;
+    return {
+      stepperContained: contained(quantity, stepper),
+      unitContained: contained(unit, unitInput),
+      priceContained: contained(price, priceInput),
+      quantityUnitSeparated: separated(stepper, unitInput),
+      unitPriceSeparated: separated(unitInput, priceInput),
+    };
+  });
+  expect(controlGeometry).toEqual({ stepperContained: true, unitContained: true, priceContained: true, quantityUnitSeparated: true, unitPriceSeparated: true });
   const stepperGeometry = await page.getByRole("button", { name: "یک واحد بیشتر برای ردیف 1" }).evaluate((button) => {
     const input = button.parentElement?.querySelector("input");
     const icon = button.querySelector("svg");
