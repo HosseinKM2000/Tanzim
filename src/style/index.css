@@ -6966,7 +6966,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-type-switch button svg { width: 1.25rem; height: 1.25rem; }
 .invoice-type-switch button[data-active="true"] { color: var(--amber-11); border-color: var(--amber-8); background: linear-gradient(135deg, var(--amber-a4), var(--amber-a2)); box-shadow: inset 0 -3px 0 var(--amber-8), 0 0 18px -13px var(--amber-9); }
 .invoice-type-switch button:disabled { opacity: .38; cursor: not-allowed; }
-.invoice-products-panel { container: invoice-products / inline-size; display: grid; min-height: calc(100dvh - 16rem); gap: 1rem; padding: 1.35rem 1.4rem !important; }
+.invoice-products-panel { container: invoice-products / inline-size; display: grid; min-height: 0; gap: 1rem; padding: 1.35rem 1.4rem !important; border-color: var(--accent-a4) !important; background: color-mix(in srgb, var(--color-panel-solid) 94%, var(--accent-a2)) !important; }
 .invoice-products-heading { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: 1rem; }
 .invoice-products-heading .rt-Badge { display: inline-flex; min-height: 2.55rem; align-items: center; gap: .45rem; padding-inline: .8rem; color: var(--gray-12); border-radius: 10px; background: var(--accent-a4); font-weight: 750; }
 .invoice-products-heading .rt-Badge svg { width: 1.15rem; height: 1.15rem; }
@@ -6974,14 +6974,25 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-scan-mobile { display: none; }
 .invoice-products-panel h2 { display: inline-flex; align-items: center; gap: .5rem; }
 .invoice-products-panel h2 svg { width: 1.8rem; height: 1.8rem; color: var(--gray-12); }
+.invoice-scanner-status { display: flex; min-height: 5.2rem; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; border: 1px solid var(--accent-a5); border-radius: 14px; background: linear-gradient(110deg, var(--accent-a3), var(--gray-a2)); }
+.invoice-scanner-copy { display: flex; min-width: 0; align-items: center; gap: .75rem; }
+.invoice-scanner-copy > svg { width: 1.55rem; height: 1.55rem; flex: 0 0 auto; color: var(--accent-10); }
+.invoice-scanner-copy > span { display: grid; min-width: 0; gap: .15rem; }
+.invoice-scanner-copy strong { color: var(--gray-12); font-size: .9rem; }
+.invoice-scanner-copy small { color: var(--gray-11); font-size: .76rem; line-height: 1.65; }
+.invoice-hardware-toggle { display: inline-flex; min-width: 9.5rem; min-height: 2.85rem; flex: 0 0 auto; align-items: center; justify-content: center; gap: .55rem; padding-inline: .85rem; color: var(--gray-11); border: 1px solid var(--gray-a7); border-radius: 10px; background: var(--gray-a2); font: inherit; font-size: .78rem; font-weight: 780; cursor: pointer; }
+.invoice-hardware-toggle > span { width: .65rem; height: .65rem; border-radius: 50%; background: var(--gray-8); box-shadow: 0 0 0 4px var(--gray-a4); }
+.invoice-hardware-toggle[data-active="true"] { color: var(--green-11); border-color: var(--green-a7); background: var(--green-a3); }
+.invoice-hardware-toggle[data-active="true"] > span { background: var(--green-9); box-shadow: 0 0 0 4px var(--green-a4); }
 .invoice-products-toolbar { direction: rtl; display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(18rem, 1fr) auto; align-items: center; gap: .75rem; }
-.invoice-product-search { display: grid; grid-template-columns: minmax(15rem, 1fr) auto; gap: .75rem; min-width: 0; }
+.invoice-product-search { min-width: 0; }
+.invoice-product-search .product-barcode-capture { width: 100%; }
+.invoice-product-search .product-barcode-code-input { min-height: 3.2rem; }
 .invoice-product-search .product-barcode-camera-button { display: none; }
-.invoice-product-search > button { display: flex; width: auto; min-width: 9.5rem; min-height: 3.15rem; align-items: center; justify-content: center; gap: .55rem; padding-inline: 1rem; color: var(--amber-11); border: 1px solid var(--amber-8); background: linear-gradient(135deg, var(--amber-a4), var(--gray-a3)); box-shadow: 0 0 20px -15px var(--amber-9); }
 .invoice-product-search svg { width: 1.25rem; height: 1.25rem; }
 .invoice-table-actions { direction: rtl; display: flex; flex: 0 0 auto; gap: .65rem; }
 .invoice-table-actions .rt-Button { min-height: 3.15rem; padding-inline: .75rem; border: 1px solid var(--gray-a7); background: linear-gradient(135deg, var(--gray-a3), var(--accent-a2)); font-size: .74rem; }
-.invoice-table-actions .rt-Button:nth-child(2) { color: var(--amber-11); border-color: var(--amber-8); }
+.invoice-table-actions .rt-Button:last-child { color: var(--accent-11); border-color: var(--accent-a8); }
 .invoice-lines-header,
 .invoice-line { display: grid; grid-template-columns: 3.6rem minmax(12rem, 2fr) minmax(8rem, 1fr) minmax(6.5rem, .75fr) minmax(8.5rem, 1fr) minmax(9rem, 1fr) 3.2rem; }
 .invoice-lines-header { align-items: center; min-height: 3.1rem; padding-inline: .8rem; color: var(--gray-12); border: 1px solid var(--gray-a5); border-radius: 11px; background: linear-gradient(180deg, var(--accent-a3), var(--gray-a3)); font-size: .76rem; font-weight: 800; text-align: center; }
@@ -7036,8 +7047,8 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-line-total > span { display: none; }
 .invoice-line-total strong { overflow: hidden; color: var(--green-11); font-size: .92rem; text-overflow: ellipsis; white-space: nowrap; }
 .invoice-line > .rt-IconButton { width: 2.8rem; height: 2.8rem; justify-self: center; color: var(--red-11); background: var(--red-a3); }
-.invoice-add-line { display: flex; min-height: 3.1rem; align-items: center; justify-content: center; gap: .5rem; color: var(--amber-11); border: 1px dashed var(--amber-8); border-radius: 13px; background: var(--amber-a2); font: inherit; font-weight: 750; cursor: pointer; }
-.invoice-add-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.invoice-add-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+.invoice-add-actions .rt-Button { width: 100%; min-height: 3.25rem; color: var(--accent-11); border: 1px dashed var(--accent-a8); background: var(--accent-a2); font-weight: 780; }
 .invoice-products-empty { display: grid; min-height: 18rem; place-items: center; align-content: center; gap: .75rem; padding: 2rem 1rem; border: 1px dashed var(--gray-a7); border-radius: 14px; background: var(--gray-a2); text-align: center; }
 .invoice-products-empty > svg { width: 3rem; height: 3rem; color: var(--accent-9); }
 .invoice-table-pagination { display: flex; align-self: end; align-items: center; justify-content: space-between; gap: 1rem; margin-top: auto; color: var(--gray-11); font-size: .78rem; }
@@ -7324,15 +7335,21 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .invoice-products-heading { flex-direction: row; }
   .invoice-products-heading h2 { font-size: 1.18rem; }
   .invoice-products-heading .rt-Badge { order: 2; min-height: 2.3rem; }
+  .invoice-scanner-status { min-height: auto; padding: .75rem; }
+  .invoice-scanner-copy > svg { width: 1.35rem; height: 1.35rem; }
+  .invoice-scanner-copy strong { font-size: .82rem; }
+  .invoice-scanner-copy small { font-size: .7rem; }
+  .invoice-hardware-toggle { display: none; }
   .invoice-count-desktop,
   .invoice-scan-desktop { display: none; }
   .invoice-count-mobile,
   .invoice-scan-mobile { display: inline; }
-  .invoice-products-toolbar { display: block; }
-  .invoice-product-search { grid-template-columns: minmax(0, 1fr) 7.25rem; max-width: none; }
-  .invoice-product-search .product-barcode-camera-button { display: inline-flex; }
-  .invoice-product-search > button { display: flex; width: auto; min-width: 0; justify-content: center; gap: .45rem; padding-inline: .65rem; color: var(--amber-11); border-color: var(--amber-8); }
+  .invoice-products-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .invoice-product-search { max-width: none; }
+  .invoice-product-search .product-barcode-camera-button { display: inline-flex; min-width: 5.8rem; justify-content: center; gap: .35rem; color: var(--accent-11); border: 1px solid var(--accent-a8); }
+  .invoice-product-search .product-barcode-camera-button::after { content: "اسکن"; font-size: .76rem; font-weight: 780; }
   .invoice-table-actions { display: flex; margin-block: .6rem; }
+  .invoice-table-actions .rt-Button { min-height: 2.85rem; }
   .invoice-lines-header,
   .invoice-table-pagination,
   .invoice-table-totals { display: none; }
@@ -7371,7 +7388,6 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .invoice-price-control input { padding-inline-end: 2.5rem; }
   .invoice-line-total { grid-area: total; display: flex; min-height: 2.65rem; align-items: center; justify-content: space-between; padding: .55rem .75rem; border-radius: 9px; background: var(--accent-a3); }
   .invoice-line-total strong { color: var(--green-11); font-size: .88rem; }
-  .invoice-add-line { min-height: 2.9rem; }
   .invoice-summary-card { display: grid; grid-template-columns: 1fr; min-height: 0; gap: .75rem; padding: .9rem !important; }
   .invoice-summary-card h2 { display: none; }
   .invoice-summary-card dl { grid-column: 1; grid-row: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
