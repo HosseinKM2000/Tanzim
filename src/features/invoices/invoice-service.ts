@@ -7,6 +7,7 @@ import { networkService } from "@/shared/lib/infrastructure/network/network-serv
 import { queueService } from "@/shared/lib/infrastructure/sync/queue.service";
 import { isTeamMode, teamCommandService } from "@/shared/lib/infrastructure/sync/team-command.service";
 import { invoiceRepository } from "./invoice-repository";
+import { nextInvoiceNumber, todayInvoiceDate, validInvoiceIsoDate } from "./invoice-number";
 import type { Invoice, InvoiceCommandLine } from "./types";
 import { assertProductQuantity } from "@/features/app/inventory/domain/inventory-quantity";
 
@@ -34,7 +35,7 @@ function validateLines(lines: InvoiceCommandLine[]) {
 }
 
 export const invoiceService = {
-  async post(input: { invoice_type: "purchase" | "sale"; title: string; counterparty_id?: number | null; counterparty?: string | null; lines: InvoiceCommandLine[] }, options: { proforma?: boolean; quoteId?: number } = {}) {
+  async post(input: { invoice_type: "purchase" | "sale"; title: string; counterparty_id?: number | null; counterparty?: string | null; invoice_date?: string | null; lines: InvoiceCommandLine[] }, options: { proforma?: boolean; quoteId?: number } = {}) {
     const user = accessState.user();
     if (!user) throw new Error("برای ثبت فاکتور وارد حساب شوید.");
     accessState.requireCapability(`invoices.${input.invoice_type}`);
@@ -47,8 +48,8 @@ export const invoiceService = {
     const operationId = crypto.randomUUID();
     const invoiceId = options.quoteId ?? createLocalEntityId();
     const now = new Date().toISOString();
+    const invoiceDate = validInvoiceIsoDate(input.invoice_date) ? input.invoice_date : todayInvoiceDate();
     const team = isTeamMode();
-    const payload = { invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, lines };
     if (team && !options.proforma && (!navigator.locks || networkService.isOffline())) throw new Error("TEAM_ONLINE_REQUIRED");
     const result = await localMutationStorage.invoice(async () => {
       assertSyncAccountCurrent(account);
@@ -70,7 +71,9 @@ export const invoiceService = {
         assertProductQuantity(after);
         return { product, line: { product_id: product.id, product_name: line.product_name?.trim().slice(0, 200) || product.custom_label || product.catalog_product?.name || `#${product.id}`, quantity: line.quantity, unit: line.unit === "pack" ? "بسته" as const : "عدد" as const, pack_size: line.pack_size, base_quantity: base, unit_price: line.unit_price, line_total: line.quantity * line.unit_price, before_quantity: product.quantity, after_quantity: after } };
       });
-      const invoice: Invoice = { id: invoiceId, invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, status: options.proforma ? "proforma" : "pending", total_amount: snapshots.reduce((sum, item) => sum + item.line.line_total, 0), actor_user_id: user.id, actor_membership_id: user.membership_id ?? null, post_operation_id: operationId, posted_at: now, lines: snapshots.map((item) => item.line) };
+      const invoiceNumber = options.proforma ? null : nextInvoiceNumber(await invoiceRepository.getAll(), { invoice_type: input.invoice_type, invoice_date: invoiceDate });
+      const payload = { invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, invoice_date: invoiceDate, invoice_number: invoiceNumber, lines };
+      const invoice: Invoice = { id: invoiceId, invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, status: options.proforma ? "proforma" : "pending", total_amount: snapshots.reduce((sum, item) => sum + item.line.line_total, 0), invoice_date: invoiceDate, invoice_number: invoiceNumber, actor_user_id: user.id, actor_membership_id: user.membership_id ?? null, post_operation_id: operationId, posted_at: now, lines: snapshots.map((item) => item.line) };
       if (!team && !options.proforma) {
         for (const item of snapshots) {
           await inventoryRepository.save({ ...item.product, quantity: item.line.after_quantity, status: status(item.line.after_quantity, item.product.low_stock_threshold), updated_at: now });
@@ -81,11 +84,11 @@ export const invoiceService = {
         await queueService.enqueue(INVOICE_ENTITY, invoiceId, "CREATE", payload, { operationId, forceNew: true,
           ...(team ? { executionMode: "team", policyVersion: user.store_policy_version ?? undefined } as const : {}) });
       }
-      return invoice;
+      return { invoice, payload };
     });
-    if (team && !options.proforma) await teamCommandService.submit(INVOICE_ENTITY, invoiceId, "CREATE", payload, operationId);
+    if (team && !options.proforma) await teamCommandService.submit(INVOICE_ENTITY, invoiceId, "CREATE", result.payload, operationId);
     assertSyncAccountCurrent(account);
-    return (await invoiceRepository.get(invoiceId)) ?? result;
+    return (await invoiceRepository.get(invoiceId)) ?? result.invoice;
   },
 
   async cancel(invoiceId: number) {

@@ -3,10 +3,15 @@ import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-e
 import { localMutationStorage } from "@/shared/lib/infrastructure/storage/local-mutation-storage";
 import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { invoiceRepository } from "./invoice-repository";
+import { nextInvoiceNumber, todayInvoiceDate, validInvoiceIsoDate } from "./invoice-number";
 import type { Invoice, InvoiceLine } from "./types";
 
 type DocumentLine = Pick<InvoiceLine, "product_id" | "product_name" | "quantity" | "unit" | "pack_size" | "unit_price">;
-type DocumentInput = Pick<Invoice, "invoice_type" | "title" | "counterparty" | "counterparty_id"> & { lines: DocumentLine[] };
+type DocumentInput = Pick<Invoice, "invoice_type" | "title" | "counterparty" | "counterparty_id"> & {
+  invoice_date?: string | null;
+  invoice_number?: string | null;
+  lines: DocumentLine[];
+};
 
 export function validDocumentLine(line: DocumentLine) {
   return Boolean(line.product_name.trim()) && Number.isSafeInteger(line.quantity) && line.quantity > 0
@@ -35,8 +40,11 @@ export function standaloneInvoice(input: DocumentInput, status: "draft" | "archi
   const total = lines.reduce((sum, line) => sum + line.line_total, 0);
   if (!Number.isSafeInteger(total)) throw new Error("جمع فاکتور خارج از محدودهٔ مجاز است.");
   const id = createLocalEntityId();
+  const invoiceDate = validInvoiceIsoDate(input.invoice_date) ? input.invoice_date : todayInvoiceDate();
   return {
     ...input, title, id, status, lines,
+    invoice_date: invoiceDate,
+    invoice_number: input.invoice_number ?? null,
     total_amount: total,
     local_user_id: account.actorUserId,
     local_store_id: account.storeId,
@@ -49,10 +57,17 @@ export function standaloneInvoice(input: DocumentInput, status: "draft" | "archi
 
 export async function archiveInvoice(input: DocumentInput) {
   const account = captureSyncAccountContext();
-  const invoice = standaloneInvoice(input, "archived");
-  await localMutationStorage.invoice(async () => {
+  const invoice = await localMutationStorage.invoice(async () => {
     assertSyncAccountCurrent(account);
-    await invoiceRepository.save(invoice);
+    const existing = await invoiceRepository.getAll();
+    const invoiceDate = validInvoiceIsoDate(input.invoice_date) ? input.invoice_date : todayInvoiceDate();
+    const created = standaloneInvoice({
+      ...input,
+      invoice_date: invoiceDate,
+      invoice_number: nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
+    }, "archived");
+    await invoiceRepository.save(created);
+    return created;
   });
   assertSyncAccountCurrent(account);
   return invoice;

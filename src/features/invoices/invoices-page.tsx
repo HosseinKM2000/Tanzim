@@ -20,7 +20,8 @@ import { counterpartiesApi, counterpartyKeys } from "@/features/counterparties/a
 import { accessState } from "@/shared/access/access-state";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
-import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
+import { formatJalaliDate, formatJalaliDateOnly, formatJalaliDateTime, parseJalaliDate } from "@/shared/lib/date/jalali";
+import { JalaliDateField } from "@/shared/ui/date/jalali-date-field";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { diagnosticErrorCode, userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { Button } from "@/shared/ui/button/button";
@@ -30,7 +31,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileDown, ImageIcon, Layers3, List, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, Calculator, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileDown, Hash, ImageIcon, Layers3, List, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -43,6 +44,7 @@ import { lookupInvoiceBarcode } from "./invoice-barcode-selection";
 import { sanitizeScannedValue } from "@/features/barcode/domain/barcode";
 import { refreshInvoiceHistory } from "./invoice-history";
 import { invoiceOutput } from "./invoice-output";
+import { invoiceSerial, toPersianDigits } from "./invoice-number";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
 import { archiveInvoice, standaloneInvoice, validDocumentLine } from "./invoice-standalone";
@@ -63,6 +65,7 @@ const canonicalPrice = (value: string) => {
   try { return displayToCanonical(Number(value)); }
   catch { return Number.NaN; }
 };
+const currentInvoiceDate = () => formatJalaliDate(new Date());
 const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.${invoice.invoice_type}`)
   && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
   && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
@@ -151,6 +154,9 @@ export function InvoicesPage() {
   const [selectedType, setSelectedType] = useState<"purchase" | "sale" | null>(null);
   const [quoteId, setQuoteId] = useState<number>();
   const [title, setTitle] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState(currentInvoiceDate);
+  const invoiceDateIso = parseJalaliDate(invoiceDate);
+  const dateReady = invoiceDateIso !== null;
   const [counterparty, setCounterparty] = useState("");
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
@@ -237,12 +243,12 @@ export function InvoicesPage() {
       unit_price: canonicalPrice(line.price),
     };
   });
-  const documentReady = lines.length <= 100 && documentLines.every(validDocumentLine);
+  const documentReady = lines.length <= 100 && dateReady && documentLines.every(validDocumentLine);
   const stockReady = canPost && Boolean(title.trim()) && documentReady && documentLines.every(line =>
     line.product_id !== null && (line.unit === "عدد" || (line.pack_size ?? 0) > 0));
-  const dirty = Boolean(title || counterparty || barcode || lines.some(hasLineInput));
+  const dirty = Boolean(title || counterparty || barcode || invoiceDate !== currentInvoiceDate() || lines.some(hasLineInput));
   const documentInput: Parameters<typeof archiveInvoice>[0] = {
-    invoice_type: type, title, counterparty_id: counterpartyId, counterparty, lines: documentLines,
+    invoice_type: type, title, invoice_date: invoiceDateIso ?? undefined, counterparty_id: counterpartyId, counterparty, lines: documentLines,
   };
   const stockEffects = new Map<number, { name: string; quantity: number }>();
   for (const line of documentLines) {
@@ -373,7 +379,7 @@ export function InvoicesPage() {
       }
       setReviewOpen(false); setSuccessInvoice(invoice); setQuoteId(undefined);
       localStorage.removeItem(draftKey); setHasDraft(false);
-      setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setCollapsedLines({}); setBarcode("");
+      setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
       await load();
     } catch (cause) {
       setReviewOpen(false);
@@ -394,7 +400,7 @@ export function InvoicesPage() {
 
   const resetDraft = () => {
     setQuoteId(undefined); setSelectedType(null);
-    setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setCollapsedLines({}); setBarcode("");
+    setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
     setError(null); setErrorCode(null);
   };
   const actor = accessState.user();
@@ -402,7 +408,7 @@ export function InvoicesPage() {
   const [hasDraft, setHasDraft] = useState(() => Boolean(localStorage.getItem(draftKey)));
   const saveDraft = () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, counterparty, counterpartyId, lines, quoteId }));
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId }));
       setHasDraft(true); toast.success("پیش‌نویس روی دستگاه ذخیره شد.");
     } catch { toast.error("ذخیرهٔ پیش‌نویس روی دستگاه ممکن نشد."); }
   };
@@ -411,6 +417,7 @@ export function InvoicesPage() {
       const draft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
       if (!draft || !Array.isArray(draft.lines) || !(draft.type === "sale" ? canSale : canPurchase)) throw new Error();
       setTitle(draft.title); setSelectedType(draft.type); setCounterparty(draft.counterparty); setCounterpartyId(draft.counterpartyId);
+      if (typeof draft.invoiceDate === "string" && parseJalaliDate(draft.invoiceDate)) setInvoiceDate(draft.invoiceDate);
       setLines(draft.lines); setCollapsedLines({}); setQuoteId(draft.quoteId);
     } catch { toast.error("پیش‌نویس قابل بازکردن نیست."); }
   };
@@ -418,6 +425,7 @@ export function InvoicesPage() {
     setTab("create");
     tabListRef.current?.scrollIntoView({ block: "start" });
     setQuoteId(quote.id); setTitle(quote.title); setSelectedType(quote.invoice_type);
+    setInvoiceDate(quote.invoice_date ? formatJalaliDateOnly(quote.invoice_date) : formatJalaliDate(quote.posted_at));
     setCounterparty(quote.counterparty ?? ""); setCounterpartyId(quote.counterparty_id ?? null);
     setCollapsedLines({});
     setLines(quote.lines.map(row => ({ productId: row.product_id == null ? "" : String(row.product_id),
@@ -435,6 +443,7 @@ export function InvoicesPage() {
       const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
       if (saved && Array.isArray(saved.lines)) {
         setTitle(saved.title ?? "");
+        if (typeof saved.invoiceDate === "string" && parseJalaliDate(saved.invoiceDate)) setInvoiceDate(saved.invoiceDate);
         if (saved.type === "sale" ? canSale : canPurchase) setSelectedType(saved.type);
         setLines(saved.lines);
         setCollapsedLines({});
@@ -450,7 +459,7 @@ export function InvoicesPage() {
 
   const startAddCounterparty = () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, counterparty, counterpartyId, lines, quoteId }));
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId }));
       setHasDraft(true);
     } catch {
       // Ignore storage failure
@@ -489,6 +498,10 @@ export function InvoicesPage() {
               </div>
             </div>
             <label className="invoice-basic-field"><span className="invoice-field-label"><FileTextIcon /> عنوان فاکتور <b>*</b></span><input aria-label="عنوان فاکتور" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} placeholder={type === "sale" ? "مثلاً فروش حضوری" : "مثلاً خرید روزانه"}/></label>
+            <div className="invoice-basic-field invoice-date-field">
+              <JalaliDateField id="invoice-date" label="تاریخ فاکتور *" value={invoiceDate} onChange={setInvoiceDate} />
+              <small>پیش‌فرض: امروز شمسی</small>
+            </div>
             <div className="invoice-basic-field">
               <span className="invoice-field-label"><UserRound /> {type === "sale" ? "مشتری / طرف حساب" : "تأمین‌کننده / طرف حساب"} <small>(اختیاری)</small></span>
               <Flex gap="2" align="center">
@@ -726,8 +739,9 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   const status = INVOICE_STATUS_META[invoice.status] ?? { label: "در انتظار", icon: Clock3 };
   const StatusIcon = status.icon;
   const dateTime = formatJalaliDateTime(invoice.posted_at).split(" ");
-  const date = dateTime[0] ?? "—";
+  const date = invoice.invoice_date ? formatJalaliDateOnly(invoice.invoice_date) : dateTime[0] ?? "—";
   const time = dateTime[1] ?? "—";
+  const serial = toPersianDigits(invoiceSerial(invoice));
   const mayOutput = !access.requiresOnlineVerification && canOutput && canUseInvoiceOutput(invoice);
   const mayCancel = !access.requiresOnlineVerification && accessState.hasStorePermission("invoices.cancel")
     && accessState.canUse(`invoices.${invoice.invoice_type}`)
@@ -736,7 +750,7 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   return <article className="invoice-history-card" data-status={invoice.status}>
     <div className="invoice-history-card-main">
       <div className="invoice-history-identity"><strong>{invoice.title}</strong><span><ShoppingCart />{invoice.invoice_type === "purchase" ? "خرید" : "فروش"}</span></div>
-      <div className="invoice-history-meta"><span><CalendarDays />{date}<b>{time}</b></span><span><UserRound />طرف حساب: {invoice.counterparty || "بدون طرف حساب"}</span></div>
+      <div className="invoice-history-meta"><span><Hash />سریال: {serial}</span><span><CalendarDays />{date}<b>{time}</b></span><span><UserRound />طرف حساب: {invoice.counterparty || "بدون طرف حساب"}</span></div>
       <div className="invoice-history-amount"><span><Coins />جمع:</span><strong>{toman(invoice.total_amount)}</strong></div>
       <div className="invoice-history-status"><StatusIcon />{status.label}</div>
     </div>

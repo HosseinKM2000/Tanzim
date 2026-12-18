@@ -665,6 +665,8 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   await seed(page);
   await page.getByRole("button", { name: "ویرایش" }).click();
   await expect(page.getByLabel("کد بارکد")).toBeVisible();
+  await expect(page.locator("#invoice-date")).toHaveValue(/^[۰-۹]{4}\/[۰-۹]{2}\/[۰-۹]{2}$/);
+  await page.locator("#invoice-date").fill("۱۴۰۴/۱۲/۲۹");
   const before = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("tanzim-db-v2"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const count = (store: string) => new Promise<number>((resolve, reject) => { const request = database.transaction(store).objectStore(store).count(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
@@ -687,6 +689,12 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
+  const savedInvoice = await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("tanzim-db-v2"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const rows = await new Promise<Array<{ invoice_date?: string; invoice_number?: string }>>((resolve, reject) => { const request = database.transaction("invoices").objectStore("invoices").getAll(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    database.close(); return rows;
+  });
+  expect(savedInvoice).toEqual([expect.objectContaining({ invoice_date: "2026-03-20", invoice_number: "1404-ف-0001" })]);
   await context.setOffline(true);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "PDF", exact: true }).click();
