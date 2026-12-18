@@ -27,6 +27,7 @@ export type User = {
   store_operating_mode?: "solo" | "team" | null;
   store_policy_version?: number | null;
   store_policy_changed_at?: string | null;
+  price_display_unit?: "TOMAN" | "RIAL";
 };
 
 export type AdminUser = User & {

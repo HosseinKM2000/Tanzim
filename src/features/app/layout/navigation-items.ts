@@ -22,7 +22,7 @@ export const settingsNavigationItems = [
   { id: "subscription", label: "اشتراک", description: "طرح، محدودیت‌ها و وضعیت اشتراک مجموعه", to: "/setting/subscription", icon: StarIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "profile", label: "پروفایل", description: "اطلاعات حساب و نام مجموعه", to: "/setting/profile", icon: PersonIcon, group: "settings", requiresOnline: true },
   { id: "profiles", label: "پروفایل‌ها و کسب‌وکارها", description: "ایجاد و جابه‌جایی بین حداکثر ۳ پروفایل", to: "/setting/profiles", icon: LayersIcon, group: "settings", requiresOnline: true },
-  { id: "appearance", label: "ظاهر", description: "رنگ و حالت نمایش برنامه", to: "/setting/appearance", icon: MixerHorizontalIcon, group: "settings" },
+  { id: "appearance", label: "ظاهر و واحد قیمت", description: "رنگ، حالت نمایش و ریال یا تومان", to: "/setting/appearance", icon: MixerHorizontalIcon, group: "settings" },
   { id: "security", label: "امنیت", description: "تغییر رمز عبور و تنظیمات امنیتی", to: "/setting/security", icon: LockClosedIcon, group: "settings", requiresOnline: true },
   { id: "industry", label: "حوزه کاری", description: "انتخاب حوزه فعالیت حساب", to: "/setting/industry", icon: CubeIcon, group: "settings", requiresOnline: true },
   { id: "personnel", label: "پرسنل", description: "اعضا، وضعیت دسترسی و ظرفیت مجموعه", to: "/setting/personnel", icon: PersonIcon, group: "settings", ownerOnly: true, requiresOnline: true },

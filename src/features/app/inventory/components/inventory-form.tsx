@@ -34,6 +34,7 @@ import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
+import { canonicalToDisplay, displayToCanonical, priceUnitLabel } from "@/shared/lib/money/money";
 import {
   clearContextualReturn,
   getContextualReturn,
@@ -91,10 +92,10 @@ export function ProductForm({
   const { data: labels = [] } = useLabels();
   const readOnly = mode === "view";
   const [displaySalePrice, setDisplaySalePrice] = useState(() =>
-    initial?.sale_price != null ? formatGroupedIntegerText(initial.sale_price) : initial && !initial.price_missing ? formatGroupedIntegerText(initial.price) : "",
+    initial?.sale_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.sale_price)) : initial && !initial.price_missing ? formatGroupedIntegerText(canonicalToDisplay(initial.price)) : "",
   );
   const [displayPurchasePrice, setDisplayPurchasePrice] = useState(() =>
-    initial?.purchase_price != null ? formatGroupedIntegerText(initial.purchase_price) : "",
+    initial?.purchase_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.purchase_price)) : "",
   );
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcodeInput[]>([]);
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
@@ -403,14 +404,17 @@ export function ProductForm({
       return;
     }
 
-    const price = Number(digits);
-    if (!Number.isSafeInteger(price)) return;
+    const displayedPrice = Number(digits);
+    if (!Number.isSafeInteger(displayedPrice)) return;
+    let price: number;
+    try { price = displayToCanonical(displayedPrice); }
+    catch { return; }
     if (kind === "sale") {
-      setDisplaySalePrice(formatGroupedIntegerText(price));
+      setDisplaySalePrice(formatGroupedIntegerText(displayedPrice));
       form.setValue("sale_price", price);
       form.setValue("price", price);
     } else {
-      setDisplayPurchasePrice(formatGroupedIntegerText(price));
+      setDisplayPurchasePrice(formatGroupedIntegerText(displayedPrice));
       form.setValue("purchase_price", price);
     }
   };
@@ -522,7 +526,7 @@ export function ProductForm({
               />
             </FormField>
 
-            {canViewSalePrice ? <FormField id="sale_price" label="قیمت (تومان)" error={form.errors.sale_price}>
+            {canViewSalePrice ? <FormField id="sale_price" label={`قیمت (${priceUnitLabel()})`} error={form.errors.sale_price}>
               <TextInput
                 id="sale_price"
                 size="3"
@@ -536,7 +540,7 @@ export function ProductForm({
               />
             </FormField> : null}
 
-            {canViewPurchasePrice ? <FormField id="purchase_price" label="قیمت خرید (تومان)" error={form.errors.purchase_price}>
+            {canViewPurchasePrice ? <FormField id="purchase_price" label={`قیمت خرید (${priceUnitLabel()})`} error={form.errors.purchase_price}>
               <TextInput
                 id="purchase_price"
                 size="3"

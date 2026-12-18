@@ -2,6 +2,7 @@ import { accessState } from "@/shared/access/access-state";
 import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
 import { captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import type { Invoice } from "./types";
+import { canonicalToDisplay, priceUnitLabel } from "@/shared/lib/money/money";
 
 export type InvoiceDocument = {
   id: number;
@@ -14,6 +15,7 @@ export type InvoiceDocument = {
   cancelled: boolean;
   localOnly: boolean;
   total: number;
+  currencyLabel: string;
   lines: Array<{ product: string; quantity: number; unit: string; unitPrice: number; total: number }>;
   account: ReturnType<typeof captureSyncAccountContext>;
 };
@@ -43,8 +45,9 @@ export function buildInvoiceDocument(invoice: Invoice): InvoiceDocument {
     counterparty: invoice.counterparty,
     cancelled: invoice.status === "cancelled",
     localOnly,
-    total: invoice.total_amount,
-    lines: invoice.lines.map((line) => ({ product: line.product_name, quantity: line.quantity, unit: line.unit, unitPrice: line.unit_price!, total: line.line_total! })),
+    total: canonicalToDisplay(invoice.total_amount),
+    currencyLabel: priceUnitLabel(),
+    lines: invoice.lines.map((line) => ({ product: line.product_name, quantity: line.quantity, unit: line.unit, unitPrice: canonicalToDisplay(line.unit_price!), total: canonicalToDisplay(line.line_total!) })),
     account,
   };
 }

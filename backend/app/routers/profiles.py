@@ -12,7 +12,7 @@ from ..models import Industry, InventoryItem, Store, StoreMembership, StoreRole,
 from ..schemas import UserOut
 from ..services.authorization_service import is_admin
 from ..services.catalog_provisioning_service import provision_industry_inventory
-from ..services.store_service import StoreContext, attach_store_context
+from ..services.store_service import StoreContext, attach_store_context, owner_store_context
 from ..services.subscription_service import entitlement_for_user
 
 router = APIRouter(prefix="/profiles", tags=["profiles"])
@@ -50,6 +50,24 @@ class ProfilesListOut(BaseModel):
 class ProfileMutationOut(BaseModel):
     profile: ProfileOut
     user: UserOut
+
+
+class PriceDisplayUnitIn(BaseModel):
+    price_display_unit: str
+
+
+@router.patch("/active/price-display-unit", response_model=UserOut)
+def update_price_display_unit(payload: PriceDisplayUnitIn, current_user: CurrentUser, db: DbSession):
+    """Change presentation only; stored operational amounts are never rewritten."""
+    if payload.price_display_unit not in {"TOMAN", "RIAL"}:
+        raise HTTPException(status_code=422, detail="PRICE_DISPLAY_UNIT_INVALID")
+    context = owner_store_context(db, current_user)
+    context.store.price_display_unit = payload.price_display_unit
+    context.store.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(current_user)
+    attach_store_context(db, current_user)
+    return UserOut.model_validate(current_user)
 
 
 def _owned_active_count(db: DbSession, user_id: int) -> int:

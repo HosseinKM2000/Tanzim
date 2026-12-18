@@ -24,16 +24,16 @@ export function DashboardProductCard({ product, variant, valueLabel, secondaryLa
     : variant === "out" ? "موجودی صفر"
     : variant === "missing-price" ? "قیمت فروش ثبت نشده"
     : variant === "below-cost"
-      ? `خرید: ${(product.purchase_price ?? 0).toLocaleString("fa-IR")} · فروش: ${(sale ?? 0).toLocaleString("fa-IR")} تومان`
-    : variant === "inventory-value" ? `قیمت فروش واحد: ${sale == null ? "نامشخص" : `${sale.toLocaleString("fa-IR")} تومان`}`
+      ? `خرید: ${formatMoney(product.purchase_price ?? 0)} · فروش: ${formatMoney(sale ?? 0)}`
+    : variant === "inventory-value" ? `قیمت فروش واحد: ${sale == null ? "نامشخص" : formatMoney(sale)}`
     : compact ? formatProductQuantity(product)
-    : `${formatProductQuantity(product)}${sale == null ? "" : ` · ${sale.toLocaleString("fa-IR")} تومان`}`);
+    : `${formatProductQuantity(product)}${sale == null ? "" : ` · ${formatMoney(sale)}`}`);
   const belowCostLoss = variant === "below-cost" && product.purchase_price != null && sale != null && product.purchase_price > sale
     ? product.purchase_price - sale
     : null;
   const emphasis = valueLabel ?? (
-    variant === "inventory-value" ? (total == null ? "ارزش نامشخص" : `${total.toLocaleString("fa-IR")} تومان`)
-    : belowCostLoss != null ? `زیان ${belowCostLoss.toLocaleString("fa-IR")} تومان`
+    variant === "inventory-value" ? (total == null ? "ارزش نامشخص" : formatMoney(total))
+    : belowCostLoss != null ? `زیان ${formatMoney(belowCostLoss)}`
     : null
   );
   const Icon = variant === "low" || variant === "out" || variant === "below-cost" ? CircleAlert : variant === "missing-price" ? Tag : Package;
@@ -51,3 +51,4 @@ export function DashboardProductCard({ product, variant, valueLabel, secondaryLa
     </Card>
   </Link>;
 }
+import { formatMoney } from "@/shared/lib/money/money";

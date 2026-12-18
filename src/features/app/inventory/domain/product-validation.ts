@@ -1,4 +1,5 @@
 import { MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE } from "./inventory-quantity";
+import { formatMoney } from "@/shared/lib/money/money";
 
 export const MAX_PRODUCT_NAME_LENGTH = 200;
 export const MAX_PRODUCT_NOTE_LENGTH = 5000;
@@ -30,7 +31,7 @@ export function productPriceError(
     return `${label} باید عدد صحیح و نامنفی باشد`;
   }
   if (value > MAX_PRODUCT_PRICE) {
-    return `${label} نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} تومان باشد`;
+    return `${label} نمی‌تواند بیشتر از ${formatMoney(MAX_PRODUCT_PRICE)} باشد`;
   }
   return null;
 }
@@ -66,7 +67,7 @@ export function productPriceMarginDetail(
   if (!warning) return null;
   const loss = productBelowCostLoss(salePrice, purchasePrice);
   if (loss == null) return warning;
-  return `${warning} (زیان ${loss.toLocaleString("fa-IR")} تومان به ازای هر واحد)`;
+  return `${warning} (زیان ${formatMoney(loss)} به ازای هر واحد)`;
 }
 
 export function productNoteError(

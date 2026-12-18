@@ -1,6 +1,7 @@
 import type { Product } from "../types";
 import { formatJalaliDate } from "@/shared/lib/date/jalali";
 import { buildPdfFileFromCanvases, ensurePersianPdfFont } from "@/shared/lib/pdf/pdf-from-canvases";
+import { formatMoney } from "@/shared/lib/money/money";
 
 const W = 1240;
 const H = 1754;
@@ -28,7 +29,7 @@ export function buildCustomerSafeProductRows(
       product.category_id != null ? (categoryNames.get(product.category_id) ?? "—") : "—";
     const availability = product.quantity > 0 ? `موجود (${formatFa(product.quantity)})` : "ناموجود";
     const rawPrice = product.sale_price ?? product.price;
-    const salePriceText = rawPrice != null && rawPrice > 0 ? `${formatFa(rawPrice)} تومان` : "تماس بگیرید";
+    const salePriceText = rawPrice != null && rawPrice > 0 ? formatMoney(rawPrice) : "تماس بگیرید";
     return {
       index: idx + 1,
       name,

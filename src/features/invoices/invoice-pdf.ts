@@ -93,7 +93,7 @@ export async function renderInvoicePages(document: InvoiceDocument): Promise<HTM
   }
   if (y + 105 > H - 80) nextPage();
   context.fillStyle = "#152b3b"; context.fillRect(650, y + 28, 510, 68); context.fillStyle = "white"; context.font = "700 29px Vazirmatn";
-  context.textAlign = "right"; context.fillText(`جمع کل: ${number(document.total)} تومان`, 1120, y + 73);
+  context.textAlign = "right"; context.fillText(`جمع کل: ${number(document.total)} ${document.currencyLabel}`, 1120, y + 73);
   return pages;
 }
 

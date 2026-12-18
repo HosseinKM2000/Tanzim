@@ -256,6 +256,7 @@ class UserOut(BaseModel):
     store_operating_mode: Literal["solo", "team"] | None = None
     store_policy_version: int | None = None
     store_policy_changed_at: datetime | None = None
+    price_display_unit: Literal["TOMAN", "RIAL"] = "TOMAN"
 
     model_config = ConfigDict(from_attributes=True)
 

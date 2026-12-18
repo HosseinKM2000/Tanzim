@@ -45,13 +45,20 @@ import { invoiceService } from "./invoice-service";
 import { archiveInvoice, standaloneInvoice, validDocumentLine } from "./invoice-standalone";
 import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
+import { canonicalToDisplay, displayToCanonical, formatMoney, priceUnitLabel } from "@/shared/lib/money/money";
 
 type DraftLine = { scannedName?: string; suggestedProductId?: number; categoryId?: number; productId: string; quantity: string; price: string; priceSuggested?: boolean; unit: "unit" | "pack" };
 type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
 const emptyLine = (): DraftLine => ({ productId: "", quantity: "1", price: "", unit: "unit" });
 const hasLineInput = (line: DraftLine) => Boolean(line.productId || line.scannedName || line.price || line.quantity !== "1" || line.unit !== "unit");
 const number = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
-const toman = (value: number | null) => value == null ? "قابل مشاهده نیست" : `${number(value)} تومان`;
+const toman = (value: number | null) => value == null ? "قابل مشاهده نیست" : formatMoney(value);
+const displayPrice = (value: number | null | undefined) => value == null ? "" : String(canonicalToDisplay(value));
+const canonicalPrice = (value: string) => {
+  if (!value.trim()) return null;
+  try { return displayToCanonical(Number(value)); }
+  catch { return Number.NaN; }
+};
 const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.${invoice.invoice_type}`)
   && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
   && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
@@ -139,7 +146,7 @@ export function InvoicesPage() {
       const scope = captureSyncAccountContext();
       const initial = createProductInitialValues();
       initial.catalog_product.name = row.scannedName.trim();
-      const price = row.price === "" ? null : Number(row.price);
+      const price = canonicalPrice(row.price);
       if (price !== null && (!Number.isSafeInteger(price) || price < 0)) throw new Error("قیمت نامعتبر است.");
       const category = approvedCategories.find(item => item.id === row.categoryId);
       const product = await inventoryService.create({ ...initial, custom_label: initial.catalog_product.name,
@@ -170,7 +177,7 @@ export function InvoicesPage() {
       quantity: Number(line.quantity),
       unit: line.unit === "pack" ? "بسته" as const : "عدد" as const,
       pack_size: line.unit === "pack" && product?.catalog_product?.is_packaged ? product.catalog_product.pack_size ?? null : null,
-      unit_price: line.price.trim() ? Number(line.price) : null,
+      unit_price: canonicalPrice(line.price),
     };
   });
   const documentReady = lines.length <= 100 && documentLines.every(validDocumentLine);
@@ -199,7 +206,7 @@ export function InvoicesPage() {
     const useSuggestion = line.priceSuggested || line.price === "";
     updateLine(index, {
       productId: value,
-      price: useSuggestion ? String(suggested ?? "") : line.price,
+      price: useSuggestion ? displayPrice(suggested) : line.price,
       priceSuggested: Boolean(useSuggestion && suggested != null),
     });
   };
@@ -208,7 +215,7 @@ export function InvoicesPage() {
     ...values.map((value) => {
       const product = products.find((item) => item.id === Number(value));
       const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
-      return { ...emptyLine(), productId: value, price: String(suggested ?? ""), priceSuggested: suggested != null };
+      return { ...emptyLine(), productId: value, price: displayPrice(suggested), priceSuggested: suggested != null };
     }),
   ]);
   const changeQuantity = (index: number, delta: number) => updateLine(index, { quantity: String(Math.min(MAX_PRODUCT_QUANTITY, Math.max(1, (Number(lines[index].quantity) || 1) + delta))) });
@@ -218,7 +225,7 @@ export function InvoicesPage() {
       if (!line.priceSuggested) return line;
       const product = products.find(item => item.id === Number(line.productId));
       const price = next === "purchase" ? product?.purchase_price : product?.sale_price;
-      return { ...line, price: String(price ?? "") };
+      return { ...line, price: displayPrice(price) };
     }));
   };
   const chooseCounterparty = (value: string) => {
@@ -234,7 +241,7 @@ export function InvoicesPage() {
       quantity: Number(line.quantity),
       unit: line.unit,
       pack_size: line.unit === "pack" ? product?.catalog_product?.pack_size ?? null : null,
-      unit_price: line.price === "" ? Number.NaN : Number(line.price),
+      unit_price: canonicalPrice(line.price) ?? Number.NaN,
     };
   });
 
@@ -258,7 +265,7 @@ export function InvoicesPage() {
         if (index >= 0) return current.map((line, position) => position === index
           ? { ...line, quantity: String((Number(line.quantity) || 0) + scannedCount) } : line);
         const blank = current.findIndex(line => !hasLineInput(line));
-        const scanned = { ...emptyLine(), quantity: String(scannedCount), productId: scannedProductId, price: String(price ?? ""), priceSuggested: price != null };
+        const scanned = { ...emptyLine(), quantity: String(scannedCount), productId: scannedProductId, price: displayPrice(price), priceSuggested: price != null };
         return blank < 0 ? [...current, scanned] : current.map((line, position) => position === blank ? scanned : line);
       });
       setHighlightedLine(target); setTimeout(() => setHighlightedLine(null), 1600);
@@ -468,7 +475,7 @@ export function InvoicesPage() {
                 <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
               </div>
             </div>
-            <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد (تومان)</span><span>جمع ردیف (تومان)</span><span /></div>
+            <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد ({priceUnitLabel()})</span><span>جمع ردیف ({priceUnitLabel()})</span><span /></div>
             {lines.length === 0 ? <div className="invoice-products-empty">
               <Boxes aria-hidden="true" />
               <Heading size="4">هنوز محصولی به فاکتور اضافه نشده است</Heading>
@@ -496,21 +503,21 @@ export function InvoicesPage() {
                 </div>
                 <label className="invoice-line-quantity"><span>تعداد</span><div className="invoice-stepper"><button type="button" aria-label={`یک واحد بیشتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, 1)}><PlusIcon /></button><input aria-label={`تعداد ردیف ${index + 1}`} type="number" min="1" max={MAX_PRODUCT_QUANTITY} step="1" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })}/><button type="button" aria-label={`یک واحد کمتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, -1)}><MinusIcon /></button></div></label>
                 <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
-                <label className="invoice-line-price"><span>قیمت هر واحد (تومان)</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step="1" value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
-                <div className="invoice-line-total"><span>جمع ردیف</span><strong>{toman(lineTotal)}</strong></div>
+                <label className="invoice-line-price"><span>قیمت هر واحد ({priceUnitLabel()})</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step={priceUnitLabel() === "ریال" ? "10" : "1"} value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
+                <div className="invoice-line-total"><span>جمع ردیف</span><strong>{number(lineTotal)} {priceUnitLabel()}</strong></div>
                 <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
               </article>;
             })}</div>
             {lines.length > 0 ? <div className="invoice-add-actions">
               <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
             </div> : null}
-            <div className="invoice-table-totals"><span><Package /> جمع اقلام این صفحه: <b>{number(totalItems)}</b></span><span><Database /> جمع مبلغ این صفحه: <b>{toman(total)}</b></span></div>
+            <div className="invoice-table-totals"><span><Package /> جمع اقلام این صفحه: <b>{number(totalItems)}</b></span><span><Database /> جمع مبلغ این صفحه: <b>{number(total)} {priceUnitLabel()}</b></span></div>
           </Card>
         </main>
 
         <aside className="invoice-summary"><Card size="3" className="invoice-summary-card">
           <Heading size="5"><Calculator /> خلاصه فاکتور</Heading>
-          <dl><div><dt><Database /> تعداد ردیف‌ها</dt><dd>{number(lines.length)}</dd></div><div><dt><Package /> تعداد کل اقلام</dt><dd>{number(totalItems)}</dd></div><div className="invoice-summary-total"><dt><Database /> جمع فاکتور</dt><dd>{toman(total)}</dd></div></dl>
+          <dl><div><dt><Database /> تعداد ردیف‌ها</dt><dd>{number(lines.length)}</dd></div><div><dt><Package /> تعداد کل اقلام</dt><dd>{number(totalItems)}</dd></div><div className="invoice-summary-total"><dt><Database /> جمع فاکتور</dt><dd>{number(total)} {priceUnitLabel()}</dd></div></dl>
           {!documentReady ? <div className="invoice-validation-note"><strong>ردیف‌های سند را کامل کنید</strong><span>شرح کالا، تعداد و قیمت معتبر برای دریافت خروجی لازم است.</span></div>
             : canPost && !stockReady ? <div className="invoice-validation-note"><span>برای اعمال موجودی، عنوان، کالای انبار و واحد هر ردیف را بررسی کنید.</span></div> : null}
           <div className="invoice-summary-actions">
@@ -531,7 +538,7 @@ export function InvoicesPage() {
       </Tabs.Content>
     </Tabs.Root>
     <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="تأیید ثبت فاکتور" description={type === "purchase" ? "با تأیید نهایی، تعداد اقلام خرید به موجودی اضافه می‌شود." : "با تأیید نهایی، تعداد اقلام فروش از موجودی کم می‌شود."} confirmLabel="تأیید و ثبت" variant="warning" loading={busy} disabled={!stockReady} details={<div>
-      <div className="invoice-confirm-summary"><span>ردیف‌ها: <b>{number(lines.length)}</b></span><span>جمع: <b>{toman(total)}</b></span></div>
+      <div className="invoice-confirm-summary"><span>ردیف‌ها: <b>{number(lines.length)}</b></span><span>جمع: <b>{number(total)} {priceUnitLabel()}</b></span></div>
       <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">{Array.from(stockEffects, ([id, effect]) =>
         <li key={id} className="wrap-anywhere">{effect.name} · {type === "purchase" ? "افزایش" : "کاهش"} {number(effect.quantity)} عدد</li>)}</ul>
     </div>} onConfirm={() => void commit()}/>
