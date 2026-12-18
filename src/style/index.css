@@ -7863,7 +7863,13 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 .invoice-products-panel .invoice-stepper button { color: var(--accent-11); background: var(--accent-a2); }
 .invoice-products-panel .invoice-stepper button:hover { background: var(--accent-a4); }
 .invoice-products-panel .invoice-stepper { align-self: start; }
-.invoice-products-panel .invoice-product-choice small { color: var(--accent-11); }
+.invoice-products-panel .invoice-product-choice { display: grid; align-content: start; gap: .3rem; }
+.invoice-products-panel .invoice-product-choice small {
+  position: static;
+  max-width: 100%;
+  padding-inline: .25rem;
+  color: var(--accent-11);
+}
 
 @container invoice-products (max-width: 70rem) {
   .invoice-products-panel .invoice-line {
