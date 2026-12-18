@@ -225,15 +225,39 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
   await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  await page.getByLabel("قیمت ردیف 1").fill("1250000");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("1,250,000");
+  await page.getByLabel("قیمت ردیف 1").fill("900");
   await page.setViewportSize({ width: 1384, height: 768 });
   const productCardLayout = await page.locator("[data-invoice-line='0']").evaluate((line) => {
+    const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
     const media = line.querySelector<HTMLElement>(".invoice-line-media")!;
     const description = line.querySelector<HTMLElement>(".invoice-scan-review")!;
+    const product = box(".invoice-line-product");
+    const quantity = box(".invoice-line-quantity-group");
+    const price = box(".invoice-line-price");
+    const total = box(".invoice-line-total");
+    const descriptionBox = box(".invoice-scan-review");
+    const mediaBox = box(".invoice-line-media");
     return {
       cardHeight: line.getBoundingClientRect().height,
       areas: getComputedStyle(line).gridTemplateAreas,
       mediaDisplay: getComputedStyle(media).display,
       descriptionArea: getComputedStyle(description).gridArea,
+      fieldsInTwoRows:
+        Math.abs(product.top - quantity.top) <= 1
+        && Math.abs(product.top - price.top) <= 1
+        && total.top >= product.bottom
+        && Math.abs(total.top - descriptionBox.top) <= 1,
+      mediaSpansRows: mediaBox.top <= product.top + 1 && mediaBox.bottom >= total.bottom - 1,
+      visualPositions: {
+        mediaAtLeftEdge: box(".invoice-line-index").left - mediaBox.right > 0,
+        descriptionBeforeTotal: descriptionBox.left > box(".invoice-line-total").left,
+        deleteInIndexColumn: Math.abs(
+          (box(".rt-IconButton").left + box(".rt-IconButton").width / 2)
+          - (box(".invoice-line-index").left + box(".invoice-line-index").width / 2),
+        ) <= 1,
+      },
     };
   });
   expect(productCardLayout.areas).toContain("handle");
@@ -241,6 +265,9 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(productCardLayout.mediaDisplay).toBe("grid");
   expect(productCardLayout.descriptionArea).toBe("description");
   expect(productCardLayout.cardHeight).toBeLessThan(340);
+  expect(productCardLayout.fieldsInTwoRows).toBe(true);
+  expect(productCardLayout.mediaSpansRows).toBe(true);
+  expect(productCardLayout.visualPositions).toEqual({ mediaAtLeftEdge: true, descriptionBeforeTotal: true, deleteInIndexColumn: true });
   const controlGeometry = await page.locator("[data-invoice-line='0']").evaluate((line) => {
     const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
     const quantity = box(".invoice-line-quantity");
@@ -281,6 +308,30 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(Math.abs(stepperGeometry.controlHeight - stepperGeometry.inputHeight)).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetX).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetY).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "نمایش تصویر کالای تست" }).click();
+  await expect(page.getByRole("heading", { name: "تصویر کالای تست" })).toBeVisible();
+  await page.getByRole("button", { name: "بستن تصویر" }).click();
+  await page.getByLabel("تعداد ردیف 1").fill("1");
+  const increaseBox = await page.getByRole("button", { name: "یک واحد بیشتر برای ردیف 1" }).boundingBox();
+  expect(increaseBox).not.toBeNull();
+  await page.mouse.move(increaseBox!.x + increaseBox!.width / 2, increaseBox!.y + increaseBox!.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await expect.poll(async () => Number(await page.getByLabel("تعداد ردیف 1").inputValue())).toBeGreaterThan(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileCardLayout = await page.locator("[data-invoice-line='0']").evaluate((line) => {
+    const card = line.getBoundingClientRect();
+    const selectors = [".invoice-line-product", ".invoice-line-quantity-group", ".invoice-line-price", ".invoice-scan-review", ".invoice-line-total"];
+    const fields = selectors.map((selector) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect());
+    return {
+      fieldsAreFullWidth: fields.every((field) => field.width >= card.width - 30),
+      fieldsAreStacked: fields.every((field, index) => index === 0 || field.top >= fields[index - 1].bottom - 1),
+    };
+  });
+  expect(mobileCardLayout).toEqual({ fieldsAreFullWidth: true, fieldsAreStacked: true });
+  await page.locator("[data-invoice-line='0']").screenshot({ path: "test-results/invoice-card-grid-mobile-final.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await page.getByLabel("عنوان فاکتور").fill("فروش آزمایشی");
   await page.getByLabel("تعداد ردیف 1").fill("2");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");

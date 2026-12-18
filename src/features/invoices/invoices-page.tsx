@@ -12,6 +12,9 @@ import { MAX_PRODUCT_QUANTITY } from "@/features/app/inventory/domain/inventory-
 import { inventoryRepository } from "@/features/app/inventory/services/inventory.repository";
 import type { Product } from "@/features/app/inventory/types";
 import { BulkProductPicker, ProductPicker } from "@/features/app/inventory/components/product-picker";
+import { ProductImageDialog } from "@/features/app/inventory/components/product-image-dialog";
+import { useQuickStockAdjustment } from "@/features/app/inventory/hooks/use-quick-stock-adjustment";
+import { formatGroupedIntegerText, normalizeIntegerText } from "@/features/app/inventory/services/localized-integer";
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
 import { counterpartiesApi, counterpartyKeys } from "@/features/counterparties/api";
 import { accessState } from "@/shared/access/access-state";
@@ -65,17 +68,53 @@ const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.$
   && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
   && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
 
-function InvoiceLineImage({ product, name }: { product?: Product; name: string }) {
+function InvoiceLineImage({ product, name, onPreview }: { product?: Product; name: string; onPreview(): void }) {
   const imagePath = product?.image_url?.startsWith("local://")
     ? product.image_url
     : product?.media_preview_url ?? product?.image_url ?? product?.catalog_product?.image_url ?? null;
   const resolved = useResolvedImage(imagePath);
   return (
-    <div className="invoice-line-media" aria-hidden="true">
+    <button type="button" className="invoice-line-media" aria-label={`نمایش تصویر ${name || "محصول"}`} title="برای دیدن تصویر بزرگ کلیک کنید" disabled={!product} onClick={onPreview}>
       <img src={resolved.src ?? productPlaceholder} alt="" loading="lazy" />
-      <span>{name || "محصول"}</span>
-    </div>
+      <span>نمایش بزرگ</span>
+    </button>
   );
+}
+
+const INVOICE_STEPPER_HOLD = {
+  holdDelayMs: 280,
+  repeatDelayMs: 105,
+  minRepeatDelayMs: 32,
+  repeatSpeedUp: 0.82,
+} as const;
+
+function InvoiceQuantityButton({ delta, label, onStep }: { delta: -1 | 1; label: string; onStep(): void }) {
+  const adjustment = useQuickStockAdjustment({
+    onRepeat: onStep,
+    onFinish: () => undefined,
+    ...INVOICE_STEPPER_HOLD,
+  });
+  return <button
+    type="button"
+    aria-label={label}
+    title="برای تغییر سریع نگه دارید"
+    data-pressing={adjustment.pressing || undefined}
+    data-repeating={adjustment.repeating || undefined}
+    {...adjustment.holdProps}
+  >{delta === 1 ? <PlusIcon /> : <MinusIcon />}</button>;
+}
+
+function InvoiceQuantityStepper({ index, value, onStep, onChange }: {
+  index: number;
+  value: string;
+  onStep(delta: -1 | 1): void;
+  onChange(value: string): void;
+}) {
+  return <div className="invoice-stepper">
+    <InvoiceQuantityButton delta={1} label={`یک واحد بیشتر برای ردیف ${index + 1}`} onStep={() => onStep(1)} />
+    <input aria-label={`تعداد ردیف ${index + 1}`} type="number" min="1" max={MAX_PRODUCT_QUANTITY} step="1" value={value} onChange={(event) => onChange(event.target.value)} />
+    <InvoiceQuantityButton delta={-1} label={`یک واحد کمتر برای ردیف ${index + 1}`} onStep={() => onStep(-1)} />
+  </div>;
 }
 
 const INVOICE_STATUS_META = {
@@ -114,6 +153,7 @@ export function InvoicesPage() {
   const [title, setTitle] = useState("");
   const [counterparty, setCounterparty] = useState("");
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
+  const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [barcode, setBarcode] = useState("");
   const [hardwareScannerActive, setHardwareScannerActive] = useState(true);
@@ -233,7 +273,18 @@ export function InvoicesPage() {
       return { ...emptyLine(), productId: value, price: displayPrice(suggested), priceSuggested: suggested != null };
     }),
   ]);
-  const changeQuantity = (index: number, delta: number) => updateLine(index, { quantity: String(Math.min(MAX_PRODUCT_QUANTITY, Math.max(1, (Number(lines[index].quantity) || 1) + delta))) });
+  const changeQuantity = (index: number, delta: number) => setLines((current) => {
+    let changed = false;
+    const next = current.map((line, position) => {
+      if (position !== index) return line;
+      const previous = Number(line.quantity) || 1;
+      const quantity = Math.min(MAX_PRODUCT_QUANTITY, Math.max(1, previous + delta));
+      if (quantity === Number(line.quantity)) return line;
+      changed = true;
+      return { ...line, quantity: String(quantity) };
+    });
+    return changed ? next : current;
+  });
   const setInvoiceType = (next: "purchase" | "sale") => {
     setSelectedType(next);
     setLines(current => current.map(line => {
@@ -505,11 +556,17 @@ export function InvoicesPage() {
               const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
               const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
               return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
-                <div className="invoice-line-index"><GripVertical aria-hidden="true" /><span>{number(index + 1)}</span></div>
-                <InvoiceLineImage product={product} name={productName} />
-                <label className="invoice-line-product"><span>نام محصول <b aria-hidden="true">*</b></span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} />{product ? <small>کد یا بارکد: {number(product.catalog_product_id || product.id)}</small> : null}</div></label>
+                <div className="invoice-line-index" title={`ردیف ${number(index + 1)}`}><GripVertical aria-hidden="true" /><span>{number(index + 1)}</span></div>
+                <InvoiceLineImage product={product} name={productName} onPreview={() => { if (product) setPreviewProduct(product); }} />
+                <label className="invoice-line-product"><span>نام کالا <b aria-hidden="true">*</b></span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} /></div></label>
+                <div className="invoice-line-quantity-group">
+                  <label className="invoice-line-quantity"><span>تعداد</span><InvoiceQuantityStepper index={index} value={line.quantity} onStep={(delta) => changeQuantity(index, delta)} onChange={(value) => updateLine(index, { quantity: value })} /></label>
+                  <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
+                </div>
+                <label className="invoice-line-price"><span>قیمت واحد ({priceUnitLabel()})</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="text" inputMode="numeric" autoComplete="off" value={formatGroupedIntegerText(line.price)} onChange={(event) => updateLine(index, { price: normalizeIntegerText(event.target.value).replace(/^0+(?=\d)/, ""), priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
+                <div className="invoice-line-total"><span>قیمت کل</span><strong>{number(lineTotal)} {priceUnitLabel()}</strong></div>
                 <div className="invoice-scan-review">
-                  <label><span>شرح محصول</span><input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "شرح کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
+                  <label><span>شرح کالا</span><input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "شرح کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
                   {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
                   {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
                     <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
@@ -518,10 +575,6 @@ export function InvoicesPage() {
                     <Button type="button" disabled={busy} variant="soft" onClick={() => void createScannedProduct(index)}>تأیید ساخت کالا با موجودی صفر</Button>
                   </>}
                 </div>
-                <label className="invoice-line-quantity"><span>تعداد</span><div className="invoice-stepper"><button type="button" aria-label={`یک واحد بیشتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, 1)}><PlusIcon /></button><input aria-label={`تعداد ردیف ${index + 1}`} type="number" min="1" max={MAX_PRODUCT_QUANTITY} step="1" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })}/><button type="button" aria-label={`یک واحد کمتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, -1)}><MinusIcon /></button></div></label>
-                <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
-                <label className="invoice-line-price"><span>قیمت هر واحد ({priceUnitLabel()})</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step={priceUnitLabel() === "ریال" ? "10" : "1"} value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
-                <div className="invoice-line-total"><span>جمع ردیف</span><strong>{number(lineTotal)} {priceUnitLabel()}</strong></div>
                 <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
               </article>;
             })}</div>
@@ -559,6 +612,7 @@ export function InvoicesPage() {
       <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">{Array.from(stockEffects, ([id, effect]) =>
         <li key={id} className="wrap-anywhere">{effect.name} · {type === "purchase" ? "افزایش" : "کاهش"} {number(effect.quantity)} عدد</li>)}</ul>
     </div>} onConfirm={() => void commit()}/>
+    <ProductImageDialog product={previewProduct} onOpenChange={(open) => { if (!open) setPreviewProduct(null); }} />
     <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center"><Button variant="soft" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "spreadsheet")}>اکسل</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="gray" className="w-full">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>
   </Box>;
 }
