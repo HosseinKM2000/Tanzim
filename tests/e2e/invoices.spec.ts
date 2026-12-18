@@ -29,7 +29,7 @@ async function storedInvoiceCount(page: Page) {
   });
 }
 
-async function seed(page: Page, serverInvoices: unknown[] = [], paid = true) {
+async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, productLabel = "کالای تست") {
   await page.addInitScript(({ user, captured, hasInvoiceAccess }) => {
     localStorage.setItem("access_token", JSON.stringify("invoice-layout-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(user));
@@ -74,7 +74,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true) {
   await page.goto("/tools/invoices");
   await (await invoicesLoaded).finished();
   await expect.poll(() => storedInvoiceCount(page)).toBe(serverInvoices.length);
-  await page.evaluate(async ({ user, captured }) => {
+  await page.evaluate(async ({ user, captured, productLabel }) => {
     const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     await new Promise<void>((resolve, reject) => {
@@ -83,9 +83,9 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true) {
         local_key: `${user.id}:${user.store_id}:501`, local_user_id: user.id, local_store_id: user.store_id,
         id: 501, catalog_product_id: 701, is_catalog_backed: false, category_id: null, label_ids: [], version: 1,
         quantity: 5, price: 900, sale_price: 900, purchase_price: 600, price_missing: false,
-        custom_label: "کالای تست", note: null, low_stock_threshold: 1, low_stock_alert: true,
+        custom_label: productLabel, note: null, low_stock_threshold: 1, low_stock_alert: true,
         is_hidden: false, image_url: null, deleted_at: null, status: "in_stock", created_at: captured, updated_at: captured,
-        catalog_product: { id: 701, industry_id: 1, name: "کالای تست", description: null, brand: null, image_url: null, is_packaged: false, pack_size: null, created_at: captured },
+        catalog_product: { id: 701, industry_id: 1, name: productLabel, description: null, brand: null, image_url: null, is_packaged: false, pack_size: null, created_at: captured },
       });
       transaction.objectStore("barcodes").put({
         local_key: `${user.id}:${user.store_id}:801`, local_user_id: user.id, local_store_id: user.store_id,
@@ -102,7 +102,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true) {
       transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
     });
     database.close();
-  }, { user: owner, captured: now });
+  }, { user: owner, captured: now, productLabel });
   await page.reload();
 }
 
@@ -250,6 +250,75 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await page.getByRole("tab", { name: "ایجاد و ثبت فاکتور" }).click();
   await expect(title).toHaveValue("پیش‌نویس آزمایشی");
   await expect(page.getByRole("heading", { name: "تاریخچه فاکتورها" })).toBeHidden();
+});
+
+test("product image dialog follows light theme and shows the full product name without clipping", async ({ page }, testInfo) => {
+  const longName = "باتری ۱۱ فوق‌العاده حرفه‌ای مدل جدید با بسته‌بندی ویژه و گارانتی طولانی برای آزمایش نمایش کامل نام محصول در مدال";
+  const mobile = testInfo.project.name.includes("mobile");
+  await page.setViewportSize({ width: mobile ? 390 : 1384, height: mobile ? 844 : 900 });
+  await seed(page, [], true, longName);
+  await page.evaluate(() => localStorage.setItem("inventory-appearance", "light"));
+  await page.reload();
+  await page.locator(".invoice-products-empty").getByRole("button", { name: "افزودن محصول" }).click();
+  await page.getByRole("option").first().click();
+  await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
+  await expect(page.locator("[data-invoice-line='0']")).toBeVisible();
+  await page.locator(".invoice-line-media").first().click();
+  const dialog = page.locator(".app-image-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading")).toContainText(longName);
+  const lightDialog = await dialog.evaluate((element) => {
+    const title = element.querySelector<HTMLElement>(".app-image-dialog-title-copy .rt-Heading")!;
+    const header = element.querySelector<HTMLElement>(".app-image-dialog-header")!;
+    const close = element.querySelector<HTMLElement>(".app-image-dialog-close")!;
+    const dialogBox = element.getBoundingClientRect();
+    const titleBox = title.getBoundingClientRect();
+    const headerBox = header.getBoundingClientRect();
+    const closeBox = close.getBoundingClientRect();
+    const titleStyle = getComputedStyle(title);
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--app-surface-raised)";
+    element.appendChild(probe);
+    const expectedBackground = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+      backgroundMatchesTheme: getComputedStyle(element).backgroundColor === expectedBackground,
+      lightBackground: getComputedStyle(element).backgroundColor === "rgb(255, 252, 255)",
+      titleOverflowVisible: titleStyle.overflow === "visible",
+      titleWraps: titleStyle.whiteSpace === "normal",
+      titleNotClipped: title.scrollWidth <= title.clientWidth + 1 && title.scrollHeight <= title.clientHeight + 1,
+      titleHeightValid: titleBox.height >= parseFloat(titleStyle.lineHeight) - 1,
+      titleLineCount: Math.round(titleBox.height / parseFloat(titleStyle.lineHeight)),
+      titleInsideHeader: titleBox.left >= headerBox.left - 1 && titleBox.right <= headerBox.right + 1 && titleBox.top >= headerBox.top - 1 && titleBox.bottom <= headerBox.bottom + 1,
+      closeInsideDialog: closeBox.left >= dialogBox.left && closeBox.right <= dialogBox.right && closeBox.top >= dialogBox.top && closeBox.bottom <= dialogBox.bottom,
+      dialogInsideViewport: dialogBox.left >= 0 && dialogBox.right <= window.innerWidth + 1 && dialogBox.top >= 0 && dialogBox.bottom <= window.innerHeight + 1,
+      noHorizontalOverflow: element.scrollWidth <= element.clientWidth + 1 && document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1,
+    };
+  });
+  expect(lightDialog).toMatchObject({
+    backgroundMatchesTheme: true,
+    lightBackground: true,
+    titleOverflowVisible: true,
+    titleWraps: true,
+    titleNotClipped: true,
+    titleHeightValid: true,
+    titleInsideHeader: true,
+    closeInsideDialog: true,
+    dialogInsideViewport: true,
+    noHorizontalOverflow: true,
+  });
+  expect(lightDialog.titleLineCount).toBeGreaterThanOrEqual(mobile ? 2 : 1);
+  await page.setViewportSize({ width: 390, height: 480 });
+  await page.waitForTimeout(150);
+  const shortViewport = await dialog.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return {
+      fitsViewport: box.top >= 0 && box.bottom <= window.innerHeight + 1,
+      scrollable: getComputedStyle(element).overflowY === "auto",
+      noHorizontalOverflow: element.scrollWidth <= element.clientWidth + 1,
+    };
+  });
+  expect(shortViewport).toEqual({ fitsViewport: true, scrollable: true, noHorizontalOverflow: true });
 });
 
 test("invoice history follows the redesigned responsive card hierarchy", async ({ page }, testInfo) => {
