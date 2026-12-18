@@ -226,6 +226,21 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.setViewportSize({ width: 1384, height: 768 });
+  const productCardLayout = await page.locator("[data-invoice-line='0']").evaluate((line) => {
+    const media = line.querySelector<HTMLElement>(".invoice-line-media")!;
+    const description = line.querySelector<HTMLElement>(".invoice-scan-review")!;
+    return {
+      cardHeight: line.getBoundingClientRect().height,
+      areas: getComputedStyle(line).gridTemplateAreas,
+      mediaDisplay: getComputedStyle(media).display,
+      descriptionArea: getComputedStyle(description).gridArea,
+    };
+  });
+  expect(productCardLayout.areas).toContain("handle");
+  expect(productCardLayout.areas).toContain("media");
+  expect(productCardLayout.mediaDisplay).toBe("grid");
+  expect(productCardLayout.descriptionArea).toBe("description");
+  expect(productCardLayout.cardHeight).toBeLessThan(340);
   const controlGeometry = await page.locator("[data-invoice-line='0']").evaluate((line) => {
     const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
     const quantity = box(".invoice-line-quantity");
