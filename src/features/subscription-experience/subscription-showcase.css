@@ -1,0 +1,34 @@
+.subscription-showcase {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: clamp(.85rem, 1.8vw, 1.5rem);
+  background: #eee9f8;
+  box-shadow: 0 1.25rem 3.25rem rgb(63 24 105 / 22%);
+}
+
+.subscription-showcase__artwork-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.subscription-showcase__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2048 / 767;
+  object-fit: contain;
+}
+
+.subscription-showcase__artwork-link:focus-visible {
+  outline: 3px solid var(--focus-8);
+  outline-offset: 4px;
+  border-radius: inherit;
+}
+
+@media (max-width: 700px) {
+  .subscription-showcase {
+    border-radius: 1rem;
+  }
+}

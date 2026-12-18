@@ -1,0 +1,23 @@
+[Unit]
+Description=Tanzim private Bale login codes
+After=network-online.target stock-inventory.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/soft/st.parsindade.com/backend
+EnvironmentFile=/soft/st.parsindade.com/backend/.env
+EnvironmentFile=/etc/tanzim-bale.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/soft/st.parsindade.com/backend/.venv/bin/python -m app.services.bale_bot
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
