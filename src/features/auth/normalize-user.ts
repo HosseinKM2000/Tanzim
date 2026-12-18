@@ -7,6 +7,7 @@ type UserPayload = Partial<Pick<
   | "store_id" | "store_name" | "membership_id" | "store_role_id" | "store_role_name"
   | "store_permissions" | "is_store_owner" | "temporary_password_required"
   | "credentials_notice_viewed" | "membership_authorization_checked_at"
+  | "price_display_unit"
 >> & Omit<User, "plan" | "is_active" | "is_admin" | "role" | "is_system_admin" |
   "subscription_started_at" | "subscription_expires_at" | "industry_id" |
   "store_id" | "store_name" | "membership_id" | "store_role_id" | "store_role_name" |
@@ -36,5 +37,6 @@ export function normalizeUser(user: UserPayload): User {
     temporary_password_required: user.temporary_password_required ?? false,
     credentials_notice_viewed: user.credentials_notice_viewed ?? true,
     membership_authorization_checked_at: user.membership_authorization_checked_at ?? null,
+    price_display_unit: user.price_display_unit ?? "TOMAN",
   };
 }

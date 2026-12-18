@@ -30,9 +30,9 @@ export const invoiceOutput = {
     const sheet = addWorksheet(workbook, "فاکتور");
     const rows = [
       [doc.typeLabel, doc.title, doc.reference, doc.postedAt, doc.counterparty ?? ""],
-      ["شرح کالا", "تعداد", "واحد", "قیمت واحد (تومان)", "جمع (تومان)"],
+      ["شرح کالا", "تعداد", "واحد", `قیمت واحد (${doc.currencyLabel})`, `جمع (${doc.currencyLabel})`],
       ...doc.lines.map(line => [line.product, line.quantity, line.unit, line.unitPrice, line.total]),
-      ["جمع کل (تومان)", doc.total],
+      [`جمع کل (${doc.currencyLabel})`, doc.total],
     ];
     rows.forEach((row, i) => row.forEach((cell, j) => setCell(sheet, i + 1, j + 1, cell)));
     const bytes = await workbookToBytes(workbook);

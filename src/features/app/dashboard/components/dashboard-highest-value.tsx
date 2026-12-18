@@ -39,7 +39,7 @@ export function DashboardHighestValue() {
       )}
       {data && mode === "categories" && data.excludedUncategorizedValue > 0 && (
         <Text size="2" color="gray">
-          ارزش محصولات بدون دسته‌بندی: {data.excludedUncategorizedValue.toLocaleString("fa-IR")} تومان (در جمع دسته‌ها لحاظ نشده)
+          ارزش محصولات بدون دسته‌بندی: {formatMoney(data.excludedUncategorizedValue)} (در جمع دسته‌ها لحاظ نشده)
         </Text>
       )}
       {!isLoading && !isError && empty && (
@@ -47,7 +47,7 @@ export function DashboardHighestValue() {
       )}
 
       {data && mode === "products" && data.productValues.map(({ product, value }) => (
-        <DashboardProductCard key={product.id} product={product} variant="inventory-value" valueLabel={`${value.toLocaleString("fa-IR")} تومان`} />
+        <DashboardProductCard key={product.id} product={product} variant="inventory-value" valueLabel={formatMoney(value)} />
       ))}
 
       {data && mode === "categories" && data.categoryValues.map((category) => (
@@ -64,7 +64,7 @@ export function DashboardHighestValue() {
             </div>
             <div className="text-end">
               <Text as="div" size="1" color="gray">جمع تعداد × قیمت فروش هر محصول</Text>
-              <Text as="div" weight="bold" color="green">{category.value.toLocaleString("fa-IR")} تومان</Text>
+              <Text as="div" weight="bold" color="green">{formatMoney(category.value)}</Text>
             </div>
           </Flex>
         </Card>
@@ -72,3 +72,4 @@ export function DashboardHighestValue() {
     </Flex>
   );
 }
+import { formatMoney } from "@/shared/lib/money/money";
