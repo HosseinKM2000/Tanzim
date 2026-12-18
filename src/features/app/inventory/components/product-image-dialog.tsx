@@ -21,7 +21,7 @@ export function ProductImageDialog({ product, onOpenChange }: Props) {
     <Dialog.Root open={product !== null} onOpenChange={onOpenChange}>
       <Dialog.Content
         aria-describedby={undefined}
-        className="app-image-dialog h-[calc(100dvh-2rem)]! w-[calc(100vw-2rem)]! max-w-[72rem]! overflow-hidden bg-black/95! p-0!"
+        className="app-image-dialog h-auto! w-[min(92vw,60rem)]! max-w-[60rem]! overflow-hidden rounded-2xl! bg-black/95! p-0!"
       >
         <Dialog.Title className="sr-only">تصویر {name}</Dialog.Title>
         <Dialog.Close>
@@ -36,11 +36,11 @@ export function ProductImageDialog({ product, onOpenChange }: Props) {
             <Cross1Icon width="20" height="20" />
           </IconButton>
         </Dialog.Close>
-        <div className="flex h-full w-full items-center justify-center p-3 sm:p-6">
+        <div className="flex w-full items-center justify-center p-3 sm:p-5">
           <img
             src={image}
             alt={name}
-            className="max-h-full max-w-full select-none object-contain"
+            className="block h-[70dvh] max-h-[70dvh] w-full select-none object-contain"
             onError={(event) => {
               event.currentTarget.onerror = null;
               event.currentTarget.src = productPlaceholder;

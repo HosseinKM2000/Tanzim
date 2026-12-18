@@ -234,7 +234,6 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
     const topRow = line.querySelector<HTMLElement>(".invoice-line-top")!;
     const bottomRow = line.querySelector<HTMLElement>(".invoice-line-bottom")!;
     const media = line.querySelector<HTMLElement>(".invoice-line-media")!;
-    const handle = box(".invoice-line-handle");
     const index = box(".invoice-line-index");
     const product = box(".invoice-line-product");
     const quantity = box(".invoice-line-quantity");
@@ -253,19 +252,21 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
       topAreas: getComputedStyle(topRow).gridTemplateAreas,
       bottomAreas: getComputedStyle(bottomRow).gridTemplateAreas,
       mediaDisplay: getComputedStyle(media).display,
+      hasDragHandle: Boolean(line.querySelector(".invoice-line-handle")),
       mediaPlaceholderIcon: Boolean(line.querySelector(".invoice-line-media > svg")),
       indexLabel: line.querySelector(".invoice-line-index")?.textContent?.trim() ?? "",
       totalHasLabel: line.querySelector(".invoice-line-total")?.textContent?.includes("قیمت کل") ?? false,
       priceHasUnitLabel: line.querySelector(".invoice-line-price > span")?.textContent?.includes("قیمت هر واحد") ?? false,
-      topRowSingleLine: [handle, index, product, unit, price, mediaBox].every((item) => Math.abs(centerY(item) - topCenter) <= 6),
+      topRowSingleLine: [index, product, unit, price, mediaBox].every((item) => Math.abs(centerY(item) - topCenter) <= 6),
       bottomRowBelowTop: Math.min(descriptionBox.top, total.top, remove.top) >= Math.max(product.bottom, quantity.bottom, price.bottom) - 1,
       mediaInTopRowOnly: mediaBox.top <= product.top + 1 && mediaBox.bottom <= descriptionBox.top + 1,
-      topRowOrder: rightOf(handle, index) && rightOf(index, product) && rightOf(product, quantity) && rightOf(quantity, unit) && rightOf(unit, price) && rightOf(price, mediaBox),
+      topRowOrder: rightOf(index, product) && rightOf(product, quantity) && rightOf(quantity, unit) && rightOf(unit, price) && rightOf(price, mediaBox),
       bottomRowOrder: rightOf(descriptionBox, total) && rightOf(total, divider) && rightOf(divider, remove),
       deleteAtBottomLeft: rightOf(total, remove) && remove.top >= product.bottom - 1,
     };
   });
-  for (const area of ["handle", "index", "product", "quantity", "price", "media"]) expect(productCardLayout.topAreas).toContain(area);
+  expect(productCardLayout.topAreas).not.toContain("handle");
+  for (const area of ["index", "product", "quantity", "price", "media"]) expect(productCardLayout.topAreas).toContain(area);
   for (const area of ["description", "total", "delete"]) expect(productCardLayout.bottomAreas).toContain(area);
   expect(productCardLayout.indexLabel).toBe("ردیف ۱");
   expect(productCardLayout.totalHasLabel).toBe(true);
@@ -273,6 +274,7 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(productCardLayout.cardHeight).toBeLessThan(250);
   expect(productCardLayout).toMatchObject({
     mediaDisplay: "grid",
+    hasDragHandle: false,
     mediaPlaceholderIcon: true,
     topRowSingleLine: true,
     bottomRowBelowTop: true,
@@ -323,6 +325,17 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(stepperGeometry.iconOffsetY).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "نمایش تصویر کالای تست" }).click();
   await expect(page.getByRole("heading", { name: "تصویر کالای تست" })).toBeVisible();
+  const previewGeometry = await page.locator(".app-image-dialog").evaluate((dialog) => {
+    const image = dialog.querySelector("img")!;
+    return {
+      width: dialog.offsetWidth,
+      height: dialog.offsetHeight,
+      imageHeight: image.offsetHeight,
+      viewportHeight: window.innerHeight,
+    };
+  });
+  expect(previewGeometry.width).toBeGreaterThan(previewGeometry.height);
+  expect(Math.abs(previewGeometry.imageHeight - previewGeometry.viewportHeight * 0.7)).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "بستن تصویر" }).click();
   await page.getByLabel("تعداد ردیف 1").fill("1");
   const increaseBox = await page.getByRole("button", { name: "یک واحد بیشتر برای ردیف 1" }).boundingBox();

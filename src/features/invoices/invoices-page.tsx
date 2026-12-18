@@ -30,7 +30,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, GripVertical, ImageIcon, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, ImageIcon, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -557,7 +557,6 @@ export function InvoicesPage() {
               const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
               return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
                 <div className="invoice-line-top">
-                  <div className="invoice-line-handle" title="جابه‌جایی ردیف"><GripVertical aria-hidden="true" /></div>
                   <div className="invoice-line-index" title={`ردیف ${number(index + 1)}`}><span>ردیف {number(index + 1)}</span></div>
                   <label className="invoice-line-product"><span>نام کالا <b aria-hidden="true">*</b></span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} /></div></label>
                   <div className="invoice-line-quantity-group">
