@@ -30,7 +30,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, ImageIcon, Layers3, List, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, Calculator, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileDown, ImageIcon, Layers3, List, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -155,6 +155,7 @@ export function InvoicesPage() {
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
   const [simpleView, setSimpleView] = useState(false);
+  const [collapsedLines, setCollapsedLines] = useState<Record<number, boolean>>({});
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [barcode, setBarcode] = useState("");
   const [hardwareScannerActive, setHardwareScannerActive] = useState(true);
@@ -255,6 +256,20 @@ export function InvoicesPage() {
   }
 
   const updateLine = (index: number, patch: Partial<DraftLine>) => setLines((current) => current.map((line, position) => position === index ? { ...line, ...patch } : line));
+  const toggleLineCollapsed = (index: number) => setCollapsedLines((current) => ({ ...current, [index]: !current[index] }));
+  const removeLine = (index: number) => {
+    setLines((current) => current.filter((_, position) => position !== index));
+    setCollapsedLines((current) => {
+      const next: Record<number, boolean> = {};
+      for (const [key, collapsed] of Object.entries(current)) {
+        const position = Number(key);
+        if (!collapsed) continue;
+        if (position < index) next[position] = true;
+        else if (position > index) next[position - 1] = true;
+      }
+      return next;
+    });
+  };
   const selectProduct = (index: number, value: string) => {
     const product = products.find((item) => item.id === Number(value));
     const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
@@ -358,7 +373,7 @@ export function InvoicesPage() {
       }
       setReviewOpen(false); setSuccessInvoice(invoice); setQuoteId(undefined);
       localStorage.removeItem(draftKey); setHasDraft(false);
-      setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setBarcode("");
+      setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setCollapsedLines({}); setBarcode("");
       await load();
     } catch (cause) {
       setReviewOpen(false);
@@ -379,7 +394,7 @@ export function InvoicesPage() {
 
   const resetDraft = () => {
     setQuoteId(undefined); setSelectedType(null);
-    setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setBarcode("");
+    setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([]); setCollapsedLines({}); setBarcode("");
     setError(null); setErrorCode(null);
   };
   const actor = accessState.user();
@@ -396,7 +411,7 @@ export function InvoicesPage() {
       const draft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
       if (!draft || !Array.isArray(draft.lines) || !(draft.type === "sale" ? canSale : canPurchase)) throw new Error();
       setTitle(draft.title); setSelectedType(draft.type); setCounterparty(draft.counterparty); setCounterpartyId(draft.counterpartyId);
-      setLines(draft.lines); setQuoteId(draft.quoteId);
+      setLines(draft.lines); setCollapsedLines({}); setQuoteId(draft.quoteId);
     } catch { toast.error("پیش‌نویس قابل بازکردن نیست."); }
   };
   const openQuote = (quote: Invoice) => {
@@ -404,6 +419,7 @@ export function InvoicesPage() {
     tabListRef.current?.scrollIntoView({ block: "start" });
     setQuoteId(quote.id); setTitle(quote.title); setSelectedType(quote.invoice_type);
     setCounterparty(quote.counterparty ?? ""); setCounterpartyId(quote.counterparty_id ?? null);
+    setCollapsedLines({});
     setLines(quote.lines.map(row => ({ productId: row.product_id == null ? "" : String(row.product_id),
       scannedName: row.product_name, quantity: String(row.quantity),
       price: String(row.unit_price ?? ""), unit: row.unit === "بسته" ? "pack" : "unit" })));
@@ -421,6 +437,7 @@ export function InvoicesPage() {
         setTitle(saved.title ?? "");
         if (saved.type === "sale" ? canSale : canPurchase) setSelectedType(saved.type);
         setLines(saved.lines);
+        setCollapsedLines({});
         setQuoteId(saved.quoteId ?? null);
       }
     } catch {
@@ -526,7 +543,7 @@ export function InvoicesPage() {
                 <Badge color="violet" size="2"><CubeIcon /><span className="invoice-count-desktop">{number(lines.length)} قلم کالا</span><span className="invoice-count-mobile">{number(lines.length)} ردیف</span></Badge>
                 <Button type="button" variant="soft" color="gray" className="invoice-view-toggle" aria-pressed={simpleView} onClick={() => setSimpleView((current) => !current)}>
                   {simpleView ? <Pencil aria-hidden="true" /> : <List aria-hidden="true" />}
-                  {simpleView ? "نمایش کامل" : "نمایش ساده"}
+                  {simpleView ? "ویرایش" : "نمایش ساده"}
                 </Button>
               </div>
             </div>
@@ -590,8 +607,17 @@ export function InvoicesPage() {
               const suggestion = products.find((item) => item.id === line.suggestedProductId);
               const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
               const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
-              return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
+              const collapsed = Boolean(collapsedLines[index]);
+              return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} data-collapsed={collapsed ? "true" : "false"} tabIndex={-1}>
+                {collapsed ? <div className="invoice-line-collapsed">
+                  <span className="invoice-line-collapsed-index">ردیف {number(index + 1)}</span>
+                  <span className="invoice-line-collapsed-name">{productName}</span>
+                  <span className="invoice-line-collapsed-meta">{number(Number(line.quantity) || 0)} {line.unit === "pack" ? "بسته" : "عدد"} × {number(Number(line.price) || 0)} {priceUnitLabel()}</span>
+                  <strong className="invoice-line-collapsed-total">{number(lineTotal)} {priceUnitLabel()}</strong>
+                  <button type="button" className="invoice-line-collapse" aria-label={`بزرگ‌کردن کارت ردیف ${index + 1}`} title="بزرگ‌کردن کارت" aria-expanded={false} onClick={() => toggleLineCollapsed(index)}><ChevronDown aria-hidden="true" /></button>
+                </div> : <>
                 <div className="invoice-line-top">
+                  <button type="button" className="invoice-line-collapse" aria-label={`کوچک‌کردن کارت ردیف ${index + 1}`} title="کوچک‌کردن کارت" aria-expanded={true} onClick={() => toggleLineCollapsed(index)}><ChevronUp aria-hidden="true" /></button>
                   <div className="invoice-line-index" title={`ردیف ${number(index + 1)}`}><span>ردیف {number(index + 1)}</span></div>
                   <label className="invoice-line-product"><span>نام کالا <b aria-hidden="true">*</b></span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} /></div></label>
                   <div className="invoice-line-quantity-group">
@@ -618,8 +644,9 @@ export function InvoicesPage() {
                   </div>
                   <span className="invoice-line-rule" aria-hidden="true" />
                   <span className="invoice-line-divider" aria-hidden="true" />
-                  <IconButton type="button" color="red" variant="soft" className="invoice-line-delete" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.filter((_, position) => position !== index))}><Trash2 aria-hidden="true" /></IconButton>
+                  <IconButton type="button" color="red" variant="soft" className="invoice-line-delete" aria-label={`حذف ردیف ${index + 1}`} onClick={() => removeLine(index)}><Trash2 aria-hidden="true" /></IconButton>
                 </div>
+                </>}
               </article>;
             })}</div>
             {lines.length > 0 ? <div className="invoice-add-actions">

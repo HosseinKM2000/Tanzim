@@ -173,11 +173,15 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
       const priceInput = box(".invoice-price-control input");
       const total = box(".invoice-line-total");
       const remove = box(".invoice-line-delete");
+      const toggle = box(".invoice-line-collapse");
       return {
         mediaMatchesFieldsWidth: Math.abs(media.width - product.width) <= 1 && Math.abs(media.left - product.left) <= 1 && Math.abs(media.right - product.right) <= 1,
         mediaAboveAllFields: media.bottom <= product.top + 1 && media.bottom <= box(".invoice-line-quantity-group").top + 1,
         indexBadgeOnImageTopRight: index.width < media.width / 3 && index.top >= media.top && index.bottom <= media.bottom
           && index.right <= media.right + 1 && media.right - index.right <= 16 && media.right - index.left < media.width / 2,
+        collapseToggleOnImageTopLeft: toggle.width >= 26 && Math.abs(toggle.width - toggle.height) <= 1
+          && toggle.top >= media.top && toggle.top - media.top <= 16 && toggle.left >= media.left && toggle.left - media.left <= 16
+          && toggle.right < index.left + 1,
         descriptionFieldTaller: description.height >= 76 && description.height >= priceInput.height + 24,
         deleteFullWidthAtBottom: remove.top >= total.bottom - 1 && remove.bottom > total.bottom
           && Math.abs(remove.width - product.width) <= 1 && Math.abs(remove.left - product.left) <= 1 && remove.height >= 40,
@@ -187,6 +191,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
       mediaMatchesFieldsWidth: true,
       mediaAboveAllFields: true,
       indexBadgeOnImageTopRight: true,
+      collapseToggleOnImageTopLeft: true,
       descriptionFieldTaller: true,
       deleteFullWidthAtBottom: true,
     });
@@ -194,7 +199,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await page.getByLabel("تعداد ردیف 1").fill("2");
   await page.getByLabel("قیمت ردیف 1").fill("1225000");
   await page.getByRole("button", { name: "نمایش ساده" }).click();
-  await expect(page.getByRole("button", { name: "نمایش کامل" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".invoice-line")).toHaveCount(0);
   await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
   const simpleRow = page.locator(".invoice-simple-row[data-simple-line='0']");
@@ -207,9 +212,36 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   expect(asciiDigits(simpleCells[2])).toMatch(/^1,225,000\s/);
   expect(asciiDigits(simpleCells[3])).toMatch(/^2,450,000\s/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-  await page.getByRole("button", { name: "نمایش کامل" }).click();
-  await expect(page.locator("[data-invoice-line='0']")).toBeVisible();
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  await expect(firstLine).toBeVisible();
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("1,225,000");
+  const expandedMobileHeight = await firstLine.evaluate((line) => line.getBoundingClientRect().height);
+  await page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" }).click();
+  await expect(firstLine).toHaveAttribute("data-collapsed", "true");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveCount(0);
+  await expect(firstLine.locator(".invoice-line-collapsed-name")).toHaveText("کالای تست");
+  const collapsedMobile = await firstLine.evaluate((line) => {
+    const box = line.getBoundingClientRect();
+    const total = line.querySelector<HTMLElement>(".invoice-line-collapsed-total")!.getBoundingClientRect();
+    const toggle = line.querySelector<HTMLElement>(".invoice-line-collapse")!.getBoundingClientRect();
+    return {
+      height: box.height,
+      totalInside: total.width > 0 && total.left >= box.left && total.right <= box.right + 1,
+      toggleInside: toggle.left >= box.left && toggle.right <= box.right + 1,
+      totalText: line.querySelector<HTMLElement>(".invoice-line-collapsed-total")!.textContent ?? "",
+    };
+  });
+  expect(collapsedMobile.height).toBeLessThan(expandedMobileHeight * 0.3);
+  expect(collapsedMobile.totalInside).toBe(true);
+  expect(collapsedMobile.toggleInside).toBe(true);
+  expect(collapsedMobile.totalText.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/٬/g, ",")).toMatch(/^2,450,000\s/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" }).click();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("1,225,000");
+  await expect(page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "true");
+  expect(Math.abs((await firstLine.evaluate((line) => line.getBoundingClientRect().height)) - expandedMobileHeight)).toBeLessThanOrEqual(1);
+  await page.getByLabel("قیمت ردیف 1").fill("900");
   const title = page.getByLabel("عنوان فاکتور");
   await title.fill("پیش‌نویس آزمایشی");
   await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
@@ -383,9 +415,40 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
     };
   });
   expect(simpleDesktop).toEqual({ columns: 4, descendingRtl: true, sameLine: true, fullCardHidden: true, toolbarHidden: true });
-  await page.getByRole("button", { name: "نمایش کامل" }).click();
-  await expect(page.locator("[data-invoice-line='0']")).toBeVisible();
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  const desktopLine = page.locator("[data-invoice-line='0']");
+  await expect(desktopLine).toBeVisible();
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  const expandedDesktopHeight = await desktopLine.evaluate((line) => line.getBoundingClientRect().height);
+  const desktopToggle = await page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" }).evaluate((button) => {
+    const buttonBox = button.getBoundingClientRect();
+    const card = button.closest<HTMLElement>(".invoice-line")!.getBoundingClientRect();
+    return { width: buttonBox.width, inside: buttonBox.left >= card.left && buttonBox.right <= card.right && buttonBox.top >= card.top && buttonBox.bottom <= card.bottom };
+  });
+  expect(desktopToggle.width).toBeGreaterThanOrEqual(30);
+  expect(desktopToggle.inside).toBe(true);
+  await page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" }).click();
+  await expect(desktopLine).toHaveAttribute("data-collapsed", "true");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveCount(0);
+  await expect(desktopLine.locator(".invoice-line-collapsed-name")).toHaveText("کالای تست");
+  const collapsedDesktop = await desktopLine.evaluate((line) => {
+    const box = line.getBoundingClientRect();
+    const row = line.querySelector<HTMLElement>(".invoice-line-collapsed")!;
+    const total = line.querySelector<HTMLElement>(".invoice-line-collapsed-total")!.getBoundingClientRect();
+    return {
+      height: box.height,
+      singleRow: row.getBoundingClientRect().height < 56,
+      totalInside: total.width > 0 && total.left >= box.left && total.right <= box.right + 1,
+    };
+  });
+  expect(collapsedDesktop.height).toBeLessThan(expandedDesktopHeight * 0.6);
+  expect(collapsedDesktop.singleRow).toBe(true);
+  expect(collapsedDesktop.totalInside).toBe(true);
+  await expect(page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" }).click();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  await expect(page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "true");
+  expect(Math.abs((await desktopLine.evaluate((line) => line.getBoundingClientRect().height)) - expandedDesktopHeight)).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "نمایش تصویر کالای تست" }).click();
   await expect(page.getByRole("heading", { name: "تصویر کالای تست" })).toBeVisible();
   const previewGeometry = await page.locator(".app-image-dialog").evaluate((dialog) => {
