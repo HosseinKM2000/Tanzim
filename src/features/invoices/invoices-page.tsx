@@ -154,7 +154,7 @@ export function InvoicesPage() {
   const [counterparty, setCounterparty] = useState("");
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
-  const [simpleView, setSimpleView] = useState(false);
+  const [simpleView, setSimpleView] = useState(true);
   const [collapsedLines, setCollapsedLines] = useState<Record<number, boolean>>({});
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [barcode, setBarcode] = useState("");
@@ -550,27 +550,35 @@ export function InvoicesPage() {
             {simpleView ? <div className="invoice-simple-view">
               {lines.length === 0 ? <div className="invoice-products-empty invoice-simple-empty">
                 <Boxes aria-hidden="true" />
-                <Heading size="4">ردیفی برای نمایش وجود ندارد</Heading>
-                <Text as="p" color="gray">برای مشاهدهٔ خلاصهٔ اقلام، ابتدا محصولی به فاکتور اضافه کنید.</Text>
-              </div> : <div className="invoice-simple-lines" role="table" aria-label="خلاصهٔ اقلام فاکتور">
-                <div className="invoice-simple-row invoice-simple-head" role="row">
-                  <span role="columnheader">نام محصول</span>
-                  <span role="columnheader">تعداد</span>
-                  <span role="columnheader">قیمت هر واحد</span>
-                  <span role="columnheader">قیمت کل</span>
+                <Heading size="4">هنوز محصولی به فاکتور اضافه نشده است</Heading>
+                <Text as="p" color="gray">محصولات موردنظر را انتخاب کنید تا ردیف‌های فاکتور آماده شوند.</Text>
+                <Flex gap="2" wrap="wrap" justify="center">
+                  <BulkProductPicker products={products} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
+                </Flex>
+              </div> : <>
+                <div className="invoice-simple-lines" role="table" aria-label="خلاصهٔ اقلام فاکتور">
+                  <div className="invoice-simple-row invoice-simple-head" role="row">
+                    <span role="columnheader">نام محصول</span>
+                    <span role="columnheader">تعداد</span>
+                    <span role="columnheader">قیمت هر واحد</span>
+                    <span role="columnheader">قیمت کل</span>
+                  </div>
+                  {lines.map((line, index) => {
+                    const product = products.find((item) => item.id === Number(line.productId));
+                    const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
+                    const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
+                    return <div key={index} className="invoice-simple-row" role="row" data-simple-line={index}>
+                      <span className="invoice-simple-name" role="cell">{productName}</span>
+                      <span className="invoice-simple-qty" role="cell">{number(Number(line.quantity) || 0)} {line.unit === "pack" ? "بسته" : "عدد"}</span>
+                      <span className="invoice-simple-price" role="cell">{number(Number(line.price) || 0)} {priceUnitLabel()}</span>
+                      <strong className="invoice-simple-total" role="cell">{number(lineTotal)} {priceUnitLabel()}</strong>
+                    </div>;
+                  })}
                 </div>
-                {lines.map((line, index) => {
-                  const product = products.find((item) => item.id === Number(line.productId));
-                  const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
-                  const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
-                  return <div key={index} className="invoice-simple-row" role="row" data-simple-line={index}>
-                    <span className="invoice-simple-name" role="cell">{productName}</span>
-                    <span className="invoice-simple-qty" role="cell">{number(Number(line.quantity) || 0)} {line.unit === "pack" ? "بسته" : "عدد"}</span>
-                    <span className="invoice-simple-price" role="cell">{number(Number(line.price) || 0)} {priceUnitLabel()}</span>
-                    <strong className="invoice-simple-total" role="cell">{number(lineTotal)} {priceUnitLabel()}</strong>
-                  </div>;
-                })}
-              </div>}
+                <div className="invoice-add-actions invoice-simple-add">
+                  <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
+                </div>
+              </>}
             </div> : <>
             {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-scanner-status">
               <div className="invoice-scanner-copy"><ScanLine aria-hidden="true" /><span><strong>اسکنر بارکدخوان {hardwareScannerActive ? "فعال است" : "غیرفعال است"}</strong><small>{hardwareScannerActive ? "بارکد محصول را اسکن کنید تا مستقیم به فاکتور اضافه شود." : "برای دریافت بارکد، اسکنر را فعال کنید."}</small></span></div>

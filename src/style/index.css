@@ -7867,8 +7867,9 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 .invoice-products-heading-actions .invoice-view-toggle:hover { border-color: var(--violet-7); background: var(--violet-3); }
 .invoice-products-heading-actions .invoice-view-toggle:focus-visible { outline: 2px solid var(--focus-8); outline-offset: 2px; }
 .invoice-products-heading-actions .invoice-view-toggle[aria-pressed="true"] { color: var(--amber-11); border-color: var(--amber-7); background: var(--amber-3); }
-.invoice-simple-view { min-width: 0; }
+.invoice-simple-view { display: grid; min-width: 0; gap: .8rem; }
 .invoice-simple-empty { min-height: 12rem; }
+.invoice-simple-add { margin-top: 0; }
 .invoice-simple-lines { display: grid; gap: .55rem; min-width: 0; }
 .invoice-simple-row { display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(5rem, .75fr) minmax(8rem, 1fr) minmax(8rem, 1.05fr); align-items: center; gap: .75rem; min-width: 0; padding: .8rem 1rem; color: var(--gray-12); border: 1px solid var(--violet-5); border-radius: 14px; background: color-mix(in srgb, var(--violet-2) 40%, var(--color-panel-solid)); font-size: .84rem; }
 .invoice-simple-row > * { min-width: 0; }

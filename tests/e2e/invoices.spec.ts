@@ -29,7 +29,7 @@ async function storedInvoiceCount(page: Page) {
   });
 }
 
-async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, productLabel = "کالای تست") {
+async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, productLabel = "کالای تست", withSecondProduct = false) {
   await page.addInitScript(({ user, captured, hasInvoiceAccess }) => {
     localStorage.setItem("access_token", JSON.stringify("invoice-layout-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(user));
@@ -74,7 +74,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
   await page.goto("/tools/invoices");
   await (await invoicesLoaded).finished();
   await expect.poll(() => storedInvoiceCount(page)).toBe(serverInvoices.length);
-  await page.evaluate(async ({ user, captured, productLabel }) => {
+  await page.evaluate(async ({ user, captured, productLabel, withSecondProduct }) => {
     const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     await new Promise<void>((resolve, reject) => {
@@ -87,6 +87,16 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
         is_hidden: false, image_url: null, deleted_at: null, status: "in_stock", created_at: captured, updated_at: captured,
         catalog_product: { id: 701, industry_id: 1, name: productLabel, description: null, brand: null, image_url: null, is_packaged: false, pack_size: null, created_at: captured },
       });
+      if (withSecondProduct) {
+        transaction.objectStore("inventoryItems").put({
+          local_key: `${user.id}:${user.store_id}:502`, local_user_id: user.id, local_store_id: user.store_id,
+          id: 502, catalog_product_id: 702, is_catalog_backed: false, category_id: null, label_ids: [], version: 1,
+          quantity: 4, price: 1500, sale_price: 1500, purchase_price: 1000, price_missing: false,
+          custom_label: "روغن تست", note: null, low_stock_threshold: 1, low_stock_alert: true,
+          is_hidden: false, image_url: null, deleted_at: null, status: "in_stock", created_at: captured, updated_at: captured,
+          catalog_product: { id: 702, industry_id: 1, name: "روغن تست", description: null, brand: null, image_url: null, is_packaged: false, pack_size: null, created_at: captured },
+        });
+      }
       transaction.objectStore("barcodes").put({
         local_key: `${user.id}:${user.store_id}:801`, local_user_id: user.id, local_store_id: user.store_id,
         store_id: user.store_id, id: 801, product_id: 501, value: "6260000501", source: "manufacturer",
@@ -102,7 +112,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
       transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
     });
     database.close();
-  }, { user: owner, captured: now, productLabel });
+  }, { user: owner, captured: now, productLabel, withSecondProduct });
   await page.reload();
 }
 
@@ -129,6 +139,12 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await seed(page);
   await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
   await page.reload();
+  await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".invoice-simple-empty")).toBeVisible();
+  await expect(page.locator(".invoice-simple-empty").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
+  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  await expect(page.getByRole("button", { name: "نمایش ساده" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "اسکنر فعال" })).toBeHidden();
   await expect(page.getByRole("button", { name: "اسکن بارکد با دوربین" })).toBeVisible();
   await page.locator(".invoice-products-empty").getByRole("button", { name: "افزودن محصول" }).click();
@@ -202,6 +218,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".invoice-line")).toHaveCount(0);
   await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-simple-add").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
   const simpleRow = page.locator(".invoice-simple-row[data-simple-line='0']");
   await expect(simpleRow).toBeVisible();
   const simpleCells = await simpleRow.evaluate((row) => Array.from(row.children).map((cell) => (cell.textContent ?? "").trim()));
@@ -252,6 +269,55 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await expect(page.getByRole("heading", { name: "تاریخچه فاکتورها" })).toBeHidden();
 });
 
+test("invoice editor defaults to simple view and keeps add-product available in empty and populated states", async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name.includes("mobile");
+  await page.setViewportSize({ width: mobile ? 390 : 1384, height: mobile ? 844 : 900 });
+  await seed(page, [], true, "کالای تست", true);
+  await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-line")).toHaveCount(0);
+  const emptySimple = page.locator(".invoice-simple-empty");
+  await expect(emptySimple).toBeVisible();
+  await expect(emptySimple.getByRole("button", { name: "افزودن محصول" })).toBeEnabled();
+  await emptySimple.getByRole("button", { name: "افزودن محصول" }).click();
+  await page.getByRole("option", { name: /کالای تست/ }).click();
+  await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
+  await expect(page.locator(".invoice-simple-row[data-simple-line='0']")).toContainText("کالای تست");
+  await expect(page.locator(".invoice-line")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-count-desktop")).toContainText("۱ قلم کالا");
+  const simpleAdd = page.locator(".invoice-simple-add").getByRole("button", { name: "افزودن محصول" });
+  await expect(simpleAdd).toBeVisible();
+  await expect(simpleAdd).toBeEnabled();
+  await simpleAdd.click();
+  await page.getByRole("option", { name: /روغن تست/ }).click();
+  await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
+  await expect(page.locator(".invoice-simple-row[data-simple-line='1']")).toContainText("روغن تست");
+  await expect(page.locator(".invoice-simple-row[data-simple-line='0']")).toContainText("کالای تست");
+  await expect(simpleAdd).toBeDisabled();
+  await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".invoice-line")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-count-desktop")).toContainText("۲ قلم کالا");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.locator(".invoice-simple-add").evaluate((element) => {
+    const panel = element.closest(".invoice-products-panel")!.getBoundingClientRect();
+    const action = element.getBoundingClientRect();
+    const button = element.querySelector("button")!.getBoundingClientRect();
+    return {
+      insidePanel: button.left >= panel.left - 1 && button.right <= panel.right + 1,
+      fullWidth: Math.abs(button.width - action.width) <= 1,
+    };
+  })).toEqual({ insidePanel: true, fullWidth: true });
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  await expect(page.locator("[data-invoice-line]")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
+  await expect(page.getByRole("button", { name: "محصول ردیف 2", exact: true })).toContainText("روغن تست");
+  await page.getByRole("button", { name: "نمایش ساده" }).click();
+  await expect(page.locator(".invoice-simple-row[data-simple-line]")).toHaveCount(2);
+  await expect(page.locator(".invoice-simple-add").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
+});
+
 test("product image dialog follows light theme and shows the full product name without clipping", async ({ page }, testInfo) => {
   const longName = "باتری ۱۱ فوق‌العاده حرفه‌ای مدل جدید با بسته‌بندی ویژه و گارانتی طولانی برای آزمایش نمایش کامل نام محصول در مدال";
   const mobile = testInfo.project.name.includes("mobile");
@@ -262,6 +328,8 @@ test("product image dialog follows light theme and shows the full product name w
   await page.locator(".invoice-products-empty").getByRole("button", { name: "افزودن محصول" }).click();
   await page.getByRole("option").first().click();
   await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
+  await expect(page.locator(".invoice-simple-row[data-simple-line='0']")).toBeVisible();
+  await page.getByRole("button", { name: "ویرایش" }).click();
   await expect(page.locator("[data-invoice-line='0']")).toBeVisible();
   await page.locator(".invoice-line-media").first().click();
   const dialog = page.locator(".app-image-dialog");
@@ -354,6 +422,10 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await saleMode.click();
   await expect(page.locator(".invoice-count-desktop")).toContainText("۰ قلم کالا");
   await expect(page.locator("[data-invoice-line]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".invoice-simple-empty").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  await expect(page.getByRole("button", { name: "نمایش ساده" })).toHaveAttribute("aria-pressed", "false");
   const scannerToggle = page.getByRole("button", { name: "اسکنر فعال" });
   await expect(scannerToggle).toBeVisible();
   await expect(page.getByLabel("کد بارکد")).toBeEnabled();
@@ -472,6 +544,8 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(stepperGeometry.iconOffsetY).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "نمایش ساده" }).click();
   await expect(page.locator(".invoice-simple-head")).toBeVisible();
+  await expect(page.locator(".invoice-simple-add").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
+  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
   const simpleDesktop = await page.locator(".invoice-simple-row[data-simple-line='0']").evaluate((row) => {
     const boxes = Array.from(row.children).map((cell) => cell.getBoundingClientRect());
     const middle = (boxes[0].top + boxes[0].bottom) / 2;
@@ -589,6 +663,8 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
 
 test("hardware scan selects without changing stock and exports a real offline Persian PDF", async ({ page, context }) => {
   await seed(page);
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  await expect(page.getByLabel("کد بارکد")).toBeVisible();
   const before = await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open("tanzim-db-v2"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const count = (store: string) => new Promise<number>((resolve, reject) => { const request = database.transaction(store).objectStore(store).count(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
@@ -669,6 +745,7 @@ test("dashboard reports only confirmed invoice snapshots and states coverage", a
 
 test("receipt review creates an unknown purchase item once and only posts quantity after conversion", async ({ page }) => {
   await seed(page);
+  await page.getByRole("button", { name: "ویرایش" }).click();
   await page.route("**/api/invoices/ocr", route => json(route, { invoice_no: "42", lines: [
     { name_raw: "قطعه جدید", quantity: 3, unit_price: 25, matched_product_id: null },
   ] }));
