@@ -100,6 +100,55 @@ for _plan_id, _enabled in {"free": True, "starter": True, "personal": True, "pro
 # Prices are launch recommendations stored in IRR (the UI displays toman).
 # Checkout remains disabled until a payment provider is configured explicitly.
 
+YALDA_CAMPAIGN: dict[str, Any] = {
+    "id": "yalda-1405",
+    "title": "جشنواره ویژه شب یلدا",
+    "badge_prefix": "تخفیف یلدا",
+    "enabled": True,
+    "ends_at": datetime(2026, 12, 23, 20, 29, 59, tzinfo=timezone.utc),  # پایان ۲ دی ۱۴۰۵ (۲۳:۵۹:۵۹ تهران)
+    "discount_percent_by_plan": {
+        "personal": 68,  # پلاس (ماهانه)
+        "pro": 62,       # پرو
+        "vip": 62,       # بیزینس
+    },
+}
+
+
+def active_campaign(*, as_of: datetime | None = None) -> dict[str, Any] | None:
+    if not YALDA_CAMPAIGN.get("enabled"):
+        return None
+    now = as_of or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    ends_at = YALDA_CAMPAIGN["ends_at"]
+    if now >= ends_at:
+        return None
+    return YALDA_CAMPAIGN
+
+
+def campaign_offer_for_plan(
+    plan_id: str,
+    regular_toman: int | None,
+    *,
+    as_of: datetime | None = None,
+) -> dict[str, Any] | None:
+    campaign = active_campaign(as_of=as_of)
+    if campaign is None or not regular_toman or regular_toman <= 0:
+        return None
+    percent = campaign["discount_percent_by_plan"].get(plan_id)
+    if not percent or percent <= 0 or percent >= 100:
+        return None
+    discounted = int(round(regular_toman * (100 - percent) / 100, -2))
+    if discounted <= 0 or discounted >= regular_toman:
+        return None
+    return {
+        "campaign_id": campaign["id"],
+        "campaign_title": campaign["title"],
+        "discount_percent": int(percent),
+        "discounted_toman": discounted,
+        "ends_at": campaign["ends_at"],
+    }
+
 
 def subscription_expired(
     plan: str,

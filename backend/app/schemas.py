@@ -1049,6 +1049,11 @@ class PlanDefinitionOut(BaseModel):
     first_month_price_minor: int | None = None
     first_month_price_toman: int | None = None
     discount_percent: int | None = None
+    campaign_id: str | None = None
+    campaign_title: str | None = None
+    campaign_discount_percent: int | None = None
+    campaign_price_toman: int | None = None
+    campaign_ends_at: datetime | None = None
     currency: str
     duration: int | None = None
     duration_unit: Literal["day", "month", "year"] | None = None

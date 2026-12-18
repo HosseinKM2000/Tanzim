@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Industry, Store, StorePlanGrant, SubscriptionPlan, User
 from .tool_policy import industry_tool_policy
-from ..plans import PLAN_CATALOG, SUBSCRIPTION_CAPABILITIES, subscription_expired
+from ..plans import PLAN_CATALOG, SUBSCRIPTION_CAPABILITIES, campaign_offer_for_plan, subscription_expired
 from ..entitlements import CAPABILITY_REGISTRY, SUBSCRIPTION_CAPACITIES, validate_policy
 from .authorization_service import is_admin
 from .store_service import membership_for_store_context
@@ -63,6 +63,7 @@ def plan_payload(plan: SubscriptionPlan) -> dict[str, Any]:
         if price_toman and first_month_toman and first_month_toman < price_toman
         else None
     )
+    campaign = campaign_offer_for_plan(plan.id, price_toman)
     return {
         "id": plan.id,
         "name": plan.name,
@@ -72,6 +73,11 @@ def plan_payload(plan: SubscriptionPlan) -> dict[str, Any]:
         "first_month_price_minor": first_month_minor,
         "first_month_price_toman": first_month_toman,
         "discount_percent": discount_percent,
+        "campaign_id": campaign["campaign_id"] if campaign else None,
+        "campaign_title": campaign["campaign_title"] if campaign else None,
+        "campaign_discount_percent": campaign["discount_percent"] if campaign else None,
+        "campaign_price_toman": campaign["discounted_toman"] if campaign else None,
+        "campaign_ends_at": campaign["ends_at"] if campaign else None,
         "currency": plan.currency,
         "duration": plan.duration,
         "duration_unit": plan.duration_unit,

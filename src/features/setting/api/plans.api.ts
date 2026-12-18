@@ -21,9 +21,27 @@ export const createStorePlanGrant = (value: {
   reason: string; starts_at: string; ends_at: string;
 }) => apiFetch<StorePlanGrant>("/admin/grants", { method: "POST", json: value });
 
+export type ReservedGrantSummary = {
+  id: number;
+  plan_id: string;
+  plan_name: string;
+  starts_at: string;
+  ends_at: string;
+};
+
 export type CheckoutStatus = {
   gateway_ready: boolean;
   first_month_eligible: boolean;
+  campaign?: {
+    active: boolean;
+    id: string;
+    title: string;
+    ends_at: string;
+    discounts: Record<string, number>;
+  } | null;
+  active_paid_until?: string | null;
+  reserved_until?: string | null;
+  reserved_grants?: ReservedGrantSummary[];
 };
 
 export type PlanCheckoutResponse = {
@@ -42,6 +60,9 @@ export type PlanVerifyResponse = {
   plan_id: string;
   amount_toman: number;
   ref_code?: string | null;
+  reserved?: boolean;
+  starts_at?: string | null;
+  ends_at?: string | null;
 };
 
 export const getCheckoutStatus = () => apiFetch<CheckoutStatus>("/plans/checkout-status");

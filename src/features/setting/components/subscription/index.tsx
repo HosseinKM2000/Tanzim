@@ -132,7 +132,9 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
         if (res.verified) {
           setPaymentBanner({
             kind: "success",
-            text: `پرداخت با موفقیت تأیید شد.${res.ref_code ? ` (کد پیگیری: ${res.ref_code})` : ""}`,
+            text: res.reserved && res.starts_at
+              ? `پرداخت با موفقیت تأیید و اشتراک شما رزرو شد. فعال‌سازی خودکار از ${date(res.starts_at)}${res.ends_at ? ` تا ${date(res.ends_at)}` : ""}.${res.ref_code ? ` (کد پیگیری: ${res.ref_code})` : ""}`
+              : `پرداخت با موفقیت تأیید شد و اشتراک شما فعال گردید.${res.ref_code ? ` (کد پیگیری: ${res.ref_code})` : ""}`,
           });
           const refreshed = await entitlementService.verify();
           await queryClient.invalidateQueries({ queryKey: planKeys.all });
@@ -173,6 +175,9 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
 
   const plan = plans.data?.find((item) => item.id === current?.plan);
   const sortedPlans = sortPlansByPrice(plans.data ?? []);
+  const campaign = checkoutStatus.data?.campaign?.active ? checkoutStatus.data.campaign : null;
+  const reservedGrants = checkoutStatus.data?.reserved_grants ?? [];
+  const hasActivePaid = Boolean(checkoutStatus.data?.active_paid_until);
   const firstMonthEligible = checkoutStatus.data?.first_month_eligible === true && checkoutStatus.data.gateway_ready && user?.is_store_owner;
   const expired = access.status === "expired";
   const verifying = access.requiresOnlineVerification;
@@ -373,13 +378,47 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
           </Callout.Root>
         )}
       </Card>
+      {campaign ? (
+        <Callout.Root
+          color="crimson"
+          mt="5"
+          dir="rtl"
+          style={{
+            background: "linear-gradient(135deg, rgba(225, 29, 72, 0.10), rgba(16, 185, 129, 0.08))",
+            border: "1px solid rgba(225, 29, 72, 0.35)",
+          }}
+        >
+          <Callout.Text>
+            <strong>🍉 {campaign.title}: ۶۸٪ تخفیف روی پلن ماهانه (پلاس) و ۶۲٪ تخفیف روی بقیه پلن‌ها (پرو و بیزینس)!</strong>
+            {" "}اعتبار جشنواره تا {date(campaign.ends_at)} است.
+            {hasActivePaid
+              ? " اگر همین حالا اشتراک فعال دارید، خرید جدید شما به‌صورت خودکار رزرو شده و بلافاصله پس از پایان اشتراک فعلی فعال می‌شود."
+              : " کاربرانی که قبلاً اشتراک خریده‌اند نیز می‌توانند با همین تخفیف خرید کرده و اشتراک خود را برای پایان دوره فعلی رزرو کنند."}
+          </Callout.Text>
+        </Callout.Root>
+      ) : null}
+
+      {reservedGrants.length > 0 ? (
+        <Callout.Root color="green" mt="4" dir="rtl">
+          <Callout.Text>
+            <strong>اشتراک‌های رزروشده فروشگاه شما:</strong>{" "}
+            {reservedGrants.map((g) => `${g.plan_name} (از ${date(g.starts_at)} تا ${date(g.ends_at)})`).join("، ")}
+            {" — به‌صورت خودکار پس از پایان دوره قبل فعال می‌شوند."}
+          </Callout.Text>
+        </Callout.Root>
+      ) : null}
+
       <Box mt="6">
         <Flex justify="between" align="center" wrap="wrap" gap="3">
           <Box>
             <Text as="div" size="5" weight="bold">انتخاب و ارتقای طرح اشتراک</Text>
             <Text as="p" size="2" color="gray" mt="1">قابلیت‌های محلی پایه در طرح رایگان باقی می‌مانند؛ ارتقا برای ظرفیت، همگام‌سازی ابری و همکاری امن تیمی است.</Text>
           </Box>
-          {firstMonthEligible ? (
+          {campaign ? (
+            <Badge color="crimson" variant="solid" size="2">
+              🍉 تخفیف ویژه یلدا فعال است
+            </Badge>
+          ) : firstMonthEligible ? (
             <Badge color="crimson" variant="soft" size="2">
               🎉 تخفیف ویژه ماه اول برای خرید اول فعال است
             </Badge>
@@ -450,7 +489,14 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
             const isPaid = candidate.id !== "free";
             const isCurrent = current?.plan === candidate.id && !expired;
             const isPro = candidate.id === "pro";
+            const hasCampaignDiscount =
+              isPaid &&
+              candidate.campaign_price_toman != null &&
+              candidate.campaign_discount_percent != null &&
+              candidate.price_toman != null &&
+              candidate.campaign_price_toman < candidate.price_toman;
             const hasFirstMonthDiscount =
+              !hasCampaignDiscount &&
               firstMonthEligible &&
               isPaid &&
               candidate.first_month_price_toman != null &&
@@ -491,7 +537,11 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
                       <Text size="5" weight="bold">{candidate.name}</Text>
                       <Flex gap="1" align="center">
                         {isPro ? <Badge color="violet" variant="solid">محبوب‌ترین</Badge> : null}
-                        {hasFirstMonthDiscount && candidate.discount_percent ? (
+                        {hasCampaignDiscount ? (
+                          <Badge color="crimson" variant="solid">
+                            🍉 {fa.format(candidate.campaign_discount_percent!)}٪ تخفیف یلدا
+                          </Badge>
+                        ) : hasFirstMonthDiscount && candidate.discount_percent ? (
                           <Badge color="crimson" variant="soft">
                             {fa.format(candidate.discount_percent)}٪ تخفیف ماه اول
                           </Badge>
@@ -499,7 +549,25 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
                       </Flex>
                     </Flex>
 
-                    {hasFirstMonthDiscount ? (
+                    {hasCampaignDiscount ? (
+                      <Box mt="3">
+                        <Text as="div" size="2" color="gray" style={{ textDecoration: "line-through" }}>
+                          {fa.format(candidate.price_toman!)} تومان / ماه
+                        </Text>
+                        <Flex align="baseline" gap="1" mt="1">
+                          <Text size="7" weight="bold" color="crimson">
+                            {fa.format(candidate.campaign_price_toman!)}
+                          </Text>
+                          <Text size="2" weight="bold">تومان</Text>
+                          <Text size="1" color="gray">/ دوره ۳۰ روزه</Text>
+                        </Flex>
+                        <Text as="div" size="1" color="gray" mt="1">
+                          {hasActivePaid
+                            ? "رزرو خودکار برای پس از پایان اشتراک فعلی"
+                            : `ویژه جشنواره یلدا تا ${date(candidate.campaign_ends_at)}`}
+                        </Text>
+                      </Box>
+                    ) : hasFirstMonthDiscount ? (
                       <Box mt="3">
                         <Text as="div" size="2" color="gray" style={{ textDecoration: "line-through" }}>
                           {fa.format(candidate.price_toman!)} تومان / ماه
@@ -547,7 +615,13 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
                             void handleSelectPlan(candidate.id);
                           }}
                         >
-                          {current?.plan === candidate.id ? `تمدید ${candidate.name}` : `انتخاب ${candidate.name}`}
+                          {hasActivePaid && hasCampaignDiscount
+                            ? `رزرو ${candidate.name} (یلدا)`
+                            : hasCampaignDiscount
+                              ? `خرید ${candidate.name} با تخفیف یلدا`
+                              : current?.plan === candidate.id
+                                ? `تمدید ${candidate.name}`
+                                : `انتخاب ${candidate.name}`}
                         </Button>
                       ) : (
                         <Button size="3" className="w-full!" variant="soft" color="gray" disabled>
