@@ -8124,7 +8124,7 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
   .invoice-products-panel .invoice-line-top,
   .invoice-products-panel .invoice-line-bottom { display: contents; }
   .invoice-products-panel .invoice-line-handle { width: 2.5rem; height: 2.5rem; align-self: center; justify-self: center; }
-  .invoice-products-panel .invoice-line-index { align-self: center; justify-self: center; }
+  .invoice-products-panel .invoice-line-index { width: min(100%, 9rem); align-self: center; justify-self: center; }
   .invoice-products-panel .invoice-line-rule,
   .invoice-products-panel .invoice-line-divider { display: none; }
   .invoice-products-panel .invoice-line-media {
