@@ -80,7 +80,7 @@ _IMAGE_EXTENSIONS = {
     "image/avif": ".avif",
     "image/gif": ".gif",
 }
-_MAX_IMAGE_BYTES = 10 * 1024 * 1024
+_MAX_IMAGE_BYTES = 12 * 1024 * 1024
 _MINIMUM_CLIENT_DATA_SCHEMA = 2
 
 
@@ -1100,6 +1100,7 @@ async def _apply_product_operation(
                 item.deleted_at = accepted_at
                 item.is_hidden = True
                 item.image_url = None
+                item.media_asset_id = None
                 item.version = (item.version or 1) + 1
                 db.flush()
             else:

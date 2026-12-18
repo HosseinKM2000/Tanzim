@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildReviewRows, extractMockRows, normalizeImportDigits, normalizeImportText, summarizeReview } from "@/features/import-workflow/mock-ocr-domain";
+import { buildReviewRows, normalizeImportDigits, normalizeImportText, summarizeReview } from "@/features/import-workflow/product-import-domain";
 import { createProductInitialValues } from "@/features/app/inventory/form/product-form.initial";
 
 const product = (id: number, name: string) => ({ ...createProductInitialValues(), id, custom_label: name });
 
-describe("mock OCR import domain", () => {
+describe("OCR import review domain", () => {
   it("normalizes Persian and Arabic input without guessing currency", () => {
     expect(normalizeImportDigits("۱۲٣٬۴۵۶")).toBe("123٬456");
     expect(normalizeImportText("  كالا ي تست  ")).toBe("کالا ی تست");
@@ -62,10 +62,5 @@ describe("mock OCR import domain", () => {
     ];
     expect(buildReviewRows(source, inventory).map(row => row.state)).toEqual(["MATCHED", "INVALID", "INVALID"]);
     expect(buildReviewRows(source, inventory, new Set(["a"]))[1].state).toBe("MATCHED");
-  });
-
-  it("offers deterministic scenarios and an explicit failure", async () => {
-    await expect(extractMockRows("multiple")).resolves.toHaveLength(3);
-    await expect(extractMockRows("failure")).rejects.toThrow("استخراج آزمایشی");
   });
 });

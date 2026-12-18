@@ -3,7 +3,6 @@ import { toast } from "sonner";
 import { assertSyncAccountCurrent } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { buildInvoiceDocument, invoiceFileName } from "./invoice-document";
 import { createInvoicePdf } from "./invoice-pdf";
-import { currencyUnitLabel } from "@/shared/lib/currency";
 import type { Invoice } from "./types";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
@@ -29,12 +28,11 @@ export const invoiceOutput = {
     ]);
     const workbook = createWorkbook();
     const sheet = addWorksheet(workbook, "فاکتور");
-    const unitLabel = currencyUnitLabel();
     const rows = [
       [doc.typeLabel, doc.title, doc.reference, doc.postedAt, doc.counterparty ?? ""],
-      ["شرح کالا", "تعداد", "واحد", `قیمت واحد (${unitLabel})`, `جمع (${unitLabel})`],
+      ["شرح کالا", "تعداد", "واحد", `قیمت واحد (${doc.currencyLabel})`, `جمع (${doc.currencyLabel})`],
       ...doc.lines.map(line => [line.product, line.quantity, line.unit, line.unitPrice, line.total]),
-      [`جمع کل (${unitLabel})`, doc.total],
+      [`جمع کل (${doc.currencyLabel})`, doc.total],
     ];
     rows.forEach((row, i) => row.forEach((cell, j) => setCell(sheet, i + 1, j + 1, cell)));
     const bytes = await workbookToBytes(workbook);
@@ -75,8 +73,7 @@ export const invoiceOutput = {
     const frame = window.document.createElement("iframe"); frame.hidden = true; window.document.body.append(frame);
     const watermark = document.cancelled ? '<div class="watermark">باطل‌شده</div>' : "";
     const rows = document.lines.map((line) => `<tr><td>${escape(line.product)}</td><td>${number(line.quantity)} ${escape(line.unit)}</td><td>${number(line.unitPrice)}</td><td>${number(line.total)}</td></tr>`).join("");
-    const unitLabel = currencyUnitLabel();
-    frame.contentDocument!.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>@font-face{font-family:Vazirmatn;src:url('/fonts/vazirmatn/Vazirmatn-Variable.woff2')}@page{size:A4;margin:16mm}body{font-family:Vazirmatn;color:#172b38}.store{margin:0 0 6px;font-size:24px}table{width:100%;border-collapse:collapse}thead{display:table-header-group}th,td{padding:8px;border:1px solid #ccd7de;text-align:right;overflow-wrap:anywhere}.total{font-weight:700;margin-top:18px}.watermark{position:fixed;inset:40% 0;text-align:center;transform:rotate(-32deg);font-size:72px;color:#b4231830;font-weight:800}.local{color:#9a5a00}.brand-footer{margin-top:32px;padding-top:12px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b}</style></head><body>${watermark}<h2 class="store">${escape(document.storeName)}</h2><h1>${escape(document.typeLabel)}</h1><p>${escape(document.title)} — ${escape(document.postedAt)}</p><p>شناسه: ${escape(document.reference)}</p>${document.counterparty ? `<p>طرف حساب: ${escape(document.counterparty)}</p>` : ""}${document.localOnly ? '<p class="local">ذخیره‌شده روی این دستگاه</p>' : ""}<table><thead><tr><th>شرح کالا</th><th>تعداد</th><th>فی</th><th>مبلغ</th></tr></thead><tbody>${rows}</tbody></table><p class="total">جمع کل: ${number(document.total)} ${unitLabel}</p><footer class="brand-footer">صادرشده با تنظیم — tanzimapp.ir</footer></body></html>`);
+    frame.contentDocument!.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>@font-face{font-family:Vazirmatn;src:url('/fonts/vazirmatn/Vazirmatn-Variable.woff2')}@page{size:A4;margin:16mm}body{font-family:Vazirmatn;color:#172b38}.store{margin:0 0 6px;font-size:24px}table{width:100%;border-collapse:collapse}thead{display:table-header-group}th,td{padding:8px;border:1px solid #ccd7de;text-align:right;overflow-wrap:anywhere}.total{font-weight:700;margin-top:18px}.watermark{position:fixed;inset:40% 0;text-align:center;transform:rotate(-32deg);font-size:72px;color:#b4231830;font-weight:800}.local{color:#9a5a00}.brand-footer{margin-top:32px;padding-top:12px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b}</style></head><body>${watermark}<h2 class="store">${escape(document.storeName)}</h2><h1>${escape(document.typeLabel)}</h1><p>${escape(document.title)} — ${escape(document.postedAt)}</p><p>شناسه: ${escape(document.reference)}</p>${document.counterparty ? `<p>طرف حساب: ${escape(document.counterparty)}</p>` : ""}${document.localOnly ? '<p class="local">ذخیره‌شده روی این دستگاه</p>' : ""}<table><thead><tr><th>شرح کالا</th><th>تعداد</th><th>فی</th><th>مبلغ</th></tr></thead><tbody>${rows}</tbody></table><p class="total">جمع کل: ${number(document.total)} تومان</p><footer class="brand-footer">صادرشده با تنظیم — tanzimapp.ir</footer></body></html>`);
     frame.contentDocument!.close(); assertSyncAccountCurrent(document.account);
     frame.contentWindow?.addEventListener("afterprint", () => frame.remove(), { once: true });
     setTimeout(() => { frame.contentWindow?.focus(); frame.contentWindow?.print(); }, 100);

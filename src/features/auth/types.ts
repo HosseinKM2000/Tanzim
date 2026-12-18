@@ -28,6 +28,7 @@ export type User = {
   store_currency_unit?: "toman" | "rial" | null;
   store_policy_version?: number | null;
   store_policy_changed_at?: string | null;
+  price_display_unit?: "TOMAN" | "RIAL";
 };
 
 export type AdminUser = User & {

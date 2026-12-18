@@ -22,6 +22,7 @@ type ConfirmDialogProps = {
   variant?: ConfirmVariant;
   loading?: boolean;
   disabled?: boolean;
+  restoreFocusOnClose?: boolean;
   onConfirm: () => void;
 };
 
@@ -49,6 +50,7 @@ export function ConfirmDialog({
   variant = "warning",
   loading = false,
   disabled = false,
+  restoreFocusOnClose = true,
   onConfirm,
 }: ConfirmDialogProps) {
   return (
@@ -63,6 +65,9 @@ export function ConfirmDialog({
         maxWidth="460px"
         className="action-confirm-dialog"
         data-variant={variant}
+        onCloseAutoFocus={(event) => {
+          if (!restoreFocusOnClose) event.preventDefault();
+        }}
       >
         <Box className="action-confirm-icon" aria-hidden="true">
           {icon ?? defaultIcons[variant]}

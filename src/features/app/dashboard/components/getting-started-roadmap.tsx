@@ -115,7 +115,7 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
             : "مراحل باقی‌مانده را تکمیل کنید تا تمام گزارش‌ها و امکانات مجموعه آماده شوند."}</p>
         </div>
         <div className="getting-started__header-actions">
-          <button type="button" className="getting-started__guide" onClick={() => startGuidedTour()}><Play size={16} />راهنمای تعاملی</button>
+          <button type="button" className="getting-started__guide" onClick={() => startGuidedTour("app-overview")}><Play size={16} />راهنمای تعاملی</button>
           <span className="getting-started__count">{roadmap.completedCount.toLocaleString("fa-IR")} از {roadmap.totalCount.toLocaleString("fa-IR")}</span>
         </div>
       </header>
@@ -142,7 +142,7 @@ export function GettingStartedRoadmap({ stats }: { stats?: DashboardStats }) {
       <footer className="getting-started__footer">
         <button type="button" onClick={() => setPrefs(writeRoadmapPrefs({ dismissed: true }, userId, storeId))}><X size={18} />بستن</button>
         <button type="button" onClick={() => setPrefs(writeRoadmapPrefs({ collapsed: !prefs.collapsed }, userId, storeId))}><Clock3 size={18} />{prefs.collapsed ? "نمایش مراحل" : "بعداً انجام می‌دهم"}</button>
-        <button type="button" className="getting-started__help" onClick={() => startGuidedTour()}><BookOpen size={18} />مشاهده راهنما</button>
+        <button type="button" className="getting-started__help" onClick={() => startGuidedTour("app-overview")}><BookOpen size={18} />اجرای دوباره راهنما</button>
       </footer>
     </section>
   );

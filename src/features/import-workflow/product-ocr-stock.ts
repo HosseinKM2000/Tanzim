@@ -5,7 +5,7 @@ import { inventoryService } from "@/features/app/inventory/services/inventory-se
 import type { ProductInput } from "@/features/app/inventory/types";
 import { accessState } from "@/shared/access/access-state";
 import { assertSyncAccountCurrent, type SyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
-import type { ReviewRow, StockDirection } from "./mock-ocr-domain";
+import type { ReviewRow, StockDirection } from "./product-import-domain";
 
 export type OcrStockOptions = { direction: StockDirection; updatePrices: boolean };
 

@@ -162,7 +162,11 @@ def attach_store_context(db: Session, user: User) -> StoreContext | None:
     user.credentials_notice_viewed = context.membership.credentials_notice_viewed_at is not None
     user.membership_authorization_checked_at = context.membership.authorization_checked_at
     user.store_operating_mode = context.store.operating_mode
-    user.store_currency_unit = context.store.currency_unit or "toman"
+    resolved_unit = "RIAL" if (
+        getattr(context.store, "price_display_unit", None) == "RIAL"
+    ) else "TOMAN"
+    user.price_display_unit = resolved_unit
+    user.store_currency_unit = "rial" if resolved_unit == "RIAL" else "toman"
     user.store_policy_version = context.store.policy_version
     user.store_policy_changed_at = context.store.policy_changed_at
     # `data_owner_id` remains a legacy wire/write compatibility value only.

@@ -136,6 +136,9 @@ class User(Base):
 
 class Store(Base):
     __tablename__ = "stores"
+    __table_args__ = (
+        CheckConstraint("price_display_unit IN ('TOMAN', 'RIAL')", name="ck_stores_price_display_unit"),
+    )
 
     id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True)
     name: Mapped[str] = mapped_column(String(160))
@@ -150,7 +153,11 @@ class Store(Base):
         ForeignKey("industries.id", ondelete="RESTRICT"), nullable=True, index=True
     )
     operating_mode: Mapped[str] = mapped_column(String(10), default="solo")
+    # Legacy alias kept in sync for backward compatibility with v0.13.5 clients/schema.
     currency_unit: Mapped[str] = mapped_column(String(10), default="toman", server_default="toman")
+    # Existing operational amounts are canonically stored in toman.  This is
+    # only the store-wide input/display preference; it never reinterprets data.
+    price_display_unit: Mapped[str] = mapped_column(String(10), default="TOMAN", server_default="TOMAN")
     taxonomy_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     taxonomy_adopted_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
     taxonomy_adopted_by_user_id: Mapped[int | None] = mapped_column(

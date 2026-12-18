@@ -19,7 +19,7 @@ export function PageGuide({ section, sectionTo, title, description, icon: Icon, 
   const SectionIcon = sectionTo === "/setting" ? GearIcon : sectionTo === "/tools" ? CubeIcon : PersonIcon;
 
   return (
-    <header className="page-guide" dir="rtl" data-root={root} data-section={sectionTo.slice(1)}>
+    <header className="page-guide" dir="rtl" data-root={root} data-section={sectionTo.slice(1)} data-spotlight-id="page-guide">
       <div className="page-guide-heading">
         <span className="page-guide-page-icon" aria-hidden="true"><Icon width="22" height="22" /></span>
         <div className="page-guide-title-row">

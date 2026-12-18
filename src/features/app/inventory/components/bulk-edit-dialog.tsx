@@ -30,6 +30,7 @@ import {
   captureSyncAccountContext,
 } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { useCurrencyLabel } from "@/shared/lib/currency";
+import { canonicalToDisplay } from "@/shared/lib/money/money";
 
 type Props = {
   open: boolean;
@@ -221,8 +222,8 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
                 </Text>
                 {pricePreview.samples.map((s) => (
                   <Text as="div" size="1" color="gray" key={s.id} mt="1">
-                    {s.name}: {s.current.toLocaleString("fa-IR")} ←{" "}
-                    <strong className="text-emerald-700 dark:text-emerald-400">{s.next.toLocaleString("fa-IR")} {currencyLabel}</strong>
+                    {s.name}: {canonicalToDisplay(s.current).toLocaleString("fa-IR")} ←{" "}
+                    <strong className="text-emerald-700 dark:text-emerald-400">{canonicalToDisplay(s.next).toLocaleString("fa-IR")} {currencyLabel}</strong>
                   </Text>
                 ))}
               </Box>

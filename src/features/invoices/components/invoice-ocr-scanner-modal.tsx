@@ -9,6 +9,7 @@ import {
 } from "../invoice-ocr.service";
 import { Button } from "@/shared/ui/button/button";
 import { useCurrencyLabel } from "@/shared/lib/currency";
+import { canonicalToDisplay } from "@/shared/lib/money/money";
 import { Badge, Box, Dialog, Flex, Heading, IconButton, Text } from "@radix-ui/themes";
 import {
   AlertCircle,
@@ -74,7 +75,7 @@ export function InvoiceOcrScannerModal({
 
   const currencyLabel = useCurrencyLabel();
   const numberFormatter = new Intl.NumberFormat("fa-IR");
-  const formatToman = (val: number) => `${numberFormatter.format(Math.round(val))} ${currencyLabel}`;
+  const formatToman = (val: number) => `${numberFormatter.format(canonicalToDisplay(Math.round(val)))} ${currencyLabel}`;
 
   const resetState = () => {
     setPhase("upload");

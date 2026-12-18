@@ -1,5 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { accessState } from "@/shared/access/access-state";
+import {
+  canonicalToDisplay,
+  priceDisplayUnit,
+  priceUnitLabel,
+  type PriceDisplayUnit,
+} from "@/shared/lib/money/money";
 
 export type StoreCurrencyUnit = "toman" | "rial";
 
@@ -9,15 +15,19 @@ export const STORE_CURRENCY_OPTIONS: Array<{ value: StoreCurrencyUnit; label: st
 ];
 
 export function normalizeStoreCurrencyUnit(value?: string | null): StoreCurrencyUnit {
-  return value === "rial" ? "rial" : "toman";
+  return value === "rial" || value === "RIAL" ? "rial" : "toman";
+}
+
+function toDisplayUnit(unit: StoreCurrencyUnit): PriceDisplayUnit {
+  return unit === "rial" ? "RIAL" : "TOMAN";
 }
 
 export function getStoreCurrencyUnit(): StoreCurrencyUnit {
-  return normalizeStoreCurrencyUnit(accessState.user()?.store_currency_unit);
+  return priceDisplayUnit() === "RIAL" ? "rial" : "toman";
 }
 
 export function currencyUnitLabel(unit: StoreCurrencyUnit = getStoreCurrencyUnit()): string {
-  return unit === "rial" ? "ریال" : "تومان";
+  return priceUnitLabel(toDisplayUnit(unit));
 }
 
 export function formatMoney(
@@ -25,7 +35,8 @@ export function formatMoney(
   unit: StoreCurrencyUnit = getStoreCurrencyUnit(),
   locale: string = "fa-IR",
 ): string {
-  return `${value.toLocaleString(locale)} ${currencyUnitLabel(unit)}`;
+  const displayUnit = toDisplayUnit(unit);
+  return `${canonicalToDisplay(value, displayUnit).toLocaleString(locale)} ${priceUnitLabel(displayUnit)}`;
 }
 
 export function useStoreCurrencyUnit(): StoreCurrencyUnit {

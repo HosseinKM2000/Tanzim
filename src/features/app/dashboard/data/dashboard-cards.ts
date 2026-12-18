@@ -1,7 +1,7 @@
 import type { DashboardStats } from "../types";
-import { currencyUnitLabel } from "@/shared/lib/currency";
 import { Boxes, ChartNoAxesCombined, CircleHelp, CirclePlus, CircleX, EyeOff, FileChartColumn, Gem, ImageOff, TrendingDown, TriangleAlert, WalletCards, Zap } from "lucide-react";
 import type { ElementType } from "react";
+import { formatMoney } from "@/shared/lib/money/money";
 
 type DashboardCard = {
   id: string;
@@ -41,7 +41,7 @@ export const dashboardCards: DashboardCard[] = [
   { id: "invoice-reports", to: "/dashboard/reports", label: "گزارش خرید و فروش", value: () => "فاکتورهای قطعی", icon: FileChartColumn, color: "cyan" as const, permission: "invoices.view", capabilities: ["invoices.purchase", "invoices.sale"] },
   { id: "financial", to: "/dashboard/financial", label: "تحلیل مالی موجودی", value: () => "ارزش و سود بالقوه", icon: ChartNoAxesCombined, color: "green" as const, permission: "finance.view" },
   { id: "highest-value", to: "/dashboard/products/highest-value", label: "ارزشمندترین‌ها", value: (s: DashboardStats) => `${s.valuedProductsCount.toLocaleString("fa-IR")} محصول`, icon: Gem, color: "green" as const },
-  { id: "inventory-value", to: "/dashboard/products/inventory-value", label: "ارزش موجودی", value: (s: DashboardStats) => `${s.inventoryValue.toLocaleString("fa-IR")} ${currencyUnitLabel()}`, icon: WalletCards, color: "green" as const },
+  { id: "inventory-value", to: "/dashboard/products/inventory-value", label: "ارزش موجودی", value: (s: DashboardStats) => formatMoney(s.inventoryValue), icon: WalletCards, color: "green" as const },
   { id: "unclassified", to: "/dashboard/products/unclassified", label: "محصولات بدون دسته یا برچسب", value: (s: DashboardStats) => s.missingClassificationCount.toLocaleString("fa-IR"), icon: CircleHelp, color: "amber" as const },
   { id: "no-image", to: "/dashboard/products/no-image", label: "بدون تصویر", value: (s: DashboardStats) => s.noImageCount.toLocaleString("fa-IR"), icon: ImageOff, color: "orange" as const },
   { id: "today", to: "/dashboard/products/today", label: "محصولات افزوده‌شده امروز", value: (s: DashboardStats) => s.addedTodayCount.toLocaleString("fa-IR"), icon: CirclePlus, color: "cyan" as const },

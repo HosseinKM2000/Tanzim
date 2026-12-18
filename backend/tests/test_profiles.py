@@ -29,6 +29,29 @@ def test_multi_profile_requires_subscription_unless_unlocked_and_caps_at_3():
         _run_multi_profile_flow(client)
 
 
+def test_owner_can_change_price_display_unit_without_rewriting_amounts():
+    with TestClient(app, raise_server_exceptions=True) as client:
+        auth = _signup(client, "currency_owner", "09125553300")
+        headers = {
+            "Authorization": f"Bearer {auth['access_token']}",
+            "X-Device-Fingerprint": "dev-currency_owner",
+        }
+        assert auth["user"]["price_display_unit"] == "TOMAN"
+        changed = client.patch(
+            "/api/profiles/active/price-display-unit",
+            headers=headers,
+            json={"price_display_unit": "RIAL"},
+        )
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["price_display_unit"] == "RIAL"
+        invalid = client.patch(
+            "/api/profiles/active/price-display-unit",
+            headers=headers,
+            json={"price_display_unit": "USD"},
+        )
+        assert invalid.status_code == 422
+
+
 def _run_multi_profile_flow(client: TestClient):
     auth = _signup(client, "multiprof_free", "09125551100")
     headers = {

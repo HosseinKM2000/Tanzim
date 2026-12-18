@@ -129,7 +129,17 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await seed(page);
   await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
   await page.reload();
-  await page.getByRole("button", { name: "افزودن ردیف جدید" }).click();
+  await expect(page.getByRole("button", { name: "اسکنر فعال" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "اسکن بارکد با دوربین" })).toBeVisible();
+  await page.locator(".invoice-products-empty").getByRole("button", { name: "افزودن محصول" }).click();
+  const mobilePicker = await page.getByRole("dialog", { name: "انتخاب محصولات" }).boundingBox();
+  expect(mobilePicker).not.toBeNull();
+  expect(mobilePicker!.width).toBeGreaterThanOrEqual(640);
+  expect(mobilePicker!.height).toBeGreaterThanOrEqual(910);
+  await page.getByRole("button", { name: "لغو", exact: true }).click();
+  await page.locator(".invoice-products-empty").getByRole("button", { name: "افزودن محصول" }).click();
+  await page.getByRole("option", { name: /کالای تست/ }).click();
+  await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   const firstLine = page.locator("[data-invoice-line='0']");
   const summary = page.locator(".invoice-summary-card");
@@ -153,7 +163,85 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
     const submit = await summary.getByRole("button", { name: "بررسی و ثبت قطعی" }).boundingBox();
     expect(totals).not.toBeNull();
     expect(submit!.y).toBeGreaterThanOrEqual(totals!.y + totals!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    const stackedCard = await firstLine.evaluate((line) => {
+      const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+      const media = box(".invoice-line-media");
+      const index = box(".invoice-line-index");
+      const product = box(".invoice-line-product");
+      const description = box(".invoice-scan-review input");
+      const priceInput = box(".invoice-price-control input");
+      const total = box(".invoice-line-total");
+      const remove = box(".invoice-line-delete");
+      const toggle = box(".invoice-line-collapse");
+      return {
+        mediaMatchesFieldsWidth: Math.abs(media.width - product.width) <= 1 && Math.abs(media.left - product.left) <= 1 && Math.abs(media.right - product.right) <= 1,
+        mediaAboveAllFields: media.bottom <= product.top + 1 && media.bottom <= box(".invoice-line-quantity-group").top + 1,
+        indexBadgeOnImageTopRight: index.width < media.width / 3 && index.top >= media.top && index.bottom <= media.bottom
+          && index.right <= media.right + 1 && media.right - index.right <= 16 && media.right - index.left < media.width / 2,
+        collapseToggleOnImageTopLeft: toggle.width >= 26 && Math.abs(toggle.width - toggle.height) <= 1
+          && toggle.top >= media.top && toggle.top - media.top <= 16 && toggle.left >= media.left && toggle.left - media.left <= 16
+          && toggle.right < index.left + 1,
+        descriptionFieldTaller: description.height >= 76 && description.height >= priceInput.height + 24,
+        deleteFullWidthAtBottom: remove.top >= total.bottom - 1 && remove.bottom > total.bottom
+          && Math.abs(remove.width - product.width) <= 1 && Math.abs(remove.left - product.left) <= 1 && remove.height >= 40,
+      };
+    });
+    expect(stackedCard).toEqual({
+      mediaMatchesFieldsWidth: true,
+      mediaAboveAllFields: true,
+      indexBadgeOnImageTopRight: true,
+      collapseToggleOnImageTopLeft: true,
+      descriptionFieldTaller: true,
+      deleteFullWidthAtBottom: true,
+    });
   }
+  await page.getByLabel("تعداد ردیف 1").fill("2");
+  await page.getByLabel("قیمت ردیف 1").fill("1225000");
+  await page.getByRole("button", { name: "نمایش ساده" }).click();
+  await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".invoice-line")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  const simpleRow = page.locator(".invoice-simple-row[data-simple-line='0']");
+  await expect(simpleRow).toBeVisible();
+  const simpleCells = await simpleRow.evaluate((row) => Array.from(row.children).map((cell) => (cell.textContent ?? "").trim()));
+  const asciiDigits = (value: string) => value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/٬/g, ",");
+  expect(simpleCells).toHaveLength(4);
+  expect(simpleCells[0]).toBe("کالای تست");
+  expect(asciiDigits(simpleCells[1])).toMatch(/^2\s/);
+  expect(asciiDigits(simpleCells[2])).toMatch(/^1,225,000\s/);
+  expect(asciiDigits(simpleCells[3])).toMatch(/^2,450,000\s/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  await expect(firstLine).toBeVisible();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("1,225,000");
+  const expandedMobileHeight = await firstLine.evaluate((line) => line.getBoundingClientRect().height);
+  await page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" }).click();
+  await expect(firstLine).toHaveAttribute("data-collapsed", "true");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveCount(0);
+  await expect(firstLine.locator(".invoice-line-collapsed-name")).toHaveText("کالای تست");
+  const collapsedMobile = await firstLine.evaluate((line) => {
+    const box = line.getBoundingClientRect();
+    const total = line.querySelector<HTMLElement>(".invoice-line-collapsed-total")!.getBoundingClientRect();
+    const toggle = line.querySelector<HTMLElement>(".invoice-line-collapse")!.getBoundingClientRect();
+    return {
+      height: box.height,
+      totalInside: total.width > 0 && total.left >= box.left && total.right <= box.right + 1,
+      toggleInside: toggle.left >= box.left && toggle.right <= box.right + 1,
+      totalText: line.querySelector<HTMLElement>(".invoice-line-collapsed-total")!.textContent ?? "",
+    };
+  });
+  expect(collapsedMobile.height).toBeLessThan(expandedMobileHeight * 0.3);
+  expect(collapsedMobile.totalInside).toBe(true);
+  expect(collapsedMobile.toggleInside).toBe(true);
+  expect(collapsedMobile.totalText.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/٬/g, ",")).toMatch(/^2,450,000\s/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" }).click();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("1,225,000");
+  await expect(page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "true");
+  expect(Math.abs((await firstLine.evaluate((line) => line.getBoundingClientRect().height)) - expandedMobileHeight)).toBeLessThanOrEqual(1);
+  await page.getByLabel("قیمت ردیف 1").fill("900");
   const title = page.getByLabel("عنوان فاکتور");
   await title.fill("پیش‌نویس آزمایشی");
   await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
@@ -195,7 +283,103 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   const saleMode = page.getByRole("button", { name: "فروش", exact: true });
   await expect(saleMode).toBeEnabled();
   await saleMode.click();
-  await expect(page.locator(".invoice-count-desktop")).toContainText("قلم کالا");
+  await expect(page.locator(".invoice-count-desktop")).toContainText("۰ قلم کالا");
+  await expect(page.locator("[data-invoice-line]")).toHaveCount(0);
+  const scannerToggle = page.getByRole("button", { name: "اسکنر فعال" });
+  await expect(scannerToggle).toBeVisible();
+  await expect(page.getByLabel("کد بارکد")).toBeEnabled();
+  await scannerToggle.click();
+  await expect(page.getByRole("button", { name: "فعال‌کردن اسکنر" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByLabel("کد بارکد")).toBeDisabled();
+  await page.getByRole("button", { name: "فعال‌کردن اسکنر" }).click();
+  await page.locator(".invoice-products-empty").getByRole("button", { name: "افزودن محصول" }).click();
+  const desktopPicker = await page.getByRole("dialog", { name: "انتخاب محصولات" }).boundingBox();
+  expect(desktopPicker).not.toBeNull();
+  expect(desktopPicker!.width).toBeLessThan(800);
+  expect(desktopPicker!.height).toBeLessThan(800);
+  expect(Math.abs(desktopPicker!.x + desktopPicker!.width / 2 - 1667 / 2)).toBeLessThanOrEqual(10);
+  await expect(page.getByRole("searchbox", { name: "جست‌وجوی محصول" })).not.toBeFocused();
+  await page.getByRole("option", { name: /کالای تست/ }).click();
+  await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  await page.getByLabel("قیمت ردیف 1").fill("1250000");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("1,250,000");
+  await page.getByLabel("قیمت ردیف 1").fill("900");
+  await page.setViewportSize({ width: 1384, height: 768 });
+  const productCardLayout = await page.locator("[data-invoice-line='0']").evaluate((line) => {
+    const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+    const topRow = line.querySelector<HTMLElement>(".invoice-line-top")!;
+    const bottomRow = line.querySelector<HTMLElement>(".invoice-line-bottom")!;
+    const media = line.querySelector<HTMLElement>(".invoice-line-media")!;
+    const index = box(".invoice-line-index");
+    const product = box(".invoice-line-product");
+    const quantity = box(".invoice-line-quantity");
+    const unit = box(".invoice-line-unit");
+    const price = box(".invoice-line-price");
+    const mediaBox = box(".invoice-line-media");
+    const descriptionBox = box(".invoice-scan-review");
+    const total = box(".invoice-line-total");
+    const divider = box(".invoice-line-divider");
+    const remove = box(".invoice-line-delete");
+    const rightOf = (first: DOMRect, second: DOMRect) => first.left >= second.right - 1;
+    const centerY = (item: DOMRect) => item.top + item.height / 2;
+    const topCenter = centerY(product);
+    return {
+      cardHeight: line.getBoundingClientRect().height,
+      topAreas: getComputedStyle(topRow).gridTemplateAreas,
+      bottomAreas: getComputedStyle(bottomRow).gridTemplateAreas,
+      mediaDisplay: getComputedStyle(media).display,
+      hasDragHandle: Boolean(line.querySelector(".invoice-line-handle")),
+      mediaPlaceholderIcon: Boolean(line.querySelector(".invoice-line-media > svg")),
+      indexLabel: line.querySelector(".invoice-line-index")?.textContent?.trim() ?? "",
+      totalHasLabel: line.querySelector(".invoice-line-total")?.textContent?.includes("قیمت کل") ?? false,
+      priceHasUnitLabel: line.querySelector(".invoice-line-price > span")?.textContent?.includes("قیمت هر واحد") ?? false,
+      topRowSingleLine: [index, product, unit, price, mediaBox].every((item) => Math.abs(centerY(item) - topCenter) <= 6),
+      bottomRowBelowTop: Math.min(descriptionBox.top, total.top, remove.top) >= Math.max(product.bottom, quantity.bottom, price.bottom) - 1,
+      mediaInTopRowOnly: mediaBox.top <= product.top + 1 && mediaBox.bottom <= descriptionBox.top + 1,
+      topRowOrder: rightOf(index, product) && rightOf(product, quantity) && rightOf(quantity, unit) && rightOf(unit, price) && rightOf(price, mediaBox),
+      bottomRowOrder: rightOf(descriptionBox, total) && rightOf(total, divider) && rightOf(divider, remove),
+      deleteAtBottomLeft: rightOf(total, remove) && remove.top >= product.bottom - 1,
+    };
+  });
+  expect(productCardLayout.topAreas).not.toContain("handle");
+  for (const area of ["index", "product", "quantity", "price", "media"]) expect(productCardLayout.topAreas).toContain(area);
+  for (const area of ["description", "total", "delete"]) expect(productCardLayout.bottomAreas).toContain(area);
+  expect(productCardLayout.indexLabel).toBe("ردیف ۱");
+  expect(productCardLayout.totalHasLabel).toBe(true);
+  expect(productCardLayout.priceHasUnitLabel).toBe(true);
+  expect(productCardLayout.cardHeight).toBeLessThan(250);
+  expect(productCardLayout).toMatchObject({
+    mediaDisplay: "grid",
+    hasDragHandle: false,
+    mediaPlaceholderIcon: true,
+    topRowSingleLine: true,
+    bottomRowBelowTop: true,
+    mediaInTopRowOnly: true,
+    topRowOrder: true,
+    bottomRowOrder: true,
+    deleteAtBottomLeft: true,
+  });
+  const controlGeometry = await page.locator("[data-invoice-line='0']").evaluate((line) => {
+    const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+    const quantity = box(".invoice-line-quantity");
+    const stepper = box(".invoice-stepper");
+    const unit = box(".invoice-line-unit");
+    const unitInput = box(".invoice-line-unit select");
+    const price = box(".invoice-line-price");
+    const priceInput = box(".invoice-line-price input");
+    const contained = (parent: DOMRect, child: DOMRect) => child.left >= parent.left - 1 && child.right <= parent.right + 1;
+    const separated = (first: DOMRect, second: DOMRect) => first.right <= second.left + 1 || second.right <= first.left + 1;
+    return {
+      stepperContained: contained(quantity, stepper),
+      unitContained: contained(unit, unitInput),
+      priceContained: contained(price, priceInput),
+      quantityUnitSeparated: separated(stepper, unitInput),
+      unitPriceSeparated: separated(unitInput, priceInput),
+    };
+  });
+  expect(controlGeometry).toEqual({ stepperContained: true, unitContained: true, priceContained: true, quantityUnitSeparated: true, unitPriceSeparated: true });
   const stepperGeometry = await page.getByRole("button", { name: "یک واحد بیشتر برای ردیف 1" }).evaluate((button) => {
     const input = button.parentElement?.querySelector("input");
     const icon = button.querySelector("svg");
@@ -217,9 +401,105 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(Math.abs(stepperGeometry.controlHeight - stepperGeometry.inputHeight)).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetX).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetY).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "نمایش ساده" }).click();
+  await expect(page.locator(".invoice-simple-head")).toBeVisible();
+  const simpleDesktop = await page.locator(".invoice-simple-row[data-simple-line='0']").evaluate((row) => {
+    const boxes = Array.from(row.children).map((cell) => cell.getBoundingClientRect());
+    const middle = (boxes[0].top + boxes[0].bottom) / 2;
+    return {
+      columns: boxes.length,
+      descendingRtl: boxes.every((box, index) => index === 0 || box.right <= boxes[index - 1].right + 1),
+      sameLine: boxes.every((box) => Math.abs((box.top + box.bottom) / 2 - middle) <= 3),
+      fullCardHidden: document.querySelectorAll(".invoice-line").length === 0,
+      toolbarHidden: !document.querySelector(".invoice-products-toolbar"),
+    };
+  });
+  expect(simpleDesktop).toEqual({ columns: 4, descendingRtl: true, sameLine: true, fullCardHidden: true, toolbarHidden: true });
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  const desktopLine = page.locator("[data-invoice-line='0']");
+  await expect(desktopLine).toBeVisible();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  const expandedDesktopHeight = await desktopLine.evaluate((line) => line.getBoundingClientRect().height);
+  const desktopToggle = await page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" }).evaluate((button) => {
+    const buttonBox = button.getBoundingClientRect();
+    const card = button.closest<HTMLElement>(".invoice-line")!.getBoundingClientRect();
+    return { width: buttonBox.width, inside: buttonBox.left >= card.left && buttonBox.right <= card.right && buttonBox.top >= card.top && buttonBox.bottom <= card.bottom };
+  });
+  expect(desktopToggle.width).toBeGreaterThanOrEqual(30);
+  expect(desktopToggle.inside).toBe(true);
+  await page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" }).click();
+  await expect(desktopLine).toHaveAttribute("data-collapsed", "true");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveCount(0);
+  await expect(desktopLine.locator(".invoice-line-collapsed-name")).toHaveText("کالای تست");
+  const collapsedDesktop = await desktopLine.evaluate((line) => {
+    const box = line.getBoundingClientRect();
+    const row = line.querySelector<HTMLElement>(".invoice-line-collapsed")!;
+    const total = line.querySelector<HTMLElement>(".invoice-line-collapsed-total")!.getBoundingClientRect();
+    return {
+      height: box.height,
+      singleRow: row.getBoundingClientRect().height < 56,
+      totalInside: total.width > 0 && total.left >= box.left && total.right <= box.right + 1,
+    };
+  });
+  expect(collapsedDesktop.height).toBeLessThan(expandedDesktopHeight * 0.6);
+  expect(collapsedDesktop.singleRow).toBe(true);
+  expect(collapsedDesktop.totalInside).toBe(true);
+  await expect(page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "بزرگ‌کردن کارت ردیف 1" }).click();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  await expect(page.getByRole("button", { name: "کوچک‌کردن کارت ردیف 1" })).toHaveAttribute("aria-expanded", "true");
+  expect(Math.abs((await desktopLine.evaluate((line) => line.getBoundingClientRect().height)) - expandedDesktopHeight)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "نمایش تصویر کالای تست" }).click();
+  await expect(page.getByRole("heading", { name: "تصویر کالای تست" })).toBeVisible();
+  const previewGeometry = await page.locator(".app-image-dialog").evaluate((dialog) => {
+    const image = dialog.querySelector("img")!;
+    const body = dialog.querySelector(".app-image-dialog-body")!;
+    const frame = dialog.querySelector(".app-image-dialog-frame")!;
+    const dialogBox = dialog.getBoundingClientRect();
+    const imageBox = image.getBoundingClientRect();
+    return {
+      width: dialog.offsetWidth,
+      height: dialog.offsetHeight,
+      imageHeight: image.offsetHeight,
+      viewportHeight: window.innerHeight,
+      bodyPadding: parseFloat(getComputedStyle(body).paddingLeft),
+      framePadding: parseFloat(getComputedStyle(frame).paddingLeft),
+      hasHeader: Boolean(dialog.querySelector(".app-image-dialog-header")),
+      hasVisibleTitle: Boolean(dialog.querySelector(".rt-Heading")?.textContent?.includes("تصویر")),
+      imageHorizontalInset: Math.min(imageBox.left - dialogBox.left, dialogBox.right - imageBox.right),
+      imageBottomInset: dialogBox.bottom - imageBox.bottom,
+    };
+  });
+  expect(previewGeometry.width).toBeGreaterThan(previewGeometry.height);
+  expect(Math.abs(previewGeometry.imageHeight - previewGeometry.viewportHeight * 0.7)).toBeLessThanOrEqual(1);
+  expect(previewGeometry).toMatchObject({ hasHeader: true, hasVisibleTitle: true });
+  expect(previewGeometry.bodyPadding).toBeGreaterThanOrEqual(13);
+  expect(previewGeometry.framePadding).toBeGreaterThanOrEqual(5);
+  expect(previewGeometry.imageHorizontalInset).toBeGreaterThanOrEqual(15);
+  expect(previewGeometry.imageBottomInset).toBeGreaterThanOrEqual(15);
+  await page.getByRole("button", { name: "بستن تصویر" }).click();
+  await page.getByLabel("تعداد ردیف 1").fill("1");
+  const increaseBox = await page.getByRole("button", { name: "یک واحد بیشتر برای ردیف 1" }).boundingBox();
+  expect(increaseBox).not.toBeNull();
+  await page.mouse.move(increaseBox!.x + increaseBox!.width / 2, increaseBox!.y + increaseBox!.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await expect.poll(async () => Number(await page.getByLabel("تعداد ردیف 1").inputValue())).toBeGreaterThan(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileCardLayout = await page.locator("[data-invoice-line='0']").evaluate((line) => {
+    const card = line.getBoundingClientRect();
+    const selectors = [".invoice-line-product", ".invoice-line-quantity-group", ".invoice-line-price", ".invoice-scan-review", ".invoice-line-total"];
+    const fields = selectors.map((selector) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect());
+    return {
+      fieldsAreFullWidth: fields.every((field) => field.width >= card.width - 30),
+      fieldsAreStacked: fields.every((field, index) => index === 0 || field.top >= fields[index - 1].bottom - 1),
+    };
+  });
+  expect(mobileCardLayout).toEqual({ fieldsAreFullWidth: true, fieldsAreStacked: true });
+  await page.locator("[data-invoice-line='0']").screenshot({ path: "test-results/invoice-card-grid-mobile-final.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await page.getByLabel("عنوان فاکتور").fill("فروش آزمایشی");
-  await page.getByLabel("طرف حساب").fill("مشتری مصنوعی");
-  await page.getByLabel("محصول ردیف 1").selectOption("501");
   await page.getByLabel("تعداد ردیف 1").fill("2");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
@@ -247,7 +527,7 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   });
   await page.getByLabel("کد بارکد").fill("6260000501");
   await page.getByLabel("کد بارکد").press("Enter");
-  await expect(page.getByLabel("محصول ردیف 1")).toHaveValue("501");
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).toContainText("کالای تست");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.getByLabel("کد بارکد").fill("6260000501");
   await page.getByLabel("کد بارکد").press("Enter");
@@ -334,7 +614,7 @@ test("receipt review creates an unknown purchase item once and only posts quanti
   await page.getByRole("button", { name: "بستن", exact: true }).click();
   await page.getByRole("button", { name: "بازبینی برای اعمال موجودی" }).click();
   await page.getByRole("button", { name: "تأیید ساخت کالا با موجودی صفر" }).click();
-  await expect(page.getByLabel("محصول ردیف 1")).not.toHaveValue("");
+  await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).not.toContainText("انتخاب محصول");
   await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();

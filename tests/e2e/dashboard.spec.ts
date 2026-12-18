@@ -15,6 +15,7 @@ async function seedAuthenticatedUser(page: Page) {
     };
     localStorage.setItem("access_token", JSON.stringify("dashboard-test-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(user));
+    localStorage.setItem(`tanzim:guided-tour:v2:${user.id}:${user.id}:app-overview`, "completed");
     localStorage.setItem(`inventory-entitlement-v2:${user.id}`, JSON.stringify({
       user_id: user.id, plan: "pro", label: "Pro", status: "active",
       account_status: "active", started_at: now, expires_at: "2099-01-01T00:00:00.000Z",
@@ -52,6 +53,7 @@ test("getting-started roadmap fits mobile and desktop and keeps its controls usa
   await page.addInitScript(({ user, entitlement, now }) => {
     localStorage.setItem("access_token", JSON.stringify("synthetic-roadmap-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(user));
+    localStorage.setItem(`tanzim:guided-tour:v2:${user.id}:${user.store_id}:app-overview`, "completed");
     localStorage.setItem(`inventory-entitlement-v2:${user.id}:${user.store_id}`, JSON.stringify({
       ...entitlement, verified_at: now, captured_at_ms: Date.now(), last_observed_at_ms: Date.now(),
     }));
@@ -72,6 +74,12 @@ test("getting-started roadmap fits mobile and desktop and keeps its controls usa
     const roadmap = page.getByRole("region", { name: "نقشه راه شروع فعالیت" });
     await expect(roadmap).toBeVisible();
     await expect(roadmap.locator(".getting-started__step")).toHaveCount(5);
+    await roadmap.getByRole("button", { name: "راهنمای تعاملی" }).click();
+    const guide = page.getByRole("dialog", { name: /نمای کلی مجموعه/ });
+    await expect(guide).toBeVisible();
+    await expect(page.locator(".guided-tour-spotlight")).toBeVisible();
+    await guide.getByRole("button", { name: "بستن راهنما" }).click();
+    await expect(guide).toBeHidden();
     await expect(roadmap.locator(".getting-started__segments > span")).toHaveCount(5);
     const fits = await roadmap.evaluate((element) => {
       const bounds = element.getBoundingClientRect();

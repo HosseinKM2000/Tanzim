@@ -12,6 +12,7 @@ import { useUpdateProduct } from "../mutations/use-products";
 import { useCurrencyLabel } from "@/shared/lib/currency";
 import type { Product, ProductInput } from "../types";
 import "./quick-product-edit-dialog.css";
+import { canonicalToDisplay, displayToCanonical } from "@/shared/lib/money/money";
 
 export function productEditScope() {
   const user = accessState.user();
@@ -39,7 +40,7 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
   const [quantity, setQuantity] = useState(initial.quantity.toLocaleString("en-US"));
   const quantityInput = useRef<HTMLInputElement>(null);
   const quantityCaretDigits = useRef<number | null>(null);
-  const [price, setPrice] = useState(initial.salePrice == null ? "" : initial.salePrice.toLocaleString("en-US"));
+  const [price, setPrice] = useState(initial.salePrice == null ? "" : canonicalToDisplay(initial.salePrice).toLocaleString("en-US"));
   const [saveError, setSaveError] = useState("");
   const update = useUpdateProduct();
   const input: ProductInput = {};
@@ -59,7 +60,9 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
     }
     field.setSelectionRange(position, position);
   }, [quantity]);
-  const nextPrice = readInteger(price);
+  const displayedPrice = readInteger(price);
+  let nextPrice = Number.NaN;
+  try { nextPrice = displayToCanonical(displayedPrice); } catch { /* validation below */ }
   if (canChangeQuantity && nextQuantity !== initial.quantity) input.quantity = nextQuantity;
   if (canChangePrice && (price.trim() || initial.salePrice !== null) && nextPrice !== initial.salePrice) input.sale_price = nextPrice;
   const quantityError = canChangeQuantity ? productQuantityError(nextQuantity) : null;
@@ -117,7 +120,7 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
               <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش ({currencyLabel})</span>
               <span className="quick-product-edit-price-input">
                 <input inputMode="numeric" dir="ltr" value={price} aria-invalid={Boolean(priceError)} disabled={update.isPending} onChange={(event) => setPrice(event.target.value)} onBlur={() => {
-                  if (Number.isSafeInteger(nextPrice) && nextPrice >= 0) setPrice(nextPrice.toLocaleString("en-US"));
+                  if (Number.isSafeInteger(displayedPrice) && displayedPrice >= 0) setPrice(displayedPrice.toLocaleString("en-US"));
                 }} />
                 <span aria-hidden="true">{currencyLabel}</span>
               </span>

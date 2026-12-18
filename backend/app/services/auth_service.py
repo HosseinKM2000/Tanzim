@@ -285,7 +285,9 @@ def update_user(
         owner_store_context(db, user).store.name = store_name
 
     if store_currency_supplied and store_currency_unit is not None:
-        owner_store_context(db, user).store.currency_unit = store_currency_unit
+        owner_store = owner_store_context(db, user).store
+        owner_store.currency_unit = store_currency_unit
+        owner_store.price_display_unit = store_currency_unit.upper()
 
     username = data.get("username")
 

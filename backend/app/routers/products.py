@@ -31,7 +31,7 @@ _ALLOWED_IMAGE_TYPES = {
     "image/avif": ".avif",
     "image/gif": ".gif",
 }
-MAX_FILE_SIZE = 5 * 1024 * 1024
+MAX_FILE_SIZE = 12 * 1024 * 1024
 
 SortOption = Literal["newest", "price_desc", "price_asc", "name"]
 
@@ -398,6 +398,7 @@ def delete_product(
         product.deleted_at = datetime.now(timezone.utc)
         product.is_hidden = True
         product.image_url = None
+        product.media_asset_id = None
         product.version = (product.version or 1) + 1
         db.flush()
     else:

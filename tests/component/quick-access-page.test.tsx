@@ -11,6 +11,10 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children, ...props }: { to: string; children: React.ReactNode }) => (
     <a href={to} {...props}>{children}</a>
   ),
+  useNavigate: () => vi.fn(),
+  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
+  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) =>
+    select({ location: { pathname: "/tools" } }),
 }));
 
 vi.mock("@/shared/auth/use-auth", () => ({
@@ -25,7 +29,9 @@ import { QuickAccessPage } from "@/features/app/layout/quick-access-page";
 import {
   managementNavigationItems,
   settingsNavigationItems,
+  toolsNavigationItems,
 } from "@/features/app/layout/navigation-items";
+import { CubeIcon } from "@radix-ui/react-icons";
 
 const user: User = {
   id: 1,
@@ -68,6 +74,21 @@ describe("quick-access navigation", () => {
     expect(screen.getByRole("link", { name: /نقش‌ها/ })).toHaveAttribute("href", "/setting/roles");
   });
 
+  it("renders top content before the section navigation", () => {
+    render(
+      <QuickAccessPage
+        title="تنظیمات"
+        description="تنظیمات حساب"
+        items={settingsNavigationItems}
+        topContent={<div data-testid="settings-banner">بنر اشتراک</div>}
+      />,
+    );
+
+    const banner = screen.getByTestId("settings-banner");
+    const navigation = screen.getByRole("navigation", { name: "تنظیمات" });
+    expect(banner.compareDocumentPosition(navigation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("hides admin entries from standard users and exposes them to administrators", () => {
     const { rerender } = render(
       <QuickAccessPage title="مدیریت" description="مدیریت سامانه" items={managementNavigationItems} />,
@@ -99,5 +120,20 @@ describe("quick-access navigation", () => {
     expect(screen.getAllByText("آنلاین").length).toBeGreaterThan(0);
     expect(screen.getAllByText("روی دستگاه").length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: /ظاهر/ })).toBeVisible();
+  });
+
+  it("marks visible tool cards as ordered guided-tour targets", () => {
+    render(
+      <QuickAccessPage
+        title="ابزارها"
+        description="ابزارهای فروشگاه"
+        items={toolsNavigationItems}
+        icon={CubeIcon}
+        sectionTo="/tools"
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: /فعالیت مجموعه/ })).toHaveAttribute("data-spotlight-id", "tools-activity");
+    expect(screen.getByRole("link", { name: /راهنمای برنامه/ })).toHaveAttribute("data-spotlight-id", "tools-help");
   });
 });

@@ -6,6 +6,7 @@ import {
   getStoreCurrencyUnit,
   normalizeStoreCurrencyUnit,
 } from "@/shared/lib/currency";
+import { canonicalToDisplay, displayToCanonical } from "@/shared/lib/money/money";
 import { productClipboardText } from "@/features/app/inventory/services/clipboard.service";
 import {
   MAX_PRODUCT_PRICE,
@@ -35,10 +36,11 @@ function makeUser(currency?: "toman" | "rial" | null): User {
     store_name: "لوازم یدکی کورانی",
     is_store_owner: true,
     store_currency_unit: currency,
+    price_display_unit: currency === "rial" ? "RIAL" : "TOMAN",
   };
 }
 
-describe("store currency unit", () => {
+describe("store currency unit (canonical toman with x10 rial display)", () => {
   afterEach(() => {
     accessState.clear();
   });
@@ -49,26 +51,29 @@ describe("store currency unit", () => {
     expect(normalizeStoreCurrencyUnit("other")).toBe("toman");
     expect(getStoreCurrencyUnit()).toBe("toman");
     expect(currencyUnitLabel()).toBe("تومان");
-    expect(formatMoney(50000)).toContain("تومان");
+    expect(formatMoney(50000)).toBe(`${(50000).toLocaleString("fa-IR")} تومان`);
   });
 
-  it("switches labels and formatters to rial when store_currency_unit is rial", () => {
+  it("multiplies canonical toman prices by 10 when displayed in rial", () => {
     accessState.saveUser(makeUser("rial"));
 
     expect(getStoreCurrencyUnit()).toBe("rial");
     expect(currencyUnitLabel()).toBe("ریال");
-    expect(formatMoney(500000)).toContain("ریال");
-    expect(productClipboardText("فیلتر روغن", 500000)).toContain("ریال");
+    expect(canonicalToDisplay(50000)).toBe(500000);
+    expect(displayToCanonical(500000)).toBe(50000);
+    expect(formatMoney(50000)).toBe(`${(500000).toLocaleString("fa-IR")} ریال`);
+    expect(productClipboardText("فیلتر روغن", 50000)).toContain(`${(500000).toLocaleString("fa-IR")} ریال`);
     expect(productPriceError(MAX_PRODUCT_PRICE + 1, "قیمت فروش")).toContain("ریال");
-    expect(productPriceMarginDetail(100000, 150000)).toContain("ریال");
+    expect(productPriceMarginDetail(10000, 15000)).toContain(`${(50000).toLocaleString("fa-IR")} ریال`);
   });
 
-  it("switches back to toman immediately when updated", () => {
+  it("switches back to toman immediately without altering canonical values", () => {
     accessState.saveUser(makeUser("rial"));
-    expect(currencyUnitLabel()).toBe("ریال");
+    expect(formatMoney(12500)).toBe(`${(125000).toLocaleString("fa-IR")} ریال`);
 
     accessState.saveUser(makeUser("toman"));
     expect(currencyUnitLabel()).toBe("تومان");
-    expect(productClipboardText("فیلتر روغن", 50000)).toContain("تومان");
+    expect(formatMoney(12500)).toBe(`${(12500).toLocaleString("fa-IR")} تومان`);
+    expect(productClipboardText("فیلتر روغن", 12500)).toContain(`${(12500).toLocaleString("fa-IR")} تومان`);
   });
 });

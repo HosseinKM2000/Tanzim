@@ -1,6 +1,6 @@
 import type { Product } from "@/features/app/inventory/types";
 import type { Category } from "@/features/setting/types";
-import { currencyUnitLabel } from "@/shared/lib/currency";
+import { formatMoney } from "@/shared/lib/money/money";
 
 export type FinancialProduct = {
   product: Product;
@@ -82,5 +82,5 @@ export function calculateFinancialInsights(products: Product[], categories: Cate
 }
 
 export function formatToman(value: bigint) {
-  return `${value.toLocaleString("fa-IR")} ${currencyUnitLabel()}`;
+  return formatMoney(value);
 }

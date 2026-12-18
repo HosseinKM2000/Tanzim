@@ -258,6 +258,7 @@ class UserOut(BaseModel):
     store_currency_unit: Literal["toman", "rial"] = "toman"
     store_policy_version: int | None = None
     store_policy_changed_at: datetime | None = None
+    price_display_unit: Literal["TOMAN", "RIAL"] = "TOMAN"
 
     model_config = ConfigDict(from_attributes=True)
 

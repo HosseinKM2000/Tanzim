@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import { useRef, type MouseEvent, type PointerEvent } from "react";
 
 const SWIPE_THRESHOLD = 56;
 const CONTROL_SELECTOR = "button,a,input,select,textarea,[data-product-action]";
@@ -6,18 +6,9 @@ const CONTROL_SELECTOR = "button,a,input,select,textarea,[data-product-action]";
 export function useCardSwipe(onSwipe: (() => void) | null) {
   const gesture = useRef<{ id: number; x: number; y: number; lastX: number; dragging: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const pendingSwipe = useRef<number | null>(null);
-
-  useEffect(() => () => {
-    if (pendingSwipe.current !== null) window.clearTimeout(pendingSwipe.current);
-  }, []);
 
   const scheduleSwipe = () => {
-    if (pendingSwipe.current !== null) window.clearTimeout(pendingSwipe.current);
-    pendingSwipe.current = window.setTimeout(() => {
-      pendingSwipe.current = null;
-      onSwipe?.();
-    }, 0);
+    window.setTimeout(() => onSwipe?.(), 0);
   };
 
   const finish = (event: PointerEvent<HTMLElement>, complete = false, useReleasePosition = false) => {
@@ -60,8 +51,11 @@ export function useCardSwipe(onSwipe: (() => void) | null) {
       event.currentTarget.style.setProperty("--inventory-swipe-x", `${-Math.min(96, Math.max(0, distance))}px`);
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => finish(event, true, true),
-    onPointerCancel: (event: PointerEvent<HTMLElement>) => finish(event, true),
-    onLostPointerCapture: (event: PointerEvent<HTMLElement>) => finish(event, true),
+    onPointerCancel: (event: PointerEvent<HTMLElement>) => finish(event),
+    onLostPointerCapture(event: PointerEvent<HTMLElement>) {
+      if (event.target !== event.currentTarget) return;
+      finish(event);
+    },
     onPointerLeave(event: PointerEvent<HTMLElement>) {
       if (!gesture.current?.dragging) finish(event);
     },

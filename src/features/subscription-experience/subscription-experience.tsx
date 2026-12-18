@@ -12,6 +12,7 @@ import {
 import { isSyncAccountCurrent, type SyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { useSubscriptionUsage } from "./use-subscription-usage";
 import { suitableUpgrade, usageLevel, type UpgradeNeed, type UsageKey, type UsageMeter } from "./usage-model";
+import "./subscription-showcase.css";
 
 const number = (value: number) => value.toLocaleString("fa-IR");
 const levelOf = (meter: UsageMeter) => meter.used === null ? "normal" : usageLevel(meter.used, meter.limit, meter.enabled);
@@ -49,8 +50,8 @@ function UsageSource({ usage }: { usage: ReturnType<typeof useSubscriptionUsage>
   </Text>;
 }
 
-export function SubscriptionStatusCard({ detail = false, usageOnly = false, className }: {
-  detail?: boolean; usageOnly?: boolean; className?: string;
+export function SubscriptionStatusCard({ detail = false, usageOnly = false, showcase = false, className }: {
+  detail?: boolean; usageOnly?: boolean; showcase?: boolean; className?: string;
 }) {
   const usage = useSubscriptionUsage();
   const entitlement = usage.entitlement;
@@ -63,6 +64,19 @@ export function SubscriptionStatusCard({ detail = false, usageOnly = false, clas
   const urgent = mostUrgent(usage.meters);
   const visible = detail ? usage.meters : urgent ? [urgent] : [];
   if (usageOnly && !visible.length) return <Text as="div" size="2" color="gray">آمار معتبر مصرف در دسترس نیست.</Text>;
+  if (showcase && !usageOnly) {
+    const statusLabel = !known ? "در انتظار تأیید" : expired ? "منقضی" : expiring ? "نزدیک انقضا" : "فعال";
+    const actionLabel = usage.user.is_store_owner && known && (expired || expiring) ? "تمدید اشتراک" : "مشاهده و ارتقای طرح";
+    const artwork = <img className="subscription-showcase__image" src="/subscription-crown-showcase.png" alt="دسترسی به قابلیت‌های ویژه، پشتیبانی اختصاصی و ارتقای حساب" />;
+    return <article className={`subscription-showcase ${className ?? ""}`} dir="rtl" aria-label={`اشتراک ویژه؛ وضعیت ${statusLabel}`}>
+      <Link
+        to="/setting/subscription"
+        search={{ plan: undefined, renew: expired || expiring ? true : undefined }}
+        className="subscription-showcase__artwork-link"
+        aria-label={actionLabel}
+      >{artwork}</Link>
+    </article>;
+  }
   return <Card size="2" dir="rtl" className={className} aria-label={usageOnly ? "مصرف و ظرفیت اشتراک" : "وضعیت اشتراک"}>
     <Flex direction="column" gap="2">
       {!usageOnly && <Flex align="center" justify="between" gap="2" wrap="wrap">

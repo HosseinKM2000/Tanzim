@@ -44,6 +44,7 @@ test("camera import uses the product OCR endpoint and applies stock without crea
     }));
   }, { user, entitlement, now });
   let ocrRequests = 0;
+  let failNextOcr = true;
   await page.route(url => url.pathname.startsWith("/api/"), async (route) => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/me": return route.fulfill({ json: user });
@@ -52,6 +53,10 @@ test("camera import uses the product OCR endpoint and applies stock without crea
       case "/api/imports/ocr":
         ocrRequests += 1;
         expect(route.request().postDataJSON().image_base64).toMatch(/^data:image\//);
+        if (failNextOcr) {
+          failNextOcr = false;
+          return route.fulfill({ status: 422, json: { detail: "تصویر خوانده نشد؛ تصویر واضح‌تری انتخاب کنید." } });
+        }
         return route.fulfill({ json: { quality: { ok: true }, lines: [{ name_raw: "کالای آزمایشی", quantity: 2, unit_price: 70, matched_product_id: 501 }] } });
       default: return route.fulfill({ status: 404, json: { detail: "Not Found" } });
     }
@@ -69,6 +74,13 @@ test("camera import uses the product OCR endpoint and applies stock without crea
       catalog_product_id: 501, catalog_product: { ...initial.catalog_product, name: "کالای آزمایشی", industry_id: user.industry_id } });
   }, { user, now });
 
+  await page.getByLabel("فایل تصویر").setInputFiles({ name: "unreadable.png", mimeType: "image/png", buffer: image });
+  await page.getByRole("button", { name: "خواندن تصویر" }).click();
+  const extractionError = page.locator('.rt-CalloutRoot[data-accent-color="red"]').filter({ hasText: "تصویر خوانده نشد" });
+  await expect(extractionError).toBeVisible();
+  await expect(extractionError).toBeInViewport();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "تصویر خوانده نشد" })).toBeVisible();
+
   const apply = async (direction: "increase" | "decrease") => {
     await page.getByLabel("فایل تصویر").setInputFiles({ name: `${direction}.png`, mimeType: "image/png", buffer: image });
     await page.getByRole("button", { name: "خواندن تصویر" }).click();
@@ -79,8 +91,11 @@ test("camera import uses the product OCR endpoint and applies stock without crea
     await checkbox.setChecked(direction === "decrease");
     expect(await stock(page)).toMatchObject({ quantity: direction === "increase" ? 5 : 7, invoices: 0 });
     await page.getByRole("button", { name: "بررسی و اعمال در موجودی" }).click();
+    const scrollBeforeCommit = await page.evaluate(() => window.scrollY);
     await page.getByRole("button", { name: "اعمال موجودی", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "ردیف در موجودی ثبت شد" })).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "پیشرفت افزودن محصولات" })).toBeVisible();
+    await expect(page.getByText("ردیف در موجودی ثبت شد")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBeforeCommit);
     await expect(page.getByRole("button", { name: "بررسی و اعمال در موجودی" })).toBeDisabled();
   };
 
@@ -88,7 +103,7 @@ test("camera import uses the product OCR endpoint and applies stock without crea
   expect(await stock(page)).toEqual({ quantity: 7, purchasePrice: 50, invoices: 0 });
   await apply("decrease");
   expect(await stock(page)).toEqual({ quantity: 5, purchasePrice: 70, invoices: 0 });
-  expect(ocrRequests).toBe(2);
+  expect(ocrRequests).toBe(3);
   await page.getByRole("tab", { name: "فایل اکسل" }).click();
   await expect(page.getByRole("tab", { name: "فایل اکسل" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "عملیات سریع", exact: true }).click();

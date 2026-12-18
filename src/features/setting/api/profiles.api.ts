@@ -47,3 +47,10 @@ export function switchProfile(storeId: number): Promise<ProfileMutationResponse>
     method: "POST",
   });
 }
+
+export function updatePriceDisplayUnit(price_display_unit: "TOMAN" | "RIAL"): Promise<User> {
+  return apiFetch<User>("/profiles/active/price-display-unit", {
+    method: "PATCH",
+    json: { price_display_unit },
+  });
+}

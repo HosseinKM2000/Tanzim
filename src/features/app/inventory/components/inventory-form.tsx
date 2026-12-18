@@ -34,6 +34,7 @@ import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
+import { canonicalToDisplay, displayToCanonical } from "@/shared/lib/money/money";
 import {
   clearContextualReturn,
   getContextualReturn,
@@ -93,10 +94,10 @@ export function ProductForm({
   const { data: labels = [] } = useLabels();
   const readOnly = mode === "view";
   const [displaySalePrice, setDisplaySalePrice] = useState(() =>
-    initial?.sale_price != null ? formatGroupedIntegerText(initial.sale_price) : initial && !initial.price_missing ? formatGroupedIntegerText(initial.price) : "",
+    initial?.sale_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.sale_price)) : initial && !initial.price_missing ? formatGroupedIntegerText(canonicalToDisplay(initial.price)) : "",
   );
   const [displayPurchasePrice, setDisplayPurchasePrice] = useState(() =>
-    initial?.purchase_price != null ? formatGroupedIntegerText(initial.purchase_price) : "",
+    initial?.purchase_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.purchase_price)) : "",
   );
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcodeInput[]>([]);
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
@@ -405,15 +406,27 @@ export function ProductForm({
       return;
     }
 
-    const price = Number(digits);
-    if (!Number.isSafeInteger(price)) return;
+    const displayedPrice = Number(digits);
+    if (!Number.isSafeInteger(displayedPrice)) return;
     if (kind === "sale") {
-      setDisplaySalePrice(formatGroupedIntegerText(price));
-      form.setValue("sale_price", price);
-      form.setValue("price", price);
+      setDisplaySalePrice(formatGroupedIntegerText(displayedPrice));
     } else {
-      setDisplayPurchasePrice(formatGroupedIntegerText(price));
-      form.setValue("purchase_price", price);
+      setDisplayPurchasePrice(formatGroupedIntegerText(displayedPrice));
+    }
+    try {
+      const price = displayToCanonical(displayedPrice);
+      form.setFieldError(kind === "sale" ? "sale_price" : "purchase_price", undefined);
+      if (kind === "sale") {
+        form.setValue("sale_price", price);
+        form.setValue("price", price);
+      } else {
+        form.setValue("purchase_price", price);
+      }
+    } catch {
+      form.setFieldError(
+        kind === "sale" ? "sale_price" : "purchase_price",
+        "مبلغ ریالی باید مضرب ۱۰ باشد (مثلاً با ۰ تمام شود)",
+      );
     }
   };
   const canViewSalePrice = accessState.hasStorePermission("products.sale_price.view");
@@ -438,6 +451,7 @@ export function ProductForm({
         mt="6"
         mb="9"
         data-mode={mode}
+        data-spotlight-id="product-form"
         className="product-form bg-foreground/5 border border-foreground/20 rounded-2xl p-5"
       >
         <Flex align="center" gap="3" className="product-form-heading">
@@ -468,7 +482,7 @@ export function ProductForm({
           </Callout.Root>
         )}
 
-        <Box mt="4">
+        <Box mt="4" data-spotlight-id="product-form-tabs">
           <PillTabs
             tabs={formTabs}
             value={activeTab}
@@ -864,6 +878,7 @@ export function ProductForm({
               type="submit"
               loading={submitting}
               aria-label={mode === "create" ? "ثبت محصول" : "ثبت تغییرات"}
+              data-spotlight-id="product-form-submit"
               data-floating={actionDocked}
               className="product-form-primary-action"
             >

@@ -7,12 +7,27 @@ import type {
 
 const HOLD_DELAY_MS = 350;
 const REPEAT_INTERVAL_MS = 110;
+const MIN_REPEAT_INTERVAL_MS = 16;
 const MOVEMENT_THRESHOLD_PX = 12;
 
 type Point = { x: number; y: number; pointerId: number };
-type Options = { onRepeat: () => void; onFinish: () => void };
+type Options = {
+  onRepeat: () => void;
+  onFinish: () => void;
+  holdDelayMs?: number;
+  repeatDelayMs?: number;
+  minRepeatDelayMs?: number;
+  repeatSpeedUp?: number;
+};
 
-export function useQuickStockAdjustment({ onRepeat, onFinish }: Options) {
+export function useQuickStockAdjustment({
+  onRepeat,
+  onFinish,
+  holdDelayMs = HOLD_DELAY_MS,
+  repeatDelayMs = REPEAT_INTERVAL_MS,
+  minRepeatDelayMs,
+  repeatSpeedUp = 1,
+}: Options) {
   const [pressing, setPressing] = useState(false);
   const [repeating, setRepeating] = useState(false);
   const holdTimer = useRef<number | null>(null);
@@ -22,15 +37,27 @@ export function useQuickStockAdjustment({ onRepeat, onFinish }: Options) {
   const changed = useRef(false);
   const repeatRef = useRef(onRepeat);
   const finishRef = useRef(onFinish);
+  const timingRef = useRef({
+    holdDelay: holdDelayMs,
+    repeatDelay: repeatDelayMs,
+    minRepeatDelay: minRepeatDelayMs ?? repeatDelayMs,
+    repeatSpeedUp,
+  });
 
   useEffect(() => {
     repeatRef.current = onRepeat;
     finishRef.current = onFinish;
-  }, [onFinish, onRepeat]);
+    timingRef.current = {
+      holdDelay: holdDelayMs,
+      repeatDelay: repeatDelayMs,
+      minRepeatDelay: minRepeatDelayMs ?? repeatDelayMs,
+      repeatSpeedUp,
+    };
+  }, [holdDelayMs, minRepeatDelayMs, onFinish, onRepeat, repeatDelayMs, repeatSpeedUp]);
 
   const clearTimers = useCallback(() => {
     if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
-    if (repeatTimer.current !== null) window.clearInterval(repeatTimer.current);
+    if (repeatTimer.current !== null) window.clearTimeout(repeatTimer.current);
     holdTimer.current = null;
     repeatTimer.current = null;
   }, []);
@@ -66,13 +93,32 @@ export function useQuickStockAdjustment({ onRepeat, onFinish }: Options) {
     pressed.current = true;
     changed.current = false;
     setPressing(true);
+    const timing = timingRef.current;
+    const repeatDelay = Math.max(MIN_REPEAT_INTERVAL_MS, timing.repeatDelay);
+    const minRepeatDelay = Math.max(
+      MIN_REPEAT_INTERVAL_MS,
+      Math.min(repeatDelay, timing.minRepeatDelay),
+    );
+    const speedUp = Math.min(1, Math.max(0.1, timing.repeatSpeedUp));
     holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = null;
+      if (!pressed.current) return;
       changed.current = true;
       setRepeating(true);
       repeatRef.current();
       if ("vibrate" in navigator) navigator.vibrate?.(18);
-      repeatTimer.current = window.setInterval(() => repeatRef.current(), REPEAT_INTERVAL_MS);
-    }, HOLD_DELAY_MS);
+      let delay = repeatDelay;
+      const scheduleRepeat = () => {
+        delay = Math.max(minRepeatDelay, Math.round(delay * speedUp));
+        repeatTimer.current = window.setTimeout(() => {
+          repeatTimer.current = null;
+          if (!pressed.current) return;
+          repeatRef.current();
+          scheduleRepeat();
+        }, delay);
+      };
+      scheduleRepeat();
+    }, Math.max(0, timing.holdDelay));
   }, [clearTimers]);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
