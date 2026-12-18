@@ -8096,14 +8096,15 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 @container invoice-products (max-width: 54rem) {
   .invoice-products-panel .invoice-line {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 2.5rem 4.6rem;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "index delete media"
-      "product product product"
-      "quantity quantity quantity"
-      "price price price"
-      "description description description"
-      "total total total";
+      "media"
+      "product"
+      "quantity"
+      "price"
+      "description"
+      "total"
+      "delete";
     gap: .7rem;
     min-height: 0;
     padding: .78rem;
@@ -8111,35 +8112,68 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
   }
   .invoice-products-panel .invoice-line-top,
   .invoice-products-panel .invoice-line-bottom { display: contents; }
-  .invoice-products-panel .invoice-line-index { width: min(100%, 9rem); align-self: center; justify-self: center; }
+  .invoice-products-panel .invoice-line-index {
+    position: absolute;
+    z-index: 2;
+    top: 1.32rem;
+    inset-inline-start: 1.32rem;
+    grid-area: auto;
+    width: auto;
+    height: 1.75rem;
+    align-self: auto;
+    justify-self: auto;
+    padding: 0 .55rem;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--color-panel-solid) 88%, var(--violet-3));
+    box-shadow: 0 4px 12px -8px var(--violet-10);
+    font-size: .74rem;
+  }
   .invoice-products-panel .invoice-line-rule,
   .invoice-products-panel .invoice-line-divider { display: none; }
   .invoice-products-panel .invoice-line-media {
-    width: 4.6rem;
-    height: 4.6rem;
+    width: 100%;
+    height: auto;
     min-height: 0;
-    align-self: center;
-    justify-self: end;
+    aspect-ratio: 16 / 10;
+    align-self: stretch;
+    justify-self: stretch;
     border-radius: 14px;
   }
-  .invoice-products-panel .invoice-line-delete { align-self: center; justify-self: center; }
+  .invoice-products-panel .invoice-line-media > svg { width: 3rem; height: 3rem; }
+  .invoice-products-panel .invoice-line-delete {
+    width: 100%;
+    height: 2.85rem;
+    align-self: stretch;
+    justify-self: stretch;
+    border-radius: 13px;
+  }
   .invoice-products-panel .invoice-line-quantity-group { grid-template-columns: minmax(0, 1fr); gap: .7rem; align-self: stretch; }
   .invoice-products-panel .invoice-line .invoice-stepper { grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
   .invoice-products-panel .invoice-scan-review { align-self: stretch; }
   .invoice-products-panel .invoice-scan-review > label { grid-template-rows: auto auto; }
-  .invoice-products-panel .invoice-scan-review > label > input { align-self: stretch; }
+  .invoice-products-panel .invoice-scan-review > label > input {
+    height: 5.2rem;
+    min-height: 5.2rem;
+    padding: .8rem .85rem 2.2rem;
+    align-self: stretch;
+    line-height: 1.6;
+  }
   .invoice-products-panel .invoice-line-total { min-height: 3.65rem; }
 }
 
 @container invoice-products (max-width: 24rem) {
   .invoice-products-panel .invoice-line {
-    grid-template-columns: minmax(0, 1fr) 2.35rem 4.2rem;
     gap: .6rem;
     padding: .7rem;
   }
-  .invoice-products-panel .invoice-line-delete { width: 2.35rem; height: 2.35rem; }
-  .invoice-products-panel .invoice-line-index { height: 2.35rem; padding-inline: .3rem; font-size: .74rem; }
-  .invoice-products-panel .invoice-line-media { width: 4.2rem; height: 4.2rem; }
+  .invoice-products-panel .invoice-line-index {
+    top: 1.22rem;
+    inset-inline-start: 1.22rem;
+    height: 1.65rem;
+    padding: 0 .42rem;
+    font-size: .72rem;
+  }
+  .invoice-products-panel .invoice-line-delete { width: 100%; height: 2.75rem; }
   .invoice-products-panel .invoice-line .invoice-stepper { grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem; }
 }
 

@@ -163,6 +163,33 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
     const submit = await summary.getByRole("button", { name: "بررسی و ثبت قطعی" }).boundingBox();
     expect(totals).not.toBeNull();
     expect(submit!.y).toBeGreaterThanOrEqual(totals!.y + totals!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    const stackedCard = await firstLine.evaluate((line) => {
+      const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+      const media = box(".invoice-line-media");
+      const index = box(".invoice-line-index");
+      const product = box(".invoice-line-product");
+      const description = box(".invoice-scan-review input");
+      const priceInput = box(".invoice-price-control input");
+      const total = box(".invoice-line-total");
+      const remove = box(".invoice-line-delete");
+      return {
+        mediaMatchesFieldsWidth: Math.abs(media.width - product.width) <= 1 && Math.abs(media.left - product.left) <= 1 && Math.abs(media.right - product.right) <= 1,
+        mediaAboveAllFields: media.bottom <= product.top + 1 && media.bottom <= box(".invoice-line-quantity-group").top + 1,
+        indexBadgeOnImageTopRight: index.width < media.width / 3 && index.top >= media.top && index.bottom <= media.bottom
+          && index.right <= media.right + 1 && media.right - index.right <= 16 && media.right - index.left < media.width / 2,
+        descriptionFieldTaller: description.height >= 76 && description.height >= priceInput.height + 24,
+        deleteFullWidthAtBottom: remove.top >= total.bottom - 1 && remove.bottom > total.bottom
+          && Math.abs(remove.width - product.width) <= 1 && Math.abs(remove.left - product.left) <= 1 && remove.height >= 40,
+      };
+    });
+    expect(stackedCard).toEqual({
+      mediaMatchesFieldsWidth: true,
+      mediaAboveAllFields: true,
+      indexBadgeOnImageTopRight: true,
+      descriptionFieldTaller: true,
+      deleteFullWidthAtBottom: true,
+    });
   }
   const title = page.getByLabel("عنوان فاکتور");
   await title.fill("پیش‌نویس آزمایشی");
