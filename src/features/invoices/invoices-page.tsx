@@ -27,10 +27,10 @@ import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { Form } from "@/shared/ui/form/form";
 import { SelectInput } from "@/shared/ui/form/input/select-input";
-import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon, TrashIcon } from "@radix-ui/react-icons";
+import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, GripVertical, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, GripVertical, ImageIcon, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -50,7 +50,6 @@ import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
 import { canonicalToDisplay, displayToCanonical, formatMoney, priceUnitLabel } from "@/shared/lib/money/money";
 import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
-import productPlaceholder from "@/assets/product-placeholder.svg";
 
 type DraftLine = { scannedName?: string; suggestedProductId?: number; categoryId?: number; productId: string; quantity: string; price: string; priceSuggested?: boolean; unit: "unit" | "pack" };
 type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
@@ -74,9 +73,10 @@ function InvoiceLineImage({ product, name, onPreview }: { product?: Product; nam
     : product?.media_preview_url ?? product?.image_url ?? product?.catalog_product?.image_url ?? null;
   const resolved = useResolvedImage(imagePath);
   return (
-    <button type="button" className="invoice-line-media" aria-label={`نمایش تصویر ${name || "محصول"}`} title="برای دیدن تصویر بزرگ کلیک کنید" disabled={!product} onClick={onPreview}>
-      <img src={resolved.src ?? productPlaceholder} alt="" loading="lazy" />
-      <span>نمایش بزرگ</span>
+    <button type="button" className="invoice-line-media" data-has-image={Boolean(resolved.src) || undefined} aria-label={`نمایش تصویر ${name || "محصول"}`} title="برای دیدن تصویر بزرگ کلیک کنید" disabled={!product} onClick={onPreview}>
+      {resolved.src
+        ? <img src={resolved.src} alt="" loading="lazy" />
+        : <ImageIcon aria-hidden="true" />}
     </button>
   );
 }
@@ -556,26 +556,36 @@ export function InvoicesPage() {
               const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
               const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
               return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
-                <div className="invoice-line-index" title={`ردیف ${number(index + 1)}`}><GripVertical aria-hidden="true" /><span>{number(index + 1)}</span></div>
-                <InvoiceLineImage product={product} name={productName} onPreview={() => { if (product) setPreviewProduct(product); }} />
-                <label className="invoice-line-product"><span>نام کالا <b aria-hidden="true">*</b></span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} /></div></label>
-                <div className="invoice-line-quantity-group">
-                  <label className="invoice-line-quantity"><span>تعداد</span><InvoiceQuantityStepper index={index} value={line.quantity} onStep={(delta) => changeQuantity(index, delta)} onChange={(value) => updateLine(index, { quantity: value })} /></label>
-                  <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
+                <div className="invoice-line-top">
+                  <div className="invoice-line-handle" title="جابه‌جایی ردیف"><GripVertical aria-hidden="true" /></div>
+                  <div className="invoice-line-index" title={`ردیف ${number(index + 1)}`}><span>ردیف {number(index + 1)}</span></div>
+                  <label className="invoice-line-product"><span>نام کالا <b aria-hidden="true">*</b></span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} /></div></label>
+                  <div className="invoice-line-quantity-group">
+                    <label className="invoice-line-quantity"><span>تعداد</span><InvoiceQuantityStepper index={index} value={line.quantity} onStep={(delta) => changeQuantity(index, delta)} onChange={(value) => updateLine(index, { quantity: value })} /></label>
+                    <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
+                  </div>
+                  <label className="invoice-line-price"><span>قیمت هر واحد ({priceUnitLabel()})</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="text" inputMode="numeric" autoComplete="off" value={formatGroupedIntegerText(line.price)} onChange={(event) => updateLine(index, { price: normalizeIntegerText(event.target.value).replace(/^0+(?=\d)/, ""), priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
+                  <InvoiceLineImage product={product} name={productName} onPreview={() => { if (product) setPreviewProduct(product); }} />
                 </div>
-                <label className="invoice-line-price"><span>قیمت واحد ({priceUnitLabel()})</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="text" inputMode="numeric" autoComplete="off" value={formatGroupedIntegerText(line.price)} onChange={(event) => updateLine(index, { price: normalizeIntegerText(event.target.value).replace(/^0+(?=\d)/, ""), priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
-                <div className="invoice-line-total"><span>قیمت کل</span><strong>{number(lineTotal)} {priceUnitLabel()}</strong></div>
-                <div className="invoice-scan-review">
-                  <label><span>شرح کالا</span><input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "شرح کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
-                  {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
-                  {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
-                    <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
-                      <option value="">بدون دسته</option>{approvedCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select></label>
-                    <Button type="button" disabled={busy} variant="soft" onClick={() => void createScannedProduct(index)}>تأیید ساخت کالا با موجودی صفر</Button>
-                  </>}
+                <div className="invoice-line-bottom">
+                  <div className="invoice-scan-review">
+                    <label><span>شرح کالا</span><input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "شرح کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
+                    {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
+                    {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
+                      <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
+                        <option value="">بدون دسته</option>{approvedCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select></label>
+                      <Button type="button" disabled={busy} variant="soft" onClick={() => void createScannedProduct(index)}>تأیید ساخت کالا با موجودی صفر</Button>
+                    </>}
+                  </div>
+                  <div className="invoice-line-total">
+                    <span className="invoice-line-total-copy"><small>قیمت کل</small><strong>{number(lineTotal)} {priceUnitLabel()}</strong></span>
+                    <span className="invoice-line-total-icon" aria-hidden="true"><Coins /></span>
+                  </div>
+                  <span className="invoice-line-rule" aria-hidden="true" />
+                  <span className="invoice-line-divider" aria-hidden="true" />
+                  <IconButton type="button" color="red" variant="soft" className="invoice-line-delete" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.filter((_, position) => position !== index))}><Trash2 aria-hidden="true" /></IconButton>
                 </div>
-                <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
               </article>;
             })}</div>
             {lines.length > 0 ? <div className="invoice-add-actions">

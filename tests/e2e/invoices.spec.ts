@@ -231,43 +231,56 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.setViewportSize({ width: 1384, height: 768 });
   const productCardLayout = await page.locator("[data-invoice-line='0']").evaluate((line) => {
     const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+    const topRow = line.querySelector<HTMLElement>(".invoice-line-top")!;
+    const bottomRow = line.querySelector<HTMLElement>(".invoice-line-bottom")!;
     const media = line.querySelector<HTMLElement>(".invoice-line-media")!;
-    const description = line.querySelector<HTMLElement>(".invoice-scan-review")!;
+    const handle = box(".invoice-line-handle");
+    const index = box(".invoice-line-index");
     const product = box(".invoice-line-product");
-    const quantity = box(".invoice-line-quantity-group");
+    const quantity = box(".invoice-line-quantity");
+    const unit = box(".invoice-line-unit");
     const price = box(".invoice-line-price");
-    const total = box(".invoice-line-total");
-    const descriptionBox = box(".invoice-scan-review");
     const mediaBox = box(".invoice-line-media");
+    const descriptionBox = box(".invoice-scan-review");
+    const total = box(".invoice-line-total");
+    const divider = box(".invoice-line-divider");
+    const remove = box(".invoice-line-delete");
+    const rightOf = (first: DOMRect, second: DOMRect) => first.left >= second.right - 1;
+    const centerY = (item: DOMRect) => item.top + item.height / 2;
+    const topCenter = centerY(product);
     return {
       cardHeight: line.getBoundingClientRect().height,
-      areas: getComputedStyle(line).gridTemplateAreas,
+      topAreas: getComputedStyle(topRow).gridTemplateAreas,
+      bottomAreas: getComputedStyle(bottomRow).gridTemplateAreas,
       mediaDisplay: getComputedStyle(media).display,
-      descriptionArea: getComputedStyle(description).gridArea,
-      fieldsInTwoRows:
-        Math.abs(product.top - quantity.top) <= 1
-        && Math.abs(product.top - price.top) <= 1
-        && total.top >= product.bottom
-        && Math.abs(total.top - descriptionBox.top) <= 1,
-      mediaSpansRows: mediaBox.top <= product.top + 1 && mediaBox.bottom >= total.bottom - 1,
-      visualPositions: {
-        mediaAtLeftEdge: box(".invoice-line-index").left - mediaBox.right > 0,
-        descriptionBeforeTotal: descriptionBox.left > box(".invoice-line-total").left,
-        deleteInIndexColumn: Math.abs(
-          (box(".rt-IconButton").left + box(".rt-IconButton").width / 2)
-          - (box(".invoice-line-index").left + box(".invoice-line-index").width / 2),
-        ) <= 1,
-      },
+      mediaPlaceholderIcon: Boolean(line.querySelector(".invoice-line-media > svg")),
+      indexLabel: line.querySelector(".invoice-line-index")?.textContent?.trim() ?? "",
+      totalHasLabel: line.querySelector(".invoice-line-total")?.textContent?.includes("قیمت کل") ?? false,
+      priceHasUnitLabel: line.querySelector(".invoice-line-price > span")?.textContent?.includes("قیمت هر واحد") ?? false,
+      topRowSingleLine: [handle, index, product, unit, price, mediaBox].every((item) => Math.abs(centerY(item) - topCenter) <= 6),
+      bottomRowBelowTop: Math.min(descriptionBox.top, total.top, remove.top) >= Math.max(product.bottom, quantity.bottom, price.bottom) - 1,
+      mediaInTopRowOnly: mediaBox.top <= product.top + 1 && mediaBox.bottom <= descriptionBox.top + 1,
+      topRowOrder: rightOf(handle, index) && rightOf(index, product) && rightOf(product, quantity) && rightOf(quantity, unit) && rightOf(unit, price) && rightOf(price, mediaBox),
+      bottomRowOrder: rightOf(descriptionBox, total) && rightOf(total, divider) && rightOf(divider, remove),
+      deleteAtBottomLeft: rightOf(total, remove) && remove.top >= product.bottom - 1,
     };
   });
-  expect(productCardLayout.areas).toContain("handle");
-  expect(productCardLayout.areas).toContain("media");
-  expect(productCardLayout.mediaDisplay).toBe("grid");
-  expect(productCardLayout.descriptionArea).toBe("description");
-  expect(productCardLayout.cardHeight).toBeLessThan(340);
-  expect(productCardLayout.fieldsInTwoRows).toBe(true);
-  expect(productCardLayout.mediaSpansRows).toBe(true);
-  expect(productCardLayout.visualPositions).toEqual({ mediaAtLeftEdge: true, descriptionBeforeTotal: true, deleteInIndexColumn: true });
+  for (const area of ["handle", "index", "product", "quantity", "price", "media"]) expect(productCardLayout.topAreas).toContain(area);
+  for (const area of ["description", "total", "delete"]) expect(productCardLayout.bottomAreas).toContain(area);
+  expect(productCardLayout.indexLabel).toBe("ردیف ۱");
+  expect(productCardLayout.totalHasLabel).toBe(true);
+  expect(productCardLayout.priceHasUnitLabel).toBe(true);
+  expect(productCardLayout.cardHeight).toBeLessThan(250);
+  expect(productCardLayout).toMatchObject({
+    mediaDisplay: "grid",
+    mediaPlaceholderIcon: true,
+    topRowSingleLine: true,
+    bottomRowBelowTop: true,
+    mediaInTopRowOnly: true,
+    topRowOrder: true,
+    bottomRowOrder: true,
+    deleteAtBottomLeft: true,
+  });
   const controlGeometry = await page.locator("[data-invoice-line='0']").evaluate((line) => {
     const box = (selector: string) => line.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
     const quantity = box(".invoice-line-quantity");
