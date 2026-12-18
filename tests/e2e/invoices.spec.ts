@@ -191,6 +191,25 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
       deleteFullWidthAtBottom: true,
     });
   }
+  await page.getByLabel("تعداد ردیف 1").fill("2");
+  await page.getByLabel("قیمت ردیف 1").fill("1225000");
+  await page.getByRole("button", { name: "نمایش ساده" }).click();
+  await expect(page.getByRole("button", { name: "نمایش کامل" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".invoice-line")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  const simpleRow = page.locator(".invoice-simple-row[data-simple-line='0']");
+  await expect(simpleRow).toBeVisible();
+  const simpleCells = await simpleRow.evaluate((row) => Array.from(row.children).map((cell) => (cell.textContent ?? "").trim()));
+  const asciiDigits = (value: string) => value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/٬/g, ",");
+  expect(simpleCells).toHaveLength(4);
+  expect(simpleCells[0]).toBe("کالای تست");
+  expect(asciiDigits(simpleCells[1])).toMatch(/^2\s/);
+  expect(asciiDigits(simpleCells[2])).toMatch(/^1,225,000\s/);
+  expect(asciiDigits(simpleCells[3])).toMatch(/^2,450,000\s/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "نمایش کامل" }).click();
+  await expect(page.locator("[data-invoice-line='0']")).toBeVisible();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("1,225,000");
   const title = page.getByLabel("عنوان فاکتور");
   await title.fill("پیش‌نویس آزمایشی");
   await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
@@ -350,19 +369,51 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   expect(Math.abs(stepperGeometry.controlHeight - stepperGeometry.inputHeight)).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetX).toBeLessThanOrEqual(1);
   expect(stepperGeometry.iconOffsetY).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "نمایش ساده" }).click();
+  await expect(page.locator(".invoice-simple-head")).toBeVisible();
+  const simpleDesktop = await page.locator(".invoice-simple-row[data-simple-line='0']").evaluate((row) => {
+    const boxes = Array.from(row.children).map((cell) => cell.getBoundingClientRect());
+    const middle = (boxes[0].top + boxes[0].bottom) / 2;
+    return {
+      columns: boxes.length,
+      descendingRtl: boxes.every((box, index) => index === 0 || box.right <= boxes[index - 1].right + 1),
+      sameLine: boxes.every((box) => Math.abs((box.top + box.bottom) / 2 - middle) <= 3),
+      fullCardHidden: document.querySelectorAll(".invoice-line").length === 0,
+      toolbarHidden: !document.querySelector(".invoice-products-toolbar"),
+    };
+  });
+  expect(simpleDesktop).toEqual({ columns: 4, descendingRtl: true, sameLine: true, fullCardHidden: true, toolbarHidden: true });
+  await page.getByRole("button", { name: "نمایش کامل" }).click();
+  await expect(page.locator("[data-invoice-line='0']")).toBeVisible();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.getByRole("button", { name: "نمایش تصویر کالای تست" }).click();
   await expect(page.getByRole("heading", { name: "تصویر کالای تست" })).toBeVisible();
   const previewGeometry = await page.locator(".app-image-dialog").evaluate((dialog) => {
     const image = dialog.querySelector("img")!;
+    const body = dialog.querySelector(".app-image-dialog-body")!;
+    const frame = dialog.querySelector(".app-image-dialog-frame")!;
+    const dialogBox = dialog.getBoundingClientRect();
+    const imageBox = image.getBoundingClientRect();
     return {
       width: dialog.offsetWidth,
       height: dialog.offsetHeight,
       imageHeight: image.offsetHeight,
       viewportHeight: window.innerHeight,
+      bodyPadding: parseFloat(getComputedStyle(body).paddingLeft),
+      framePadding: parseFloat(getComputedStyle(frame).paddingLeft),
+      hasHeader: Boolean(dialog.querySelector(".app-image-dialog-header")),
+      hasVisibleTitle: Boolean(dialog.querySelector(".rt-Heading")?.textContent?.includes("تصویر")),
+      imageHorizontalInset: Math.min(imageBox.left - dialogBox.left, dialogBox.right - imageBox.right),
+      imageBottomInset: dialogBox.bottom - imageBox.bottom,
     };
   });
   expect(previewGeometry.width).toBeGreaterThan(previewGeometry.height);
   expect(Math.abs(previewGeometry.imageHeight - previewGeometry.viewportHeight * 0.7)).toBeLessThanOrEqual(1);
+  expect(previewGeometry).toMatchObject({ hasHeader: true, hasVisibleTitle: true });
+  expect(previewGeometry.bodyPadding).toBeGreaterThanOrEqual(13);
+  expect(previewGeometry.framePadding).toBeGreaterThanOrEqual(5);
+  expect(previewGeometry.imageHorizontalInset).toBeGreaterThanOrEqual(15);
+  expect(previewGeometry.imageBottomInset).toBeGreaterThanOrEqual(15);
   await page.getByRole("button", { name: "بستن تصویر" }).click();
   await page.getByLabel("تعداد ردیف 1").fill("1");
   const increaseBox = await page.getByRole("button", { name: "یک واحد بیشتر برای ردیف 1" }).boundingBox();

@@ -1,5 +1,6 @@
 import { Cross1Icon } from "@radix-ui/react-icons";
 import { Dialog, IconButton } from "@radix-ui/themes";
+import { ImageIcon } from "lucide-react";
 
 import productPlaceholder from "@/assets/product-placeholder.svg";
 import { useImage } from "@/shared/lib/infrastructure/media/useImage";
@@ -21,31 +22,43 @@ export function ProductImageDialog({ product, onOpenChange }: Props) {
     <Dialog.Root open={product !== null} onOpenChange={onOpenChange}>
       <Dialog.Content
         aria-describedby={undefined}
-        className="app-image-dialog h-auto! w-[min(92vw,60rem)]! max-w-[60rem]! overflow-hidden rounded-2xl! bg-black/95! p-0!"
+        className="app-image-dialog h-auto! w-[min(92vw,60rem)]! max-w-[60rem]! overflow-hidden rounded-2xl! p-0!"
       >
-        <Dialog.Title className="sr-only">تصویر {name}</Dialog.Title>
-        <Dialog.Close>
-          <IconButton
-            type="button"
-            aria-label="بستن تصویر"
-            color="gray"
-            variant="solid"
-            size="3"
-            className="absolute left-3 top-3 z-10 shadow-lg"
-          >
-            <Cross1Icon width="20" height="20" />
-          </IconButton>
-        </Dialog.Close>
-        <div className="flex w-full items-center justify-center p-3 sm:p-5">
-          <img
-            src={image}
-            alt={name}
-            className="block h-[70dvh] max-h-[70dvh] w-full select-none object-contain"
-            onError={(event) => {
-              event.currentTarget.onerror = null;
-              event.currentTarget.src = productPlaceholder;
-            }}
-          />
+        <div className="app-image-dialog-shell">
+          <header className="app-image-dialog-header">
+            <div className="app-image-dialog-title">
+              <span className="app-image-dialog-title-icon" aria-hidden="true"><ImageIcon /></span>
+              <div className="app-image-dialog-title-copy">
+                <Dialog.Title>تصویر {name}</Dialog.Title>
+                <span className="app-image-dialog-subtitle">پیش‌نمایش تصویر محصول</span>
+              </div>
+            </div>
+            <Dialog.Close>
+              <IconButton
+                type="button"
+                aria-label="بستن تصویر"
+                color="gray"
+                variant="soft"
+                size="3"
+                className="app-image-dialog-close"
+              >
+                <Cross1Icon width="20" height="20" />
+              </IconButton>
+            </Dialog.Close>
+          </header>
+          <div className="app-image-dialog-body">
+            <div className="app-image-dialog-frame">
+              <img
+                src={image}
+                alt={name}
+                className="app-image-dialog-image"
+                onError={(event) => {
+                  event.currentTarget.onerror = null;
+                  event.currentTarget.src = productPlaceholder;
+                }}
+              />
+            </div>
+          </div>
         </div>
       </Dialog.Content>
     </Dialog.Root>

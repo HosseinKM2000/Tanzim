@@ -30,7 +30,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, ImageIcon, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, ImageIcon, Layers3, List, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -154,6 +154,7 @@ export function InvoicesPage() {
   const [counterparty, setCounterparty] = useState("");
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [simpleView, setSimpleView] = useState(false);
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [barcode, setBarcode] = useState("");
   const [hardwareScannerActive, setHardwareScannerActive] = useState(true);
@@ -519,7 +520,41 @@ export function InvoicesPage() {
           </Card>
 
           <Card size="3" className="invoice-panel invoice-products-panel">
-            <div className="invoice-products-heading"><Heading size="5"><Boxes /> کالاهای فاکتور</Heading><Badge color="violet" size="2"><CubeIcon /><span className="invoice-count-desktop">{number(lines.length)} قلم کالا</span><span className="invoice-count-mobile">{number(lines.length)} ردیف</span></Badge></div>
+            <div className="invoice-products-heading">
+              <Heading size="5"><Boxes /> کالاهای فاکتور</Heading>
+              <div className="invoice-products-heading-actions">
+                <Badge color="violet" size="2"><CubeIcon /><span className="invoice-count-desktop">{number(lines.length)} قلم کالا</span><span className="invoice-count-mobile">{number(lines.length)} ردیف</span></Badge>
+                <Button type="button" variant="soft" color="gray" className="invoice-view-toggle" aria-pressed={simpleView} onClick={() => setSimpleView((current) => !current)}>
+                  {simpleView ? <Pencil aria-hidden="true" /> : <List aria-hidden="true" />}
+                  {simpleView ? "نمایش کامل" : "نمایش ساده"}
+                </Button>
+              </div>
+            </div>
+            {simpleView ? <div className="invoice-simple-view">
+              {lines.length === 0 ? <div className="invoice-products-empty invoice-simple-empty">
+                <Boxes aria-hidden="true" />
+                <Heading size="4">ردیفی برای نمایش وجود ندارد</Heading>
+                <Text as="p" color="gray">برای مشاهدهٔ خلاصهٔ اقلام، ابتدا محصولی به فاکتور اضافه کنید.</Text>
+              </div> : <div className="invoice-simple-lines" role="table" aria-label="خلاصهٔ اقلام فاکتور">
+                <div className="invoice-simple-row invoice-simple-head" role="row">
+                  <span role="columnheader">نام محصول</span>
+                  <span role="columnheader">تعداد</span>
+                  <span role="columnheader">قیمت هر واحد</span>
+                  <span role="columnheader">قیمت کل</span>
+                </div>
+                {lines.map((line, index) => {
+                  const product = products.find((item) => item.id === Number(line.productId));
+                  const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
+                  const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
+                  return <div key={index} className="invoice-simple-row" role="row" data-simple-line={index}>
+                    <span className="invoice-simple-name" role="cell">{productName}</span>
+                    <span className="invoice-simple-qty" role="cell">{number(Number(line.quantity) || 0)} {line.unit === "pack" ? "بسته" : "عدد"}</span>
+                    <span className="invoice-simple-price" role="cell">{number(Number(line.price) || 0)} {priceUnitLabel()}</span>
+                    <strong className="invoice-simple-total" role="cell">{number(lineTotal)} {priceUnitLabel()}</strong>
+                  </div>;
+                })}
+              </div>}
+            </div> : <>
             {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-scanner-status">
               <div className="invoice-scanner-copy"><ScanLine aria-hidden="true" /><span><strong>اسکنر بارکدخوان {hardwareScannerActive ? "فعال است" : "غیرفعال است"}</strong><small>{hardwareScannerActive ? "بارکد محصول را اسکن کنید تا مستقیم به فاکتور اضافه شود." : "برای دریافت بارکد، اسکنر را فعال کنید."}</small></span></div>
               <button type="button" className="invoice-hardware-toggle" data-active={hardwareScannerActive} aria-pressed={hardwareScannerActive} onClick={() => setHardwareScannerActive((current) => !current)}><span aria-hidden="true" />{hardwareScannerActive ? "اسکنر فعال" : "فعال‌کردن اسکنر"}</button>
@@ -591,6 +626,7 @@ export function InvoicesPage() {
               <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
             </div> : null}
             <div className="invoice-table-totals"><span><Package /> جمع اقلام این صفحه: <b>{number(totalItems)}</b></span><span><Database /> جمع مبلغ این صفحه: <b>{number(total)} {priceUnitLabel()}</b></span></div>
+            </>}
           </Card>
         </main>
 
