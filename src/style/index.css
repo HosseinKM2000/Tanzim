@@ -7744,5 +7744,181 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 .invoice-scan-review input { min-width: 0; width: 100%; }
 .invoice-scan-review > button { max-width: 100%; white-space: normal; }
 
+/* Invoice product card — structured from identity to financial action. */
+.invoice-products-panel .invoice-lines-header { display: none; }
+.invoice-products-panel .invoice-lines { gap: 1rem; }
+.invoice-products-panel .invoice-line {
+  direction: rtl;
+  display: grid;
+  grid-template-columns: 3rem minmax(8rem, .8fr) minmax(8rem, .8fr) minmax(10rem, 1fr) minmax(13rem, 1.35fr) 9.5rem;
+  grid-template-areas:
+    "handle product product description description media"
+    "delete quantity unit price total media";
+  align-items: stretch;
+  gap: 1rem;
+  min-height: 15.5rem;
+  padding: 1.15rem;
+  border: 1px solid var(--accent-a5);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-panel-solid) 96%, var(--accent-a2));
+  box-shadow: 0 16px 38px -34px var(--accent-10), inset 0 1px 0 var(--gray-a2);
+}
+.invoice-products-panel .invoice-line[data-highlighted="true"] {
+  border-color: var(--accent-8);
+  background: color-mix(in srgb, var(--color-panel-solid) 90%, var(--accent-a3));
+  box-shadow: 0 0 0 3px var(--accent-a3), 0 18px 42px -34px var(--accent-10);
+}
+.invoice-products-panel .invoice-line-index {
+  grid-area: handle;
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  grid-template-columns: .9rem 1fr;
+  place-items: center;
+  align-self: start;
+  padding-inline: .35rem;
+  color: var(--gray-12);
+  border: 1px solid var(--accent-a4);
+  border-radius: 12px;
+  background: var(--accent-a2);
+}
+.invoice-products-panel .invoice-line-index svg { width: .9rem; color: var(--accent-10); }
+.invoice-products-panel .invoice-line-index span { font-size: .95rem; font-weight: 850; }
+.invoice-line-media {
+  grid-area: media;
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 13rem;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--accent-a4);
+  border-radius: 16px;
+  background: linear-gradient(145deg, var(--accent-a2), var(--gray-a2));
+}
+.invoice-line-media img { width: 100%; height: 100%; max-height: 14rem; object-fit: cover; }
+.invoice-line-media span {
+  position: absolute;
+  inset: auto .45rem .45rem;
+  overflow: hidden;
+  padding: .3rem .45rem;
+  color: var(--gray-12);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-panel-solid) 86%, transparent);
+  font-size: .68rem;
+  font-weight: 700;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backdrop-filter: blur(7px);
+}
+.invoice-products-panel .invoice-line-product { grid-area: product; }
+.invoice-products-panel .invoice-scan-review {
+  grid-area: description;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: .55rem;
+  padding: 0;
+  background: transparent;
+}
+.invoice-products-panel .invoice-scan-review > label { width: 100%; }
+.invoice-products-panel .invoice-scan-review > button { justify-self: start; }
+.invoice-products-panel .invoice-line-quantity { grid-area: quantity; }
+.invoice-products-panel .invoice-line-unit { grid-area: unit; }
+.invoice-products-panel .invoice-line-price { grid-area: price; }
+.invoice-products-panel .invoice-line-total {
+  grid-area: total;
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  align-self: end;
+  gap: .45rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--green-a5);
+  border-radius: 11px;
+  background: var(--green-a2);
+}
+.invoice-products-panel .invoice-line-total > span,
+.invoice-products-panel .invoice-line > label > span,
+.invoice-products-panel .invoice-scan-review label > span {
+  display: block;
+  color: var(--gray-11);
+  font-size: .78rem;
+  font-weight: 650;
+}
+.invoice-products-panel .invoice-line-product > span b { color: var(--red-9); }
+.invoice-products-panel .invoice-line-total strong { color: var(--green-11); font-size: 1rem; }
+.invoice-products-panel .invoice-line > .rt-IconButton {
+  grid-area: delete;
+  width: 3rem;
+  height: 3rem;
+  align-self: end;
+  justify-self: center;
+  border: 1px solid var(--red-a5);
+  border-radius: 12px;
+  background: var(--red-a2);
+}
+.invoice-products-panel .invoice-stepper button { color: var(--accent-11); background: var(--accent-a2); }
+.invoice-products-panel .invoice-stepper button:hover { background: var(--accent-a4); }
+.invoice-products-panel .invoice-stepper { align-self: start; }
+.invoice-products-panel .invoice-product-choice small { color: var(--accent-11); }
+
+@container invoice-products (max-width: 70rem) {
+  .invoice-products-panel .invoice-line {
+    grid-template-columns: 3rem repeat(4, minmax(0, 1fr)) 8rem;
+    grid-template-areas:
+      "handle product product description description media"
+      "delete quantity unit price total media";
+    gap: .8rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .invoice-products-panel .invoice-line {
+    grid-template-columns: 3rem repeat(2, minmax(0, 1fr)) 3rem;
+    grid-template-areas:
+      "handle product product delete"
+      "media description description description"
+      "quantity quantity quantity quantity"
+      "unit unit price price"
+      "total total total total";
+    gap: .8rem;
+    min-height: 0;
+    padding: .85rem;
+    border-radius: 16px;
+  }
+  .invoice-line-media { min-height: 7rem; }
+  .invoice-line-media img { max-height: 8.5rem; }
+  .invoice-products-panel .invoice-line-index,
+  .invoice-products-panel .invoice-line > .rt-IconButton { align-self: start; }
+  .invoice-products-panel .invoice-line > .rt-IconButton { justify-self: end; }
+  .invoice-products-panel .invoice-line-quantity,
+  .invoice-products-panel .invoice-line-unit,
+  .invoice-products-panel .invoice-line-price { grid-template-columns: minmax(0, 1fr); align-content: start; gap: .4rem; }
+  .invoice-products-panel .invoice-line-total { align-self: stretch; justify-content: space-between; }
+}
+
+@media (max-width: 430px) {
+  .invoice-products-panel .invoice-line {
+    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    grid-template-areas:
+      "handle product delete"
+      "media media media"
+      "description description description"
+      "quantity quantity quantity"
+      "unit unit unit"
+      "price price price"
+      "total total total";
+    padding: .75rem;
+  }
+  .invoice-products-panel .invoice-line-index,
+  .invoice-products-panel .invoice-line > .rt-IconButton { width: 2.75rem; height: 2.75rem; }
+  .invoice-line-media { min-height: 10rem; }
+  .invoice-line-media img { max-height: 12rem; object-fit: contain; }
+  .invoice-products-panel .invoice-line-product { min-width: 0; }
+}
+
 .device-lock-modal[open] { inset: 0; max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; padding: 1rem; border: 0; color: var(--gray-12); background: var(--color-background, Canvas); }
 .device-lock-modal::backdrop { background: Canvas; }

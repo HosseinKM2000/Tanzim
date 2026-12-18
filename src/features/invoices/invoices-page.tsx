@@ -27,7 +27,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon, TrashIcon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, GripVertical, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -46,6 +46,8 @@ import { archiveInvoice, standaloneInvoice, validDocumentLine } from "./invoice-
 import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
 import { canonicalToDisplay, displayToCanonical, formatMoney, priceUnitLabel } from "@/shared/lib/money/money";
+import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
+import productPlaceholder from "@/assets/product-placeholder.svg";
 
 type DraftLine = { scannedName?: string; suggestedProductId?: number; categoryId?: number; productId: string; quantity: string; price: string; priceSuggested?: boolean; unit: "unit" | "pack" };
 type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
@@ -62,6 +64,19 @@ const canonicalPrice = (value: string) => {
 const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.${invoice.invoice_type}`)
   && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
   && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
+
+function InvoiceLineImage({ product, name }: { product?: Product; name: string }) {
+  const imagePath = product?.image_url?.startsWith("local://")
+    ? product.image_url
+    : product?.media_preview_url ?? product?.image_url ?? product?.catalog_product?.image_url ?? null;
+  const resolved = useResolvedImage(imagePath);
+  return (
+    <div className="invoice-line-media" aria-hidden="true">
+      <img src={resolved.src ?? productPlaceholder} alt="" loading="lazy" />
+      <span>{name || "محصول"}</span>
+    </div>
+  );
+}
 
 const INVOICE_STATUS_META = {
   draft: { label: "پیش‌نویس", icon: FileTextIcon },
@@ -488,11 +503,13 @@ export function InvoicesPage() {
               const product = products.find((item) => item.id === Number(line.productId));
               const suggestion = products.find((item) => item.id === line.suggestedProductId);
               const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
+              const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
               return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
-                <div className="invoice-line-index">{number(index + 1)}</div>
-                <label className="invoice-line-product"><span>محصول</span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} />{product ? <small>کد: {number(product.catalog_product_id || product.id)}</small> : null}</div></label>
+                <div className="invoice-line-index"><GripVertical aria-hidden="true" /><span>{number(index + 1)}</span></div>
+                <InvoiceLineImage product={product} name={productName} />
+                <label className="invoice-line-product"><span>نام محصول <b aria-hidden="true">*</b></span><div className="invoice-product-choice"><ProductPicker products={products} value={line.productId} label={`محصول ردیف ${index + 1}`} onChange={(value) => selectProduct(index, value)} />{product ? <small>کد یا بارکد: {number(product.catalog_product_id || product.id)}</small> : null}</div></label>
                 <div className="invoice-scan-review">
-                  <label>شرح کالا در فاکتور <input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "نام کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
+                  <label><span>شرح محصول</span><input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "شرح کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
                   {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
                   {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
                     <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
