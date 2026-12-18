@@ -1,0 +1,9 @@
+.rt-SelectContent.app-select-content {
+  max-height: min(18rem, var(--radix-select-content-available-height, 18rem));
+}
+
+.app-select-content > .rt-ScrollAreaRoot,
+.app-select-content .rt-SelectViewport {
+  min-height: 0;
+  height: auto;
+}
