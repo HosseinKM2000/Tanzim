@@ -4,7 +4,7 @@ import { Camera, ScanLine, Upload } from "lucide-react";
 import { apiFetch } from "@/shared/api/client";
 import { userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
-import { compressImageForOcr, OCR_CLIENT_TIMEOUT_MS, OCR_MAX_IMAGE_BYTES, OCR_MAX_PAGES, OCR_TIMEOUT_MESSAGE, lineNeedsReview, ocrTotalsMismatch } from "./invoice-ocr.service";
+import { compressImageForOcr, OCR_CLIENT_TIMEOUT_MS, OCR_MAX_PAGES, OCR_TIMEOUT_MESSAGE, lineNeedsReview, ocrTotalsMismatch } from "./invoice-ocr.service";
 import { formatMoney } from "@/shared/lib/money/money";
 
 export type ReceiptLine = {
@@ -46,7 +46,6 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
 
   async function scan() {
     if (!files.length || pending.current) return;
-    if (files.some((item) => item.size > OCR_MAX_IMAGE_BYTES)) { setError("حداکثر اندازهٔ هر تصویر ۱۲ مگابایت است."); return; }
     pending.current = true; setBusy(true); setError("");
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), OCR_CLIENT_TIMEOUT_MS);

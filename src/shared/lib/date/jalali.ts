@@ -1,4 +1,4 @@
-import { isValidJalaaliDate, toGregorian } from "jalaali-js";
+import { isValidJalaaliDate, toGregorian, toJalaali } from "jalaali-js";
 
 const latinDigits = "0123456789";
 const persianDigits = "۰۱۲۳۴۵۶۷۸۹";
@@ -48,6 +48,29 @@ export function parseJalaliDate(value: string): string | null {
   if (target.year < 1200 || target.year > 1700 || !isValidJalaaliDate(target.year, target.month, target.day)) return null;
   const gregorian = toGregorian(target.year, target.month, target.day);
   return `${gregorian.gy.toString().padStart(4, "0")}-${gregorian.gm.toString().padStart(2, "0")}-${gregorian.gd.toString().padStart(2, "0")}`;
+}
+
+export function parseGregorianDate(value: string): string | null {
+  const normalized = normalizeDateDigits(value.trim());
+  const match = dateOnlyPattern.exec(normalized);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (year < 1900 || year > 2200 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return `${match[1]}-${match[2]}-${match[3]}`;
+}
+
+export function gregorianToJalaliInput(isoDate: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return null;
+  const jalali = toJalaali(Number(match[1]), Number(match[2]), Number(match[3]));
+  return `${jalali.jy.toString().padStart(4, "0")}/${jalali.jm.toString().padStart(2, "0")}/${jalali.jd.toString().padStart(2, "0")}`;
+}
+
+export function formatGregorianDateOnly(isoDate: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate.replaceAll("-", "/") : "—";
 }
 
 export function formatJalaliDateOnly(isoDate: string) {

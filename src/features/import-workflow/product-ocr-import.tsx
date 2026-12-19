@@ -15,7 +15,7 @@ import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { buildReviewRows, summarizeReview, type ExtractedRow, type StockDirection } from "./product-import-domain";
 import { apiFetch } from "@/shared/api/client";
-import { OCR_MAX_IMAGE_BYTES, OCR_MAX_PAGES, ocrTotalsMismatch, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
+import { OCR_MAX_PAGES, ocrTotalsMismatch, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
 import { extractProductRowsFromImage, extractedRowsFromOcrLines } from "./product-ocr.service";
 import { applyProductOcrStock, validateProductOcrStock } from "./product-ocr-stock";
 import { ImportCommitProgress, type ImportCommitPhase } from "./import-commit-progress";
@@ -102,8 +102,8 @@ export function ProductOcrImport() {
 
   const chooseImage = (image?: File) => {
     if (!image || working.current) return;
-    if (!image.type.startsWith("image/") || image.size > OCR_MAX_IMAGE_BYTES) {
-      setStatus({ text: "یک فایل تصویر تا ۱۲ مگابایت انتخاب کنید." });
+    if (!image.type.startsWith("image/")) {
+      setStatus({ text: "یک فایل تصویر معتبر انتخاب کنید." });
       return;
     }
     if (files.length >= OCR_MAX_PAGES) {
