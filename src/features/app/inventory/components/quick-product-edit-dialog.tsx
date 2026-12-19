@@ -1,5 +1,5 @@
 import { Callout, Dialog, Text } from "@radix-ui/themes";
-import { Boxes, Check, Coins, Package, X } from "lucide-react";
+import { Boxes, Check, Coins, Package, Trash2, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { accessState } from "@/shared/access/access-state";
@@ -29,10 +29,12 @@ type Props = {
   scope: string;
   canChangeQuantity: boolean;
   canChangePrice: boolean;
+  canDelete?: boolean;
+  onDelete?: () => void;
   onClose: () => void;
 };
 
-export function QuickProductEditDialog({ product, name, scope, canChangeQuantity, canChangePrice, onClose }: Props) {
+export function QuickProductEditDialog({ product, name, scope, canChangeQuantity, canChangePrice, canDelete = false, onDelete, onClose }: Props) {
   const salePrice = product.sale_price ?? (product.price_missing ? null : product.price);
   const [initial] = useState({ quantity: product.quantity, salePrice });
   const [quantity, setQuantity] = useState(initial.quantity.toLocaleString("en-US"));
@@ -133,6 +135,20 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
           <div className="quick-product-edit-actions">
             <Button type="submit" disabled={!canSave} loading={update.isPending} className="quick-product-edit-submit"><Check aria-hidden="true" />تأیید تغییرات</Button>
             <Button type="button" disabled={update.isPending} onClick={onClose} className="quick-product-edit-cancel">انصراف</Button>
+            {canDelete && (
+              <Button
+                type="button"
+                color="red"
+                variant="soft"
+                className="quick-product-edit-delete"
+                disabled={update.isPending || product.is_catalog_backed}
+                title={product.is_catalog_backed ? "محصولات کاتالوگی قابل حذف نیستند؛ آن‌ها را مخفی کنید." : undefined}
+                aria-label={`حذف ${name}`}
+                onClick={onDelete}
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
+            )}
           </div>
         </form>
       </Dialog.Content>

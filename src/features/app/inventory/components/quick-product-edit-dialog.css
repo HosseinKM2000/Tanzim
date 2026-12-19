@@ -147,6 +147,26 @@
   background: #f7f1ff;
 }
 
+.quick-product-edit-actions .quick-product-edit-delete {
+  flex: none;
+  min-width: 46px;
+  min-height: 46px;
+  padding-inline: 12px;
+  border-radius: 12px;
+  color: #b42318;
+  background: #fdecea;
+  border: 1.5px solid #f3c1ba;
+}
+
+.quick-product-edit-actions .quick-product-edit-delete:hover:not(:disabled) {
+  background: #fbdcd7;
+}
+
+.quick-product-edit-actions .quick-product-edit-delete:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .quick-product-edit-actions svg { width: 18px; height: 18px; }
 @media (max-width: 520px) {
   .quick-product-edit-dialog.rt-DialogContent { border-radius: 18px; }

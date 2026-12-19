@@ -58,7 +58,20 @@ async function precacheApplication() {
 
   // Installation is all-or-nothing. Activating a shell whose hashed route
   // chunks are missing would make offline deep links fail with a blank page.
-  await cache.addAll(resources);
+  // Fetch every resource fresh (bypassing the HTTP cache) before committing
+  // anything so a new service worker never caches a stale previous shell.
+  const responses = await Promise.all(
+    resources.map(async (resource) => {
+      const response = await fetch(new Request(resource, { cache: "reload" }));
+      if (!response.ok) {
+        throw new Error(`Precache failed for ${resource}: ${response.status}`);
+      }
+      return [resource, response];
+    }),
+  );
+  for (const [resource, response] of responses) {
+    await cache.put(resource, response);
+  }
   await cache.put(
     READY_MARKER,
     new Response(JSON.stringify({ cache: CACHE_NAME, resources: resources.length }), {
@@ -135,13 +148,26 @@ self.addEventListener("message", (event) => {
   }
 });
 
-async function matchCachedShell() {
+async function matchActiveOrOwned(request) {
+  // Prefer the active build's cache so an older cache kept around for another
+  // open tab's build can never shadow a freshly installed asset.
   const activeCache = await caches.open(CACHE_NAME);
+  const activeMatch = await activeCache.match(request, { ignoreVary: true });
+  if (activeMatch) return activeMatch;
+  const keys = await caches.keys();
+  for (const key of keys) {
+    if (!key.startsWith(OWNED_CACHE_PREFIX) || key === CACHE_NAME) continue;
+    const cache = await caches.open(key);
+    const match = await cache.match(request, { ignoreVary: true });
+    if (match) return match;
+  }
+  return undefined;
+}
+
+async function matchCachedShell() {
   return (
-    (await activeCache.match(scoped("index.html"))) ||
-    (await activeCache.match(scoped("./"))) ||
-    (await caches.match(scoped("index.html"), { ignoreVary: true })) ||
-    (await caches.match(scoped("./"), { ignoreVary: true })) ||
+    (await matchActiveOrOwned(scoped("index.html"))) ||
+    (await matchActiveOrOwned(scoped("./"))) ||
     Response.error()
   );
 }
@@ -154,7 +180,10 @@ async function handleNavigationRequest(request) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2500);
   try {
-    const response = await fetch(request, { signal: controller.signal });
+    const response = await fetch(request, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
     if (response.ok) return response;
   } catch {
     // Fall back to cached shell on offline/timeout/network failure.
@@ -203,7 +232,7 @@ self.addEventListener("fetch", (event) => {
     // requests and module requests carry different Origin headers even though
     // the URL and public response are identical. These are same-origin,
     // non-API assets, so ignoring Vary prevents false offline cache misses.
-    caches.match(request, { ignoreVary: true }).then(async (cached) => {
+    matchActiveOrOwned(request).then(async (cached) => {
       if (cached) return cached;
 
       try {

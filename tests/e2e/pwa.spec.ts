@@ -46,7 +46,10 @@ test("PWA manifest and service worker are served", async ({ request }) => {
   expect(worker.ok()).toBe(true);
   const source = await worker.text();
   expect(source).toContain("inventory-sync");
-  expect(source).toContain("await cache.addAll(resources)");
+  expect(source).toContain('new Request(resource, { cache: "reload" })');
+  expect(source).toContain("matchActiveOrOwned");
+  expect(source).toContain('cache: "no-store"');
+  expect(source).not.toContain("cache.addAll");
   expect(source).toContain("tanzim-activate-update");
   expect(source).not.toContain("precacheApplication().then(() => self.skipWaiting())");
 });

@@ -16,8 +16,8 @@ from ..models import (
     SyncChange,
     User,
 )
-from ..schemas import InventoryOut
 from ..inventory_policy import validate_product_quantity
+from .inventory_projection import inventory_record
 from .store_service import active_store_context
 
 
@@ -134,7 +134,7 @@ def _locked_products(db: Session, store_id: int, product_ids: list[int]) -> dict
 
 
 def _record_product_change(db: Session, actor: User, item: InventoryItem) -> None:
-    record = InventoryOut.model_validate(item).model_dump(mode="json")
+    record = inventory_record(item)
     asset = item.media_asset
     if asset is not None:
         record.update({
@@ -224,7 +224,7 @@ def post_invoice(
         item = products[int(value["product_id"])]
         pack_size = int(value["pack_size"]) if value["pack_size"] is not None else None
         if value["unit"] == "pack":
-            if not item.catalog_product.is_packaged or item.catalog_product.pack_size != pack_size:
+            if not item.effective_is_packaged or item.effective_pack_size != pack_size:
                 raise ValueError("INVOICE_PACKAGING_MISMATCH")
         base_quantity = int(value["quantity"]) * (pack_size or 1)
         if base_quantity <= 0:

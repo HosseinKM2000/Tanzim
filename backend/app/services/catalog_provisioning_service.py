@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..config import settings
 from ..models import CatalogProduct, Category, Industry, InventoryItem, Store, SyncChange, User
-from ..schemas import CategoryOut, InventoryOut
+from ..schemas import CategoryOut
+from .inventory_projection import inventory_record
 from .store_service import owner_store_context
 from .taxonomy_service import (
     active_taxonomy_version,
@@ -42,9 +43,7 @@ def _record_inventory_change(db: Session, item: InventoryItem) -> None:
             entity="product",
             entity_id=item.id,
             operation="UPSERT",
-            payload=json.dumps(
-                InventoryOut.model_validate(item).model_dump(mode="json")
-            ),
+            payload=json.dumps(inventory_record(item)),
         )
     )
 

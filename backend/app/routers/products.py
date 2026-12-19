@@ -12,6 +12,7 @@ from ..models import BarcodeReservation, CatalogFamily, CatalogProduct, CatalogP
 from sqlalchemy.orm import joinedload
 from ..schemas import InventoryOut, PaginatedInventory, InventoryStats, PaginationMeta
 from ..services.subscription_service import entitlement_for_user, locked_inventory_capacity
+from ..services.inventory_projection import apply_inventory_packaging, normalize_packaging
 from ..services.authorization_service import is_admin
 from ..inventory_policy import MAX_PRODUCT_QUANTITY
 from ..services.taxonomy_service import (
@@ -84,11 +85,10 @@ def _validated_packaging(
     is_packaged: bool,
     pack_size: int | None,
 ) -> tuple[bool, int | None]:
-    if not is_packaged:
-        return False, None
-    if pack_size is None or isinstance(pack_size, bool) or pack_size < 1:
-        raise HTTPException(status_code=422, detail="PACK_SIZE_REQUIRED")
-    return True, pack_size
+    try:
+        return normalize_packaging(is_packaged, pack_size)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.get("", response_model=PaginatedInventory)
@@ -274,20 +274,17 @@ async def update_product(
         raise HTTPException(status_code=404, detail="STORE_NOT_FOUND")
 
     if is_packaged is not None or pack_size is not None:
-        if product.catalog_product.is_shared:
-            raise HTTPException(status_code=409, detail="CATALOG_PACKAGING_ADMIN_CONTROLLED")
         effective_packaged = (
-            is_packaged if is_packaged is not None else product.catalog_product.is_packaged
+            is_packaged if is_packaged is not None else product.effective_is_packaged
         )
         effective_pack_size = (
-            pack_size if pack_size is not None else product.catalog_product.pack_size
+            pack_size if pack_size is not None else product.effective_pack_size
         )
         effective_packaged, effective_pack_size = _validated_packaging(
             effective_packaged,
             effective_pack_size,
         )
-        product.catalog_product.is_packaged = effective_packaged
-        product.catalog_product.pack_size = effective_pack_size
+        apply_inventory_packaging(product, effective_packaged, effective_pack_size)
 
     if category_id is not None:
         validate_category_for_new_intent(db, store, category_id)

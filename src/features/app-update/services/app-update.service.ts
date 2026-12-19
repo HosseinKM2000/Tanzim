@@ -1,5 +1,5 @@
 import type { AppRelease, AppUpdateSnapshot, AppUpdateStatus } from "../types";
-import { activateWhenSafe, type UpdateDeferral } from "./update-safety";
+import { activateWhenSafe, reloadWhenSafe, type UpdateDeferral } from "./update-safety";
 
 const listeners = new Set<() => void>();
 let registration: ServiceWorkerRegistration | null = null;
@@ -18,6 +18,7 @@ let snapshot: AppUpdateSnapshot = {
   release: null,
   lastCheckedAt: null,
   canInstall: false,
+  reloadRequired: false,
   error: null,
 };
 
@@ -49,9 +50,11 @@ export function resolveUpdateStatus(input: {
   ready: boolean;
   installing: boolean;
   matchesInstalled: boolean;
+  reloadRequired?: boolean;
 }): AppUpdateStatus {
   if (input.installing) return input.ready ? "ready" : "installing";
   if (input.ready) return "ready";
+  if (input.reloadRequired) return "deferred";
   if (!input.matchesInstalled) return "checking";
   return "current";
 }
@@ -112,7 +115,7 @@ const deferralMessages: Record<UpdateDeferral, string> = {
 
 async function checkForUpdate() {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) {
-    emit({ status: "unsupported", error: null, canInstall: false });
+    emit({ status: "unsupported", error: null, canInstall: false, reloadRequired: false });
     return;
   }
   emit({ status: "checking", error: null });
@@ -120,21 +123,30 @@ async function checkForUpdate() {
     const [release] = await Promise.all([loadRelease(), registration?.update()]);
     const ready = Boolean(activation);
     const installing = Boolean(registration?.installing);
+    const matchesInstalled = releaseMatchesInstalled(release, snapshot.currentVersion, snapshot.currentBuildId);
+    const reloadRequired = !ready && (
+      Boolean(snapshot.reloadRequired) ||
+      Boolean(registration && !installing && !matchesInstalled && navigator.serviceWorker.controller)
+    );
     emit({
       release,
       lastCheckedAt: new Date().toISOString(),
       status: resolveUpdateStatus({
         ready,
         installing,
-        matchesInstalled: releaseMatchesInstalled(release, snapshot.currentVersion, snapshot.currentBuildId),
+        matchesInstalled,
+        reloadRequired,
       }),
       canInstall: ready,
+      reloadRequired,
       error: null,
     });
   } catch {
+    const reloadRequired = Boolean(snapshot.reloadRequired);
     emit({
-      status: activation ? "ready" : "failed",
+      status: activation ? "ready" : reloadRequired ? "deferred" : "failed",
       canInstall: Boolean(activation),
+      reloadRequired,
       error: "بررسی نسخه جدید انجام نشد. نسخه فعلی همچنان قابل استفاده است؛ اتصال را بررسی و دوباره تلاش کنید.",
     });
   }
@@ -144,10 +156,21 @@ async function activateUpdate() {
   if (!activation || snapshot.status === "applying") return false;
   const blocked = await activateWhenSafe(activation);
   if (blocked) {
-    emit({ status: "deferred", canInstall: true, error: deferralMessages[blocked] });
+    emit({ status: "deferred", canInstall: true, reloadRequired: false, error: deferralMessages[blocked] });
     return false;
   }
   emit({ status: "applying", canInstall: false, error: null });
+  return true;
+}
+
+async function reloadUpdate() {
+  if (snapshot.status === "applying") return false;
+  const blocked = await reloadWhenSafe();
+  if (blocked) {
+    emit({ status: "deferred", canInstall: false, reloadRequired: true, error: deferralMessages[blocked] });
+    return false;
+  }
+  emit({ status: "applying", canInstall: false, reloadRequired: true, error: null });
   return true;
 }
 
@@ -162,15 +185,17 @@ export const appUpdateService = {
   },
   checkForUpdate,
   activateUpdate,
+  reloadUpdate,
   connectRegistration(value: ServiceWorkerRegistration) {
     registration = value;
     if (value.installing && snapshot.status === "current") {
       emit({ status: "installing", canInstall: Boolean(activation) });
     }
+    void checkForUpdate();
   },
   notifyUpdateReady(callback: () => void) {
     activation = callback;
-    emit({ status: "ready", canInstall: true, error: null });
+    emit({ status: "ready", canInstall: true, reloadRequired: false, error: null });
   },
   notifyUpdateFailed() {
     emit({
@@ -185,8 +210,11 @@ export const appUpdateService = {
       emit({
         status: "deferred",
         canInstall: false,
+        reloadRequired: true,
         error: "نسخه جدید در تب دیگری فعال شد. پس از ذخیره کارهای این تب، آن را بازنشانی کنید.",
       });
+    } else {
+      emit({ reloadRequired: false });
     }
   },
   notifyClientMigrationFailed(blocked = false) {
@@ -216,6 +244,7 @@ export const appUpdateService = {
       release: null,
       lastCheckedAt: null,
       canInstall: false,
+      reloadRequired: false,
       error: null,
     };
   },

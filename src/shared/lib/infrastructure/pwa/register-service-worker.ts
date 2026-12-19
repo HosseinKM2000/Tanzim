@@ -36,7 +36,10 @@ export function registerServiceWorker(lifecycle: ServiceWorkerLifecycle = {}) {
     });
 
     void navigator.serviceWorker
-      .register(new URL("sw.js", base).toString(), { scope: base.pathname })
+      .register(new URL("sw.js", base).toString(), {
+        scope: base.pathname,
+        updateViaCache: "none",
+      })
       .then((registration) => {
         lifecycle.onRegistered?.(registration);
         const offerUpdate = (worker: ServiceWorker | null) => {
