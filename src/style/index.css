@@ -2396,7 +2396,7 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 }
 
 .date-picker-trigger-slot { padding-inline: .2rem !important; }
-.date-picker-trigger-slot .rt-IconButton { color: var(--accent-11); }
+.date-picker-trigger-slot .rt-IconButton { width: 2.75rem; min-width: 2.75rem; height: 100%; min-height: 2.75rem; color: var(--accent-11); }
 .date-picker-popover { width: min(20rem, calc(100vw - 2rem)); padding: .8rem !important; border: 1px solid var(--gray-a6); border-radius: 16px !important; box-shadow: 0 18px 50px var(--black-a6) !important; }
 .date-picker-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: .2rem; padding: .2rem; border-radius: 10px; background: var(--gray-a3); }
 .date-picker-mode button { min-height: 2rem; color: var(--gray-11); border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: .78rem; font-weight: 750; cursor: pointer; }
@@ -7756,6 +7756,22 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 }
 
 @media (max-width: 760px) {
+  .jalali-date-field { width: 100%; min-width: 0; }
+  .jalali-date-field .rt-TextFieldRoot { width: 100%; min-width: 0; }
+  body:has(.date-picker-popover) [data-radix-popper-content-wrapper]:has(.date-picker-popover) {
+    position: fixed !important;
+    top: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: 50% !important;
+    width: auto !important;
+    min-width: 0 !important;
+    transform: translate(-50%, -50%) !important;
+  }
+  .date-picker-popover { width: min(22rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: .9rem !important; overflow-y: auto; }
+  .date-picker-grid { gap: .15rem; }
+  .date-picker-day { min-height: 2.5rem; aspect-ratio: auto; font-size: .82rem; }
+  .date-picker-mode button, .date-picker-today { min-height: 2.75rem; }
   .product-picker-dialog.rt-DialogContent { inset: 0 !important; width: 100vw !important; max-width: none !important; height: 100dvh !important; max-height: none !important; padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)) !important; border: 0 !important; border-radius: 0 !important; transform: none !important; }
   .invoice-page,
   .counterparties-page { padding-inline: .55rem; }
