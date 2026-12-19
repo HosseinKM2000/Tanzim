@@ -1,5 +1,4 @@
 import { ALLOWED_IMAGE_TYPES } from "./image.constants";
-import type { ImageProcessingProfile } from "./types";
 
 export class ImageValidationError extends Error {
   constructor(message: string) {
@@ -8,13 +7,7 @@ export class ImageValidationError extends Error {
   }
 }
 
-function megabytes(bytes: number) {
-  return new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 }).format(
-    bytes / (1024 * 1024),
-  );
-}
-
-export function validateOriginalImage(file: File, profile: ImageProcessingProfile) {
+export function validateOriginalImage(file: File) {
   if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
     throw new ImageValidationError("فرمت تصویر پشتیبانی نمی‌شود. از JPEG، PNG، WebP یا AVIF استفاده کنید.");
   }
@@ -23,11 +16,6 @@ export function validateOriginalImage(file: File, profile: ImageProcessingProfil
     throw new ImageValidationError("فایل تصویر خالی یا خراب است.");
   }
 
-  if (file.size > profile.maxInputSize) {
-    throw new ImageValidationError(
-      `حجم تصویر اصلی نباید بیشتر از ${megabytes(profile.maxInputSize)} مگابایت باشد.`,
-    );
-  }
 }
 
 export function validateProcessedImage(blob: Blob, profile: ImageProcessingProfile) {
