@@ -60,8 +60,16 @@ def export_inventory_csv(
     output.write("\ufeff")
     writer = csv.writer(output)
 
-    permissions = effective_permissions(active_store_context(db, current_user))
+    context = active_store_context(db, current_user)
+    permissions = effective_permissions(context)
     include_purchase = StorePermission.PURCHASE_PRICE_VIEW.value in permissions
+    price_unit = context.store.price_display_unit
+
+    def display_price(value: int | None) -> int | str:
+        if value is None:
+            return ""
+        return value * 10 if price_unit == "RIAL" else value
+
     writer.writerow([
         "ID",
         "Primary Barcode",
@@ -69,8 +77,8 @@ def export_inventory_csv(
         "Quantity",
         "Is Packaged",
         "Pack Size",
-        "Sale Price",
-        *(["Purchase Price"] if include_purchase else []),
+        f"Sale Price ({price_unit})",
+        *([f"Purchase Price ({price_unit})"] if include_purchase else []),
         "Status",
         "Custom Label",
         "Catalog ID",
@@ -84,10 +92,10 @@ def export_inventory_csv(
             primary_barcode,
             item.catalog_product.name if item.catalog_product else None,
             item.quantity,
-            item.catalog_product.is_packaged if item.catalog_product else False,
-            item.catalog_product.pack_size if item.catalog_product else None,
-            item.sale_price if item.sale_price is not None else "",
-            *([item.purchase_price if item.purchase_price is not None else ""] if include_purchase else []),
+            item.effective_is_packaged,
+            item.effective_pack_size,
+            display_price(item.sale_price),
+            *([display_price(item.purchase_price)] if include_purchase else []),
             item.status,
             item.custom_label,
             item.catalog_product_id,

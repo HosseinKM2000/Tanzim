@@ -35,5 +35,7 @@ export type AppUpdateSnapshot = {
   release: AppRelease | null;
   lastCheckedAt: string | null;
   canInstall: boolean;
+  /** True when another tab already activated a newer build; reload to use it. */
+  reloadRequired?: boolean;
   error: string | null;
 };

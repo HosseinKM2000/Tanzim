@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Theme } from "@radix-ui/themes";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppUpdateSnapshot } from "@/features/app-update/types";
@@ -8,11 +8,12 @@ const mocks = vi.hoisted(() => ({
   canUse: vi.fn(),
   check: vi.fn(),
   activate: vi.fn(),
+  reload: vi.fn(),
 }));
 
 vi.mock("@/features/app-update/hooks/use-app-update", () => ({ useAppUpdate: () => mocks.update }));
 vi.mock("@/features/app-update/services/app-update.service", () => ({
-  appUpdateService: { checkForUpdate: mocks.check, activateUpdate: mocks.activate },
+  appUpdateService: { checkForUpdate: mocks.check, activateUpdate: mocks.activate, reloadUpdate: mocks.reload },
 }));
 vi.mock("@/shared/access/use-entitlement", () => ({
   useEntitlementAccess: () => ({ requiresOnlineVerification: false }),
@@ -59,5 +60,21 @@ describe("app update settings", () => {
     expect(screen.getByRole("button", { name: /نصب نسخه جدید/ })).toBeEnabled();
     expect(screen.getByText("فعال در طرح شما")).toBeInTheDocument();
     expect(screen.getByText("نیازمند طرح بالاتر")).toBeInTheDocument();
+  });
+
+  it("offers an enabled reload when another tab already activated the new build", () => {
+    mocks.update = {
+      ...mocks.update!,
+      status: "deferred",
+      canInstall: false,
+      reloadRequired: true,
+      error: "نسخه جدید در تب دیگری فعال شد. پس از ذخیره کارهای این تب، آن را بازنشانی کنید.",
+    };
+    render(<Theme><AppUpdatePage /></Theme>);
+    const reload = screen.getByRole("button", { name: /بازنشانی برنامه/ });
+    expect(reload).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /نصب نسخه جدید/ })).not.toBeInTheDocument();
+    fireEvent.click(reload);
+    expect(mocks.reload).toHaveBeenCalledOnce();
   });
 });

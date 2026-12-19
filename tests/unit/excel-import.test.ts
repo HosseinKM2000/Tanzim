@@ -1,16 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { workbookToBytes } from "@office-kit/xlsx/io";
 import { addWorksheet, createWorkbook } from "@office-kit/xlsx/workbook";
 import { setCell } from "@office-kit/xlsx/worksheet";
 import { makeFormula } from "@office-kit/xlsx/cell";
 import { IMPORT_HEADERS, IMPORT_MAX_BYTES, parseProductWorkbook, partitionImportRows, type ImportRow } from "@/features/app/inventory/services/excel-import.service";
+import type { PriceDisplayUnit } from "@/shared/lib/money/money";
 
 const entitlement = vi.hoisted(() => vi.fn<() => { limits: { import_rows_per_file?: number | null } }>(
   () => ({ limits: { import_rows_per_file: 5000 } }),
 ));
+const currentUser = vi.hoisted(() => vi.fn<() => { price_display_unit?: PriceDisplayUnit } | null>(() => null));
 
 vi.mock("@/shared/access/access-state", () => ({
-  accessState: { entitlement },
+  accessState: { entitlement, user: currentUser },
 }));
 
 async function workbookFile(row: unknown[]) {
@@ -34,6 +36,8 @@ async function workbookWithHeaders(headers: string[], row: unknown[]) {
 }
 
 describe("Excel product import", () => {
+  afterEach(() => currentUser.mockReturnValue(null));
+
   it("uses Excel wording in the unsupported-file message", async () => {
     await expect(parseProductWorkbook(new File([], "products.csv"))).rejects.toThrow("فقط فایل اکسل پذیرفته می‌شود");
   });
@@ -50,6 +54,20 @@ describe("Excel product import", () => {
     expect(free).toMatchObject({ salePrice: 0, purchasePrice: 0, errors: [] });
   });
 
+  it("converts RIAL workbook prices to canonical toman before saving", async () => {
+    currentUser.mockReturnValue({ price_display_unit: "RIAL" });
+    const [row] = await parseProductWorkbook(await workbookFile(["کالای ریالی", "۳", "۱۲۵٬۰۰۰", "۸۰٬۰۰۰"]));
+    expect(row).toMatchObject({
+      name: "کالای ریالی",
+      quantity: 3,
+      price: 12_500,
+      priceDisplay: 125_000,
+      salePrice: 12_500,
+      purchasePrice: 8_000,
+      errors: [],
+    });
+  });
+
   it("maps the legacy price column to sale price and accepts omitted price columns", async () => {
     const [legacy] = await parseProductWorkbook(await workbookWithHeaders(["نام محصول", "تعداد", "قیمت"], ["قدیمی", 2, 90]));
     const [unknown] = await parseProductWorkbook(await workbookWithHeaders(["نام محصول", "تعداد"], ["نامشخص", 1]));
@@ -59,6 +77,24 @@ describe("Excel product import", () => {
 
   it("rejects conflicting legacy and canonical sale columns", async () => {
     await expect(parseProductWorkbook(await workbookWithHeaders(["نام محصول", "تعداد", "قیمت", "قیمت فروش"], ["تکراری", 1, 10, 11]))).rejects.toThrow("هم‌زمان");
+  });
+
+  it("rejects RIAL prices that are not multiples of 10 while preserving the entered display value", async () => {
+    currentUser.mockReturnValue({ price_display_unit: "RIAL" });
+    const [invalid] = await parseProductWorkbook(await workbookFile(["نامعتبر", 1, "125001", "80000"]));
+    expect(invalid).toMatchObject({
+      salePrice: null,
+      purchasePrice: 8_000,
+      price: 0,
+      priceDisplay: 125_001,
+    });
+    expect(invalid.errors).toContain("قیمت فروش به ریال باید مضربی از ۱۰ باشد");
+  });
+
+  it("reports the RIAL ceiling in the active display unit", async () => {
+    currentUser.mockReturnValue({ price_display_unit: "RIAL" });
+    const [over] = await parseProductWorkbook(await workbookFile(["گران", 1, 10_000_000_000_000, ""]));
+    expect(over.errors).toContain("قیمت فروش نمی‌تواند بیشتر از ۹٬۹۹۹٬۹۹۹٬۹۹۹٬۹۹۰ ریال باشد");
   });
 
   it("rejects formulas instead of evaluating imported workbook content", async () => {

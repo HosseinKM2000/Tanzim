@@ -4,7 +4,8 @@ import { Camera, ScanLine, Upload } from "lucide-react";
 import { apiFetch } from "@/shared/api/client";
 import { userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
-import { compressImageForOcr, OCR_CLIENT_TIMEOUT_MS, OCR_MAX_IMAGE_BYTES, OCR_MAX_PAGES, OCR_TIMEOUT_MESSAGE, lineNeedsReview, ocrTotalsMismatch } from "./invoice-ocr.service";
+import { compressImageForOcr, OCR_CLIENT_TIMEOUT_MS, OCR_MAX_PAGES, OCR_TIMEOUT_MESSAGE, lineNeedsReview, ocrTotalsMismatch } from "./invoice-ocr.service";
+import { formatMoney } from "@/shared/lib/money/money";
 
 export type ReceiptLine = {
   name_raw: string;
@@ -45,7 +46,6 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
 
   async function scan() {
     if (!files.length || pending.current) return;
-    if (files.some((item) => item.size > OCR_MAX_IMAGE_BYTES)) { setError("حداکثر اندازهٔ هر تصویر ۱۲ مگابایت است."); return; }
     pending.current = true; setBusy(true); setError("");
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), OCR_CLIENT_TIMEOUT_MS);
@@ -97,7 +97,7 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
               const checked = e.target.checked;
               setExcluded(current => checked ? current.filter(value => value !== index) : [...current, index]);
             }} />
-            <span className="min-w-0 wrap-anywhere">{line.name_raw} · {line.quantity} · {line.unit_price ?? "قیمت نامشخص"}{lineNeedsReview(line) ? ` · نیازمند بررسی${line.review_reasons?.[0] ? ` (${line.review_reasons[0]})` : ""}` : ""}{typeof line.confidence === "number" ? ` · اطمینان ${Math.round(line.confidence * 100)}٪` : ""}</span>
+            <span className="min-w-0 wrap-anywhere">{line.name_raw} · {line.quantity} · {line.unit_price == null ? "قیمت نامشخص" : formatMoney(line.unit_price)}{lineNeedsReview(line) ? ` · نیازمند بررسی${line.review_reasons?.[0] ? ` (${line.review_reasons[0]})` : ""}` : ""}{typeof line.confidence === "number" ? ` · اطمینان ${Math.round(line.confidence * 100)}٪` : ""}</span>
           </label>)}
           <Button type="button" disabled={busy || excluded.length === preview.lines.length} onClick={() => {
             onRead({ ...preview, lines: preview.lines.filter((_, index) => !excluded.includes(index)) });

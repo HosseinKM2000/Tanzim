@@ -24,7 +24,7 @@ vi.mock("@/shared/lib/infrastructure/storage/db", () => ({
   },
 }));
 
-import { activateWhenSafe } from "@/features/app-update/services/update-safety";
+import { activateWhenSafe, reloadWhenSafe } from "@/features/app-update/services/update-safety";
 
 describe("safe update activation", () => {
   beforeEach(() => {
@@ -77,5 +77,19 @@ describe("safe update activation", () => {
       value: { request: async (_name: string, _options: LockOptions, callback: (lock: null) => unknown) => callback(null) },
     });
     await expect(activateWhenSafe(vi.fn())).resolves.toBe("another_tab");
+  });
+
+  it("only reloads through the same update safety gate", async () => {
+    const request = vi.fn(async (_name: string, _options: LockOptions, callback: (lock: object) => unknown) => callback({}));
+    Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+
+    mocks.dirty = true;
+    await expect(reloadWhenSafe()).resolves.toBe("unsaved_form");
+    expect(request).not.toHaveBeenCalled();
+
+    mocks.dirty = false;
+    mocks.mutating = 1;
+    await expect(reloadWhenSafe()).resolves.toBe("active_request");
+    expect(request).not.toHaveBeenCalled();
   });
 });

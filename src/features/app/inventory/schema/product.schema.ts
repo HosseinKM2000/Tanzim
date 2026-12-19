@@ -4,10 +4,9 @@ import {
   MAX_PRODUCT_NAME_LENGTH,
   MAX_PRODUCT_NOTE_LENGTH,
   MAX_PRODUCT_PRICE,
-  MAX_PRODUCT_PRICE_LABEL,
   productNameError,
 } from "../domain/product-validation";
-import { currencyUnitLabel } from "@/shared/lib/currency";
+import { formatMoney } from "@/shared/lib/money/money";
 
 const catalogProductSchema = z.object({
   id: z.number(),
@@ -53,21 +52,21 @@ export const productSchema = z.object({
     .min(0, "موجودی محصول نمی‌تواند منفی باشد")
     .max(MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE),
 
-  price: z.coerce.number().min(0, "قیمت نامعتبر است").superRefine((val, ctx) => {
+  price: z.coerce.number({ error: "قیمت نامعتبر است" }).min(0, "قیمت نامعتبر است").superRefine((val, ctx) => {
     if (val > MAX_PRODUCT_PRICE) {
-      ctx.addIssue({ code: "custom", message: `قیمت نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} ${currencyUnitLabel()} باشد` });
+      ctx.addIssue({ code: "custom", message: `قیمت نمی‌تواند بیشتر از ${formatMoney(MAX_PRODUCT_PRICE)} باشد` });
     }
   }),
 
-  sale_price: z.number().int("قیمت فروش باید عدد صحیح باشد").min(0, "قیمت فروش نمی‌تواند منفی باشد").nullable().superRefine((val, ctx) => {
+  sale_price: z.number({ error: "قیمت فروش باید عدد صحیح و نامنفی باشد" }).int("قیمت فروش باید عدد صحیح باشد").min(0, "قیمت فروش نمی‌تواند منفی باشد").nullable().superRefine((val, ctx) => {
     if (val != null && val > MAX_PRODUCT_PRICE) {
-      ctx.addIssue({ code: "custom", message: `قیمت فروش نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} ${currencyUnitLabel()} باشد` });
+      ctx.addIssue({ code: "custom", message: `قیمت فروش نمی‌تواند بیشتر از ${formatMoney(MAX_PRODUCT_PRICE)} باشد` });
     }
   }),
 
-  purchase_price: z.number().int("قیمت خرید باید عدد صحیح باشد").min(0, "قیمت خرید نمی‌تواند منفی باشد").nullable().superRefine((val, ctx) => {
+  purchase_price: z.number({ error: "قیمت خرید باید عدد صحیح و نامنفی باشد" }).int("قیمت خرید باید عدد صحیح باشد").min(0, "قیمت خرید نمی‌تواند منفی باشد").nullable().superRefine((val, ctx) => {
     if (val != null && val > MAX_PRODUCT_PRICE) {
-      ctx.addIssue({ code: "custom", message: `قیمت خرید نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} ${currencyUnitLabel()} باشد` });
+      ctx.addIssue({ code: "custom", message: `قیمت خرید نمی‌تواند بیشتر از ${formatMoney(MAX_PRODUCT_PRICE)} باشد` });
     }
   }),
 

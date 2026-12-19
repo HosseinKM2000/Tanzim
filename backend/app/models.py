@@ -810,6 +810,12 @@ class InventoryItem(Base):
             "low_stock_threshold >= 0",
             name="ck_inventory_items_low_stock_threshold",
         ),
+        CheckConstraint(
+            "(is_packaged_override IS NULL AND pack_size_override IS NULL) OR "
+            "(is_packaged_override AND pack_size_override > 0) OR "
+            "(NOT is_packaged_override AND pack_size_override IS NULL)",
+            name="ck_inventory_items_packaging_override",
+        ),
         Index(
             "ix_inventory_items_store_visibility_created",
             "store_id",
@@ -873,6 +879,17 @@ class InventoryItem(Base):
         Boolean,
         default=False,
         index=True,
+    )
+
+    # Store-scoped packaging override for shared catalog products. NULL means
+    # inherit the catalog default; otherwise the store pins its own packaging.
+    is_packaged_override: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+    )
+    pack_size_override: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
     )
 
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -939,6 +956,22 @@ class InventoryItem(Base):
     @property
     def label_ids(self) -> list[int]:
         return [label.id for label in self.labels]
+
+    @property
+    def effective_is_packaged(self) -> bool:
+        if self.is_packaged_override is not None:
+            return bool(self.is_packaged_override)
+        catalog = self.catalog_product
+        return bool(catalog.is_packaged) if catalog is not None else False
+
+    @property
+    def effective_pack_size(self) -> int | None:
+        if self.is_packaged_override is not None:
+            return self.pack_size_override if self.is_packaged_override else None
+        catalog = self.catalog_product
+        if catalog is None or not catalog.is_packaged:
+            return None
+        return catalog.pack_size
 
     @property
     def status(self) -> str:

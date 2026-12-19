@@ -1,7 +1,7 @@
 import { barcodeLookupCandidates, inferSymbology, validateBarcode } from "@/features/barcode/domain/barcode";
 import { barcodeRepository } from "@/features/barcode/services/barcode-repository";
 import { accessState } from "@/shared/access/access-state";
-import { currencyUnitLabel } from "@/shared/lib/currency";
+import { displayToCanonical, formatMoney, priceDisplayUnit, type PriceDisplayUnit } from "@/shared/lib/money/money";
 import type { Product } from "../types";
 import { createProductInitialValues } from "../form/product-form.initial";
 import { inventoryRepository } from "./inventory.repository";
@@ -11,7 +11,6 @@ import {
   MAX_PRODUCT_NAME_LENGTH,
   MAX_PRODUCT_NOTE_LENGTH,
   MAX_PRODUCT_PRICE,
-  MAX_PRODUCT_PRICE_LABEL,
 } from "../domain/product-validation";
 
 export const IMPORT_HEADERS = ["نام محصول", "تعداد", "قیمت فروش", "قیمت خرید", "توضیحات", "یادداشت", "بارکد اصلی"] as const;
@@ -54,26 +53,45 @@ export function partitionImportRows(rows: ImportRow[], existingNames: Iterable<s
   return { fresh, duplicate };
 }
 
-export type ImportRow = { row: number; name: string; quantity: number; price: number; salePrice: number | null; purchasePrice: number | null; description: string; note: string; barcode: string; errors: string[] };
+export type ImportRow = { row: number; name: string; quantity: number; price: number; priceDisplay?: number | null; salePrice: number | null; purchasePrice: number | null; description: string; note: string; barcode: string; errors: string[] };
 
 function normalizeDigits(value: string) {
   return value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
 }
 
-function integer(value: unknown, field: string, errors: string[]) {
+function ungroupedNumber(value: unknown) {
+  return normalizeDigits(String(value)).replace(/[,٬\s]/g, "");
+}
+
+function quantityValue(value: unknown, errors: string[]) {
   if (value == null || value === "") return 0;
-  const number = Number(normalizeDigits(String(value)).replace(/[,٬]/g, ""));
-  if (!Number.isSafeInteger(number) || number < 0) errors.push(`${field} باید عدد صحیح و نامنفی باشد`);
-  else if (field === "تعداد" && number > MAX_PRODUCT_QUANTITY) errors.push(PRODUCT_QUANTITY_LIMIT_MESSAGE);
-  else if (field !== "تعداد" && number > MAX_PRODUCT_PRICE) {
-    errors.push(`${field} نمی‌تواند بیشتر از ${MAX_PRODUCT_PRICE_LABEL} ${currencyUnitLabel()} باشد`);
-  }
+  const raw = ungroupedNumber(value);
+  const number = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < 0) errors.push("تعداد باید عدد صحیح و نامنفی باشد");
+  else if (number > MAX_PRODUCT_QUANTITY) errors.push(PRODUCT_QUANTITY_LIMIT_MESSAGE);
   return number;
 }
 
-function optionalInteger(value: unknown, field: string, errors: string[]) {
-  if (value == null || value === "") return null;
-  return integer(value, field, errors);
+function priceValue(value: unknown, field: string, unit: PriceDisplayUnit, errors: string[]) {
+  if (value == null || value === "") return { canonical: null, display: null };
+  const raw = ungroupedNumber(value);
+  const display = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(display)) {
+    errors.push(`${field} باید عدد صحیح و نامنفی باشد`);
+    return { canonical: null, display: null };
+  }
+  let canonical: number;
+  try {
+    canonical = displayToCanonical(display, unit);
+  } catch (error) {
+    const isMultipleOfTen = unit === "RIAL" && error instanceof Error && error.message === "RIAL_PRICE_MUST_BE_MULTIPLE_OF_10";
+    errors.push(isMultipleOfTen ? `${field} به ریال باید مضربی از ۱۰ باشد` : `${field} باید عدد صحیح و نامنفی باشد`);
+    return { canonical: null, display };
+  }
+  if (canonical > MAX_PRODUCT_PRICE) {
+    errors.push(`${field} نمی‌تواند بیشتر از ${formatMoney(MAX_PRODUCT_PRICE, unit)} باشد`);
+  }
+  return { canonical, display };
 }
 
 function textValue(cell: { value: unknown; hyperlinkId?: number } | undefined, errors: string[]) {
@@ -108,6 +126,7 @@ export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
     throw new Error(`حداکثر ${rowLimit.toLocaleString("fa-IR")} ردیف در هر فایل برای طرح شما قابل ورود است`);
   }
   const rows: ImportRow[] = [];
+  const priceUnit = priceDisplayUnit();
   for (let row = 2; row <= maxRow; row += 1) {
     const errors: string[] = [];
     const values = headers.map((_, col) => textValue(getCell(sheet, row, col + 1), errors));
@@ -125,9 +144,9 @@ export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
       const validation = validateBarcode(barcode, inferSymbology(barcode));
       if (!validation.valid) errors.push(validation.error ?? "بارکد نامعتبر است");
     }
-    const salePrice = optionalInteger(saleHeader ? value(saleHeader) : "", "قیمت فروش", errors);
-    const purchasePrice = optionalInteger(value(IMPORT_HEADERS[3]), "قیمت خرید", errors);
-    rows.push({ row, name, quantity: integer(value(IMPORT_HEADERS[1]), "تعداد", errors), price: salePrice ?? 0, salePrice, purchasePrice, description, note, barcode, errors });
+    const sale = priceValue(saleHeader ? value(saleHeader) : "", "قیمت فروش", priceUnit, errors);
+    const purchase = priceValue(value(IMPORT_HEADERS[3]), "قیمت خرید", priceUnit, errors);
+    rows.push({ row, name, quantity: quantityValue(value(IMPORT_HEADERS[1]), errors), price: sale.canonical ?? 0, priceDisplay: sale.display, salePrice: sale.canonical, purchasePrice: purchase.canonical, description, note, barcode, errors });
   }
   return rows;
 }

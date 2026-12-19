@@ -92,5 +92,4 @@ export type UpdateProfilePayload = {
   email?: string | null;
   phone?: string | null;
   store_name?: string;
-  store_currency_unit?: "toman" | "rial";
 };

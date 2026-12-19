@@ -28,7 +28,7 @@ from ..models import (
     SyncChange,
     SyncOperation,
 )
-from ..schemas import InventoryOut
+from .inventory_projection import inventory_record
 
 
 TAXONOMY_VERSION = "scb-2026-11-14-v1"
@@ -592,7 +592,7 @@ def confirm_recategorization(
             entity="product",
             entity_id=product.id,
             operation="UPSERT",
-            payload=json.dumps(InventoryOut.model_validate(product).model_dump(mode="json")),
+            payload=json.dumps(inventory_record(product)),
         ))
     db.add(SyncOperation(
         store_id=store.id,

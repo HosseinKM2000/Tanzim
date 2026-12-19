@@ -115,11 +115,11 @@ def require_store_permission(db: Session, user: User, permission: StorePermissio
 
 def project_inventory_item(db: Session, user: User, item) -> dict:
     """Serialize an inventory item without leaking restricted commercial fields."""
-    from ..schemas import InventoryOut
+    from .inventory_projection import inventory_record
 
     permissions = effective_permissions(active_store_context(db, user))
     sale_price = item.sale_price
-    record = InventoryOut.model_validate(item).model_dump(mode="json")
+    record = inventory_record(item)
     record.update(
         sale_price=sale_price,
         purchase_price=item.purchase_price,

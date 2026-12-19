@@ -22,7 +22,7 @@ from .models import (
     CatalogProduct, Category, Industry, InventoryItem, InventoryItemLabel,
     InventoryTransaction, Label, SyncChange, SyncOperation, User,
 )
-from .schemas import InventoryOut
+from .services.inventory_projection import inventory_record
 from .services.tool_policy import DEFAULT_TOOL_POLICY
 from .services.store_service import active_store_context
 
@@ -155,7 +155,7 @@ def _seed(db, user: User) -> dict[str, Any]:
             entity="product",
             entity_id=item.id,
             operation="UPSERT",
-            payload=json.dumps(InventoryOut.model_validate(item).model_dump(mode="json")),
+            payload=json.dumps(inventory_record(item)),
         ))
         coverage[name] = ", ".join(filter(None, ["ناموجود" if quantity == 0 else "کم‌موجود" if quantity <= threshold else "موجود", "بدون قیمت" if price == 0 else "قیمت‌دار", "بدون تصویر" if catalog.image_url is None else "تصویردار", "امروز" if index < 5 else "قدیمی", "کاتالوگی" if catalog.is_shared else "شخصی", "پنهان" if item.is_hidden else ""]))
     return {

@@ -167,7 +167,6 @@ class UserUpdate(BaseModel):
     email: EmailStr | None = None
     phone: str | None = Field(default=None, max_length=40)
     store_name: str | None = Field(default=None, min_length=1, max_length=160)
-    store_currency_unit: Literal["toman", "rial"] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -255,7 +254,6 @@ class UserOut(BaseModel):
     credentials_notice_viewed: bool = True
     membership_authorization_checked_at: datetime | None = None
     store_operating_mode: Literal["solo", "team"] | None = None
-    store_currency_unit: Literal["toman", "rial"] = "toman"
     store_policy_version: int | None = None
     store_policy_changed_at: datetime | None = None
     price_display_unit: Literal["TOMAN", "RIAL"] = "TOMAN"

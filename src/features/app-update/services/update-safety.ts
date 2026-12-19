@@ -28,6 +28,12 @@ function synchronousBlock(): UpdateDeferral | null {
   return null;
 }
 
+export async function reloadWhenSafe(): Promise<UpdateDeferral | null> {
+  return activateWhenSafe(() => {
+    window.location.reload();
+  });
+}
+
 export async function activateWhenSafe(activate: () => void): Promise<UpdateDeferral | null> {
   const immediate = synchronousBlock();
   if (immediate) return immediate;

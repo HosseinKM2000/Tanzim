@@ -14,7 +14,6 @@ from app.models import (
     InventoryItem,
     Invoice,
     InvoiceLine,
-    Store,
 )
 from app.services.bootstrap_service import ensure_system_admin
 from app.services.subscription_service import seed_default_plans
@@ -210,32 +209,3 @@ def test_rest_delete_invoice_referenced_product_soft_deletes_without_500():
         assert db.get(InvoiceLine, line_id) is not None
 
     assert client.get(f"/api/products/{product_id}", headers=headers).status_code == 404
-
-
-def test_store_currency_unit_defaults_to_toman_and_persists_rial():
-    client, headers, user, _ = _setup_owner("currency")
-    assert user["store_currency_unit"] == "toman"
-
-    me_before = client.get("/api/auth/me", headers=headers)
-    assert me_before.status_code == 200
-    assert me_before.json()["store_currency_unit"] == "toman"
-
-    invalid = client.patch("/api/auth/me", headers=headers, json={"store_currency_unit": "usd"})
-    assert invalid.status_code == 422
-
-    updated = client.patch("/api/auth/me", headers=headers, json={"store_currency_unit": "rial"})
-    assert updated.status_code == 200, updated.text
-    assert updated.json()["store_currency_unit"] == "rial"
-
-    me_after = client.get("/api/auth/me", headers=headers)
-    assert me_after.status_code == 200
-    assert me_after.json()["store_currency_unit"] == "rial"
-
-    with SessionLocal() as db:
-        store = db.get(Store, user["store_id"])
-        assert store is not None
-        assert store.currency_unit == "rial"
-
-    back_to_toman = client.patch("/api/auth/me", headers=headers, json={"store_currency_unit": "toman"})
-    assert back_to_toman.status_code == 200
-    assert back_to_toman.json()["store_currency_unit"] == "toman"

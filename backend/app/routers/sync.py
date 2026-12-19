@@ -43,6 +43,7 @@ from ..services.store_authorization import StorePermission, effective_permission
 from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
 from ..services.invoice_service import cancel_invoice, post_invoice
+from ..services.inventory_projection import apply_inventory_packaging, inventory_record
 from ..services.taxonomy_service import (
     SYSTEM_DEFAULT_CATEGORY_NAME,
     SYSTEM_DEFAULT_CATEGORY_REFERENCE_KEY,
@@ -318,7 +319,7 @@ def _default_industry(db: DbSession) -> Industry:
 
 
 def _serialize(item: InventoryItem) -> dict:
-    record = InventoryOut.model_validate(item).model_dump(mode="json")
+    record = inventory_record(item)
     asset = item.media_asset
     if asset is not None:
         record.update({
@@ -429,17 +430,13 @@ def _apply_fields(
     catalog_payload = payload.get("catalog_product") or {}
     if not isinstance(catalog_payload, dict):
         raise ValueError("CATALOG_PRODUCT_INVALID")
-    if (
-        not item.catalog_product.is_shared
-        and ("is_packaged" in catalog_payload or "pack_size" in catalog_payload)
-    ):
+    if "is_packaged" in catalog_payload or "pack_size" in catalog_payload:
         is_packaged, pack_size = _packaging_values(
             catalog_payload,
-            item.catalog_product.is_packaged,
-            item.catalog_product.pack_size,
+            item.effective_is_packaged,
+            item.effective_pack_size,
         )
-        item.catalog_product.is_packaged = is_packaged
-        item.catalog_product.pack_size = pack_size
+        apply_inventory_packaging(item, is_packaged, pack_size)
 
     for field in ("quantity", "low_stock_threshold"):
         if field in payload:

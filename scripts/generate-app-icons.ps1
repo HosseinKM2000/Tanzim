@@ -73,7 +73,7 @@ function Save-PaddedIconPng(
   try {
     $graphics = New-HighQualityGraphics $canvas
     try {
-      $graphics.Clear([System.Drawing.Color]::White)
+      $graphics.Clear([System.Drawing.Color]::Black)
       $graphics.DrawImage($source, $offset, $offset, $artSize, $artSize)
     } finally { $graphics.Dispose() }
     $canvas.Save($destination, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -117,7 +117,7 @@ function Save-MaskablePng(
   try {
     $graphics = New-HighQualityGraphics $canvas
     try {
-      $graphics.DrawImage($background, 0, 0, $size, $size)
+      $graphics.Clear([System.Drawing.Color]::Black)
       $graphics.DrawImage($foreground, $destinationBounds, $sourceBounds, [System.Drawing.GraphicsUnit]::Pixel)
     } finally {
       $graphics.Dispose()
@@ -165,18 +165,14 @@ try {
   Save-SafeForegroundPng $foreground 432 (Join-Path $androidRoot "ic_launcher_foreground.png")
 
   foreach ($size in @(96, 128, 144, 192, 256, 384, 512)) {
-    Save-PaddedIconPng $iosMaster $size (Join-Path $publicRoot "pwa-icon-$size.png")
+    Save-PaddedIconPng $foreground $size (Join-Path $publicRoot "pwa-icon-$size.png")
     Save-MaskablePng $background $foreground $size (Join-Path $publicRoot "pwa-icon-maskable-$size.png")
   }
 
   foreach ($size in @(120, 152, 167, 180)) {
-    Save-ResizedPng $iosMaster $size (Join-Path $publicRoot "apple-touch-icon-$size.png")
+    Save-PaddedIconPng $foreground $size (Join-Path $publicRoot "apple-touch-icon-$size.png")
   }
-  Save-ResizedPng $iosMaster 180 (Join-Path $publicRoot "apple-touch-icon.png")
-
-  foreach ($size in @(16, 32, 48)) {
-    Save-ResizedPng $iosMaster $size (Join-Path $publicRoot "favicon-$size.png")
-  }
+  Save-PaddedIconPng $foreground 180 (Join-Path $publicRoot "apple-touch-icon.png")
 } finally {
   $background.Dispose()
   $foreground.Dispose()

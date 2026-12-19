@@ -41,9 +41,16 @@ import {
 import { formatJalaliDate } from "@/shared/lib/date/jalali";
 import { PageGuide } from "@/features/app/layout/page-guide";
 import { SubscriptionStatusCard } from "@/features/subscription-experience/subscription-experience";
+import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 import { entitlementService } from "@/shared/access/entitlement-service";
 import { planKeys } from "../../query/query-keys";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
+
+type SubscriptionTab = "current" | "others";
+const SUBSCRIPTION_TABS: readonly PillTabItem<SubscriptionTab>[] = [
+  { id: "current", label: "اشتراک من" },
+  { id: "others", label: "سایر اشتراک‌ها" },
+];
 
 const date = (value: string | null | undefined) =>
   value
@@ -95,6 +102,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
     enabled: online,
   });
   const [payingPlanId, setPayingPlanId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<SubscriptionTab>("others");
   const [activeSlideId, setActiveSlideId] = useState<string>(selectedPlan ?? (renew ? current?.plan : undefined) ?? "pro");
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -192,7 +200,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
 
   return (
     <Box>
-      <PageGuide section="تنظیمات" sectionTo="/setting" title="اشتراک من" description="وضعیت طرح، زمان باقی‌مانده و دسترسی‌های فعال حساب" icon={StarIcon} helpTopic="account" />
+      <PageGuide section="تنظیمات" sectionTo="/setting" title="اشتراک من" description="مدیریت طرح فعلی، مقایسه و خرید سایر اشتراک‌ها" icon={StarIcon} helpTopic="account" />
 
       {!online ? (
         <Callout.Root color="amber" mt="5" dir="rtl" role="status">
@@ -242,14 +250,24 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
         </Callout.Root>
       )}
 
-      <Callout.Root color="blue" mt="5" dir="rtl">
-        <Callout.Icon><DesktopIcon /></Callout.Icon>
-        <Callout.Text>
-          تعداد دستگاه محدود نیست. استفاده یک مالک روی چند دستگاه مجاز است؛ اما برای کار هم‌زمان چند نفر باید طرح «تیم» فعال باشد و هر نفر با حساب و نقش مستقل وارد شود. اشتراک‌گذاری نام کاربری یا رمز عبور پشتیبانی نمی‌شود.
-        </Callout.Text>
-      </Callout.Root>
+      <Box mt="5" data-spotlight-id="subscription-tabs">
+        <PillTabs
+          tabs={SUBSCRIPTION_TABS}
+          value={activeTab}
+          onValueChange={setActiveTab}
+          ariaLabel="بخش‌های اشتراک"
+        />
+      </Box>
 
-      <Card mt="5" size="3">
+      {activeTab === "current" && (
+        <Box
+          id="pill-panel-current"
+          role="tabpanel"
+          aria-labelledby="pill-tab-current"
+          mt="5"
+          className="product-form-tab-panel"
+        >
+          <Card size="3">
         <Flex justify="between" align="start" wrap="wrap" gap="4">
           <Flex align="center" gap="3">
             <Flex
@@ -377,38 +395,56 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
             </Callout.Text>
           </Callout.Root>
         )}
-      </Card>
-      {campaign ? (
-        <Callout.Root
-          color="crimson"
+          </Card>
+        </Box>
+      )}
+
+      {activeTab === "others" && (
+        <Box
+          id="pill-panel-others"
+          role="tabpanel"
+          aria-labelledby="pill-tab-others"
           mt="5"
-          dir="rtl"
-          style={{
-            background: "linear-gradient(135deg, rgba(225, 29, 72, 0.10), rgba(16, 185, 129, 0.08))",
-            border: "1px solid rgba(225, 29, 72, 0.35)",
-          }}
+          className="product-form-tab-panel"
         >
-          <Callout.Text>
-            <strong>🍉 {campaign.title}: ۶۸٪ تخفیف روی پلن ماهانه (پلاس) و ۶۲٪ تخفیف روی بقیه پلن‌ها (پرو و بیزینس)!</strong>
-            {" "}اعتبار جشنواره تا {date(campaign.ends_at)} است.
-            {hasActivePaid
-              ? " اگر همین حالا اشتراک فعال دارید، خرید جدید شما به‌صورت خودکار رزرو شده و بلافاصله پس از پایان اشتراک فعلی فعال می‌شود."
-              : " کاربرانی که قبلاً اشتراک خریده‌اند نیز می‌توانند با همین تخفیف خرید کرده و اشتراک خود را برای پایان دوره فعلی رزرو کنند."}
-          </Callout.Text>
-        </Callout.Root>
-      ) : null}
+          <Callout.Root color="blue" dir="rtl">
+            <Callout.Icon><DesktopIcon /></Callout.Icon>
+            <Callout.Text>
+              تعداد دستگاه محدود نیست. استفاده یک مالک روی چند دستگاه مجاز است؛ اما برای کار هم‌زمان چند نفر باید طرح «تیم» فعال باشد و هر نفر با حساب و نقش مستقل وارد شود. اشتراک‌گذاری نام کاربری یا رمز عبور پشتیبانی نمی‌شود.
+            </Callout.Text>
+          </Callout.Root>
 
-      {reservedGrants.length > 0 ? (
-        <Callout.Root color="green" mt="4" dir="rtl">
-          <Callout.Text>
-            <strong>اشتراک‌های رزروشده فروشگاه شما:</strong>{" "}
-            {reservedGrants.map((g) => `${g.plan_name} (از ${date(g.starts_at)} تا ${date(g.ends_at)})`).join("، ")}
-            {" — به‌صورت خودکار پس از پایان دوره قبل فعال می‌شوند."}
-          </Callout.Text>
-        </Callout.Root>
-      ) : null}
+          {campaign ? (
+            <Callout.Root
+              color="crimson"
+              mt="4"
+              dir="rtl"
+              style={{
+                background: "linear-gradient(135deg, rgba(225, 29, 72, 0.10), rgba(16, 185, 129, 0.08))",
+                border: "1px solid rgba(225, 29, 72, 0.35)",
+              }}
+            >
+              <Callout.Text>
+                <strong>🍉 {campaign.title}: ۶۸٪ تخفیف روی پلن ماهانه (پلاس) و ۶۲٪ تخفیف روی بقیه پلن‌ها (پرو و بیزینس)!</strong>
+                {" "}اعتبار جشنواره تا {date(campaign.ends_at)} است.
+                {hasActivePaid
+                  ? " اگر همین حالا اشتراک فعال دارید، خرید جدید شما به‌صورت خودکار رزرو شده و بلافاصله پس از پایان اشتراک فعلی فعال می‌شود."
+                  : " کاربرانی که قبلاً اشتراک خریده‌اند نیز می‌توانند با همین تخفیف خرید کرده و اشتراک خود را برای پایان دوره فعلی رزرو کنند."}
+              </Callout.Text>
+            </Callout.Root>
+          ) : null}
 
-      <Box mt="6">
+          {reservedGrants.length > 0 ? (
+            <Callout.Root color="green" mt="4" dir="rtl">
+              <Callout.Text>
+                <strong>اشتراک‌های رزروشده فروشگاه شما:</strong>{" "}
+                {reservedGrants.map((g) => `${g.plan_name} (از ${date(g.starts_at)} تا ${date(g.ends_at)})`).join("، ")}
+                {" — به‌صورت خودکار پس از پایان دوره قبل فعال می‌شوند."}
+              </Callout.Text>
+            </Callout.Root>
+          ) : null}
+
+          <Box mt="5">
         <Flex justify="between" align="center" wrap="wrap" gap="3">
           <Box>
             <Text as="div" size="5" weight="bold">انتخاب و ارتقای طرح اشتراک</Text>
@@ -660,10 +696,12 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
             );
           })}
         </div>
-      </Box>
-      <Text as="div" size="2" color="gray" mt="3">
-        پرداخت آنلاین به‌صورت امن از طریق درگاه دُنگی‌پی (pdongi.ir) انجام می‌شود و اشتراک بلافاصله پس از تأیید پرداخت فعال می‌گردد.
-      </Text>
+          </Box>
+          <Text as="div" size="2" color="gray" mt="3">
+            پرداخت آنلاین به‌صورت امن از طریق درگاه دُنگی‌پی (pdongi.ir) انجام می‌شود و اشتراک بلافاصله پس از تأیید پرداخت فعال می‌گردد.
+          </Text>
+        </Box>
+      )}
     </Box>
   );
 }

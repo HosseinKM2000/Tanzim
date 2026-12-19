@@ -6,6 +6,7 @@ import { downloadImportTemplate, fingerprintImportFile, importProductRows, lastI
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import { PageGuide } from "@/features/app/layout/page-guide";
 import { ImportCommitProgress, type ImportCommitPhase } from "@/features/import-workflow/import-commit-progress";
+import { canonicalToDisplay, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 
 export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
@@ -22,6 +23,15 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
   const [sameFileWarning, setSameFileWarning] = useState(false);
   const [fingerprint, setFingerprint] = useState<string | null>(null);
   const invalid = rows.filter((row) => row.errors.length > 0).length;
+  const priceUnit = priceDisplayUnit();
+  const displayRowPrice = (row: ImportRow) => {
+    if (row.salePrice == null) return row.priceDisplay == null ? "—" : row.priceDisplay.toLocaleString("fa-IR");
+    try {
+      return canonicalToDisplay(row.price, priceUnit).toLocaleString("fa-IR");
+    } catch {
+      return "—";
+    }
+  };
 
   const choose = async (file?: File) => {
     if (!file) return;
@@ -92,7 +102,7 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
           total={progress?.total ?? rows.length}
           message={commitPhase === "error" ? error ?? undefined : summary ? `${summary.created.toLocaleString("fa-IR")} کالا ثبت شد و ${summary.duplicate.toLocaleString("fa-IR")} ردیف تکراری کنار گذاشته شد.` : undefined}
         />
-        <Box mt="4" className="max-h-96 overflow-auto"><Table.Root><Table.Header><Table.Row><Table.ColumnHeaderCell>ردیف</Table.ColumnHeaderCell><Table.ColumnHeaderCell>نام</Table.ColumnHeaderCell><Table.ColumnHeaderCell>تعداد</Table.ColumnHeaderCell><Table.ColumnHeaderCell>قیمت</Table.ColumnHeaderCell><Table.ColumnHeaderCell>وضعیت</Table.ColumnHeaderCell></Table.Row></Table.Header><Table.Body>{rows.map((row) => <Table.Row key={row.row}><Table.Cell>{row.row}</Table.Cell><Table.Cell>{row.name || "—"}</Table.Cell><Table.Cell>{row.quantity}</Table.Cell><Table.Cell>{row.price.toLocaleString("fa-IR")}</Table.Cell><Table.Cell><Text color={row.errors.length ? "red" : "green"}>{row.errors.join("؛ ") || "آماده"}</Text></Table.Cell></Table.Row>)}</Table.Body></Table.Root></Box>
+        <Box mt="4" className="max-h-96 overflow-auto"><Table.Root><Table.Header><Table.Row><Table.ColumnHeaderCell>ردیف</Table.ColumnHeaderCell><Table.ColumnHeaderCell>نام</Table.ColumnHeaderCell><Table.ColumnHeaderCell>تعداد</Table.ColumnHeaderCell><Table.ColumnHeaderCell>قیمت فروش ({priceUnitLabel(priceUnit)})</Table.ColumnHeaderCell><Table.ColumnHeaderCell>وضعیت</Table.ColumnHeaderCell></Table.Row></Table.Header><Table.Body>{rows.map((row) => <Table.Row key={row.row}><Table.Cell>{row.row}</Table.Cell><Table.Cell>{row.name || "—"}</Table.Cell><Table.Cell>{row.quantity}</Table.Cell><Table.Cell>{displayRowPrice(row)}</Table.Cell><Table.Cell><Text color={row.errors.length ? "red" : "green"}>{row.errors.join("؛ ") || "آماده"}</Text></Table.Cell></Table.Row>)}</Table.Body></Table.Root></Box>
       </Card>}
     </Box>
   );

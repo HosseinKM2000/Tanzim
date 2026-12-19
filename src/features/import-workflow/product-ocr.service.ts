@@ -1,6 +1,40 @@
 import { apiFetch } from "@/shared/api/client";
 import { compressImageForOcr, OCR_CLIENT_TIMEOUT_MS, OCR_MAX_PAGES, OCR_TIMEOUT_MESSAGE, lineNeedsReview, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
+import { canonicalToDisplay } from "@/shared/lib/money/money";
 import type { ExtractedRow } from "./product-import-domain";
+
+export function ocrPriceToDisplayText(unitPrice: number | null | undefined): string {
+  if (unitPrice == null) return "";
+  try {
+    return String(canonicalToDisplay(unitPrice));
+  } catch {
+    return "";
+  }
+}
+
+export function extractedRowsFromOcrLines(
+  lines: OcrInvoiceResult["lines"],
+  invoiceType: "purchase" | "sale",
+  sourcePrefix: string,
+  includeReview = true,
+): ExtractedRow[] {
+  return lines.map((line, index) => {
+    const priceText = ocrPriceToDisplayText(line.unit_price);
+    return {
+      sourceId: `${sourcePrefix}-${index + 1}`,
+      name: line.name_raw,
+      quantity: String(line.quantity),
+      salePrice: invoiceType === "sale" ? priceText : "",
+      purchasePrice: invoiceType === "purchase" ? priceText : "",
+      productId: line.matched_product_id ?? undefined,
+      ...(includeReview ? {
+        confidence: line.confidence,
+        needsReview: lineNeedsReview(line),
+        reviewReasons: line.review_reasons,
+      } : {}),
+    };
+  });
+}
 
 export async function extractProductRowsFromImage(
   files: File | File[],
@@ -27,17 +61,7 @@ export async function extractProductRowsFromImage(
     }
     return {
       result,
-      rows: result.lines.map((line, index) => ({
-        sourceId: `dongi-${index + 1}`,
-        name: line.name_raw,
-        quantity: String(line.quantity),
-        salePrice: invoiceType === "sale" && line.unit_price != null ? String(line.unit_price) : "",
-        purchasePrice: invoiceType === "purchase" && line.unit_price != null ? String(line.unit_price) : "",
-        productId: line.matched_product_id ?? undefined,
-        confidence: line.confidence,
-        needsReview: lineNeedsReview(line),
-        reviewReasons: line.review_reasons,
-      })),
+      rows: extractedRowsFromOcrLines(result.lines, invoiceType, "dongi"),
     };
   } catch (error) {
     if (controller.signal.aborted) throw new Error(OCR_TIMEOUT_MESSAGE, { cause: error });

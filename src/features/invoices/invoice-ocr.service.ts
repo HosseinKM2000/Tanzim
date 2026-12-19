@@ -6,6 +6,12 @@ export const OCR_JPEG_QUALITY = 0.9;
 export const OCR_CLIENT_TIMEOUT_MS = 90_000;
 export const OCR_MAX_PAGES = 5;
 export const OCR_TIMEOUT_MESSAGE = "خواندن تصویر بیش از ۹۰ ثانیه طول کشید. اتصال را بررسی کنید و دوباره تلاش کنید.";
+const OCR_OVERSIZE_MESSAGE = "حجم تصویر بیشتر از ۱۲ مگابایت است و فشرده‌سازی آن در این دستگاه ممکن نشد.";
+
+function dataUrlBytes(dataUrl: string) {
+  const encoded = dataUrl.split(",", 2)[1] ?? "";
+  return Math.floor(encoded.length * 3 / 4);
+}
 
 export type OcrLineItem = {
   name_raw: string;
@@ -83,7 +89,7 @@ export async function compressImageForOcr(
     });
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       let { width, height } = img;
@@ -109,9 +115,19 @@ export async function compressImageForOcr(
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL("image/jpeg", quality));
+      let output = canvas.toDataURL("image/jpeg", quality);
+      if (dataUrlBytes(output) > OCR_MAX_IMAGE_BYTES) {
+        output = canvas.toDataURL("image/jpeg", 0.72);
+      }
+      if (dataUrlBytes(output) > OCR_MAX_IMAGE_BYTES) {
+        reject(new Error(OCR_OVERSIZE_MESSAGE));
+        return;
+      }
+      resolve(output);
     };
-    img.onerror = () => resolve(dataUrl);
+    img.onerror = () => fileOrDataUrl instanceof File && fileOrDataUrl.size > OCR_MAX_IMAGE_BYTES
+      ? reject(new Error(OCR_OVERSIZE_MESSAGE))
+      : resolve(dataUrl);
     img.src = dataUrl;
   });
 }
@@ -133,7 +149,7 @@ export const invoiceOcrService = {
         },
       });
     } catch (error) {
-      if (controller.signal.aborted) throw new Error(OCR_TIMEOUT_MESSAGE);
+      if (controller.signal.aborted) throw new Error(OCR_TIMEOUT_MESSAGE, { cause: error });
       throw error;
     } finally {
       window.clearTimeout(timer);
