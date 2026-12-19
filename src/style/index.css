@@ -128,6 +128,34 @@ select[aria-invalid="true"],
   box-shadow: 0 0 0 1px var(--red-9) !important;
 }
 
+.field-message {
+  display: flex;
+  align-items: flex-start;
+  gap: .3rem;
+  margin: 0;
+  color: var(--red-11);
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.55;
+  text-align: start;
+}
+
+.field-message > svg {
+  flex: 0 0 auto;
+  width: .95rem;
+  height: .95rem;
+  margin-top: .15rem;
+}
+
+.field-message > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field-message[data-variant="warning"] {
+  color: var(--amber-11);
+}
+
 .rt-DialogContent.app-bottom-sheet-dialog {
   position: fixed !important;
   bottom: 0 !important;
@@ -2354,9 +2382,17 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 }
 
 .jalali-date-field small {
-  max-width: 14rem;
+  max-width: 100%;
   color: var(--red-11);
   line-height: 1.5;
+}
+
+.jalali-date-field .field-message {
+  max-width: 16rem;
+}
+
+.jalali-date-field .field-message[data-variant="warning"] {
+  color: var(--amber-11);
 }
 
 .grant-date-time {
@@ -8448,6 +8484,89 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
   .invoice-products-panel .invoice-line[data-collapsed="true"] { padding: .55rem .6rem; }
   .invoice-products-panel .invoice-line-collapsed-index { height: 1.55rem; padding: 0 .38rem; font-size: .66rem; }
   .invoice-products-panel .invoice-line-collapsed .invoice-line-collapse { width: 1.85rem; height: 1.85rem; }
+}
+
+/* Invoice field-level validation: red error and amber warning states */
+.invoice-basics input[aria-invalid="true"],
+.invoice-products-panel .invoice-line input[aria-invalid="true"],
+.invoice-products-panel .invoice-line select[aria-invalid="true"],
+.invoice-products-panel .invoice-line .product-picker-trigger[aria-invalid="true"],
+.invoice-products-panel .invoice-line-product[data-invalid="true"] .product-picker-trigger,
+.invoice-date-field .rt-TextFieldRoot:has(input[aria-invalid="true"]) {
+  border-color: var(--red-9) !important;
+  box-shadow: 0 0 0 1px var(--red-9) !important;
+}
+
+.invoice-basics input[aria-invalid="true"],
+.invoice-products-panel .invoice-line input[aria-invalid="true"],
+.invoice-products-panel .invoice-line select[aria-invalid="true"],
+.invoice-products-panel .invoice-line .product-picker-trigger[aria-invalid="true"] {
+  background: color-mix(in srgb, var(--red-a2) 42%, var(--color-panel-solid));
+}
+
+.invoice-basics input[data-field-warning="true"],
+.invoice-products-panel .invoice-line input[data-field-warning="true"],
+.invoice-products-panel .invoice-line select[data-field-warning="true"],
+.invoice-products-panel .invoice-line .product-picker-trigger[data-field-warning="true"] {
+  border-color: var(--amber-9) !important;
+  box-shadow: 0 0 0 1px var(--amber-9) !important;
+}
+
+.invoice-products-panel .invoice-line .invoice-stepper input[aria-invalid="true"] {
+  border-color: transparent !important;
+  box-shadow: 0 0 0 1px var(--red-9) !important;
+  background: color-mix(in srgb, var(--red-a2) 35%, var(--color-panel-solid));
+}
+
+.invoice-products-panel .invoice-line .invoice-stepper:has(input[aria-invalid="true"]) button {
+  color: var(--red-11);
+  border-color: var(--red-9) !important;
+  background: var(--red-a3);
+}
+
+.invoice-products-panel .invoice-line .invoice-stepper:has(input[data-field-warning="true"]) button {
+  color: var(--amber-11);
+  border-color: var(--amber-9) !important;
+  background: var(--amber-a3);
+}
+
+.invoice-basics input[aria-invalid="true"]:focus,
+.invoice-products-panel .invoice-line input[aria-invalid="true"]:focus,
+.invoice-products-panel .invoice-line select[aria-invalid="true"]:focus,
+.invoice-products-panel .invoice-line .product-picker-trigger[aria-invalid="true"]:focus-visible,
+.invoice-date-field .rt-TextFieldRoot:has(input[aria-invalid="true"]):focus-within {
+  border-color: var(--red-9) !important;
+  box-shadow: 0 0 0 3px var(--red-a4) !important;
+}
+
+.invoice-basics .field-message,
+.invoice-line .field-message {
+  padding-inline: .15rem;
+  overflow-wrap: anywhere;
+}
+
+.invoice-line-product[data-invalid="true"] > span,
+.invoice-line-product[data-field-warning="true"] > span {
+  color: var(--red-11);
+}
+
+.invoice-line[data-invalid="true"] {
+  border-color: color-mix(in srgb, var(--red-9) 38%, var(--violet-4));
+}
+
+.invoice-validation-note:focus {
+  outline: none;
+}
+
+.invoice-validation-note:focus-visible {
+  box-shadow: 0 0 0 3px var(--red-a4);
+}
+
+#invoice-add-first-product:focus-visible,
+#invoice-title:focus-visible,
+.invoice-products-panel .invoice-line .product-picker-trigger:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
 }
 
 .device-lock-modal[open] { inset: 0; max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; padding: 1rem; border: 0; color: var(--gray-12); background: var(--color-background, Canvas); }
