@@ -25,6 +25,8 @@ export type Invoice = {
   counterparty: string | null;
   status: InvoiceStatus;
   total_amount: number | null;
+  invoice_date?: string | null;
+  invoice_number?: string | null;
   actor_user_id: number;
   actor_membership_id: number | null;
   post_operation_id: string;

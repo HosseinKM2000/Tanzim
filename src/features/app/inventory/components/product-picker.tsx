@@ -78,26 +78,36 @@ function ProductPickerDialog({ products, selectedIds, label, multiple, open, onO
   </Dialog.Root>;
 }
 
-export function ProductPicker({ products, value, label, onChange, disabled = false, placeholder = "انتخاب محصول" }: {
+export function ProductPicker({ products, value, label, onChange, disabled = false, placeholder = "انتخاب محصول", id, invalid = false, describedBy }: {
   products: readonly Product[]; value: string; label: string; onChange(value: string): void; disabled?: boolean; placeholder?: string;
+  id?: string; invalid?: boolean; describedBy?: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = products.find((item) => String(item.id) === value);
   return <>
-    <button type="button" className="product-picker-trigger" aria-label={label} disabled={disabled} onClick={() => setOpen(true)}>
+    <button
+      id={id}
+      type="button"
+      className="product-picker-trigger"
+      aria-label={label}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      onClick={() => setOpen(true)}
+    >
       <ProductPickerThumb product={selected} /><span>{selected ? productName(selected) : placeholder}</span>
     </button>
     <ProductPickerDialog products={products} selectedIds={value ? [value] : []} label={label} multiple={false} open={open} onOpenChange={setOpen} onConfirm={(ids) => onChange(ids[0])} />
   </>;
 }
 
-export function BulkProductPicker({ products, excludedIds = [], onConfirm, disabled = false, triggerLabel = "انتخاب محصولات" }: {
-  products: readonly Product[]; excludedIds?: readonly string[]; onConfirm(values: string[]): void; disabled?: boolean; triggerLabel?: string;
+export function BulkProductPicker({ products, excludedIds = [], onConfirm, disabled = false, triggerLabel = "انتخاب محصولات", id }: {
+  products: readonly Product[]; excludedIds?: readonly string[]; onConfirm(values: string[]): void; disabled?: boolean; triggerLabel?: string; id?: string;
 }) {
   const [open, setOpen] = useState(false);
   const available = useMemo(() => products.filter((item) => !excludedIds.includes(String(item.id))), [excludedIds, products]);
   return <>
-    <Button type="button" variant="soft" disabled={disabled || available.length === 0} onClick={() => setOpen(true)}><PlusIcon /> {triggerLabel}</Button>
+    <Button id={id} type="button" variant="soft" disabled={disabled || available.length === 0} onClick={() => setOpen(true)}><PlusIcon /> {triggerLabel}</Button>
     <ProductPickerDialog products={available} selectedIds={[]} label="انتخاب گروهی محصولات" multiple open={open} onOpenChange={setOpen} onConfirm={onConfirm} />
   </>;
 }

@@ -15,10 +15,19 @@ export async function refreshInvoiceHistory() {
   const account = captureSyncAccountContext();
   const records = await apiFetch<ServerInvoice[]>("/invoices");
   assertSyncAccountCurrent(account);
-  await invoiceRepository.saveManyForScope(records.map((invoice) => ({
-    ...invoice,
-    status: invoice.status === "posted" ? "accepted" : "cancelled",
-  })), account.actorUserId, account.storeId);
+  const existing = await invoiceRepository.getAll();
+  const localById = new Map(existing.map((invoice) => [invoice.id, invoice]));
+  await invoiceRepository.saveManyForScope(records.map((invoice) => {
+    const local = localById.get(invoice.id);
+    return {
+      ...invoice,
+      status: invoice.status === "posted" ? "accepted" : "cancelled",
+      // Older servers do not return the printed date/serial yet. Keep the
+      // device's stable values instead of dropping them on refresh.
+      invoice_date: invoice.invoice_date ?? local?.invoice_date ?? null,
+      invoice_number: invoice.invoice_number ?? local?.invoice_number ?? null,
+    };
+  }), account.actorUserId, account.storeId);
   assertSyncAccountCurrent(account);
   await syncMetadataStorage.set(INVOICE_HISTORY_COMPLETE_AT, Date.now());
   assertSyncAccountCurrent(account);

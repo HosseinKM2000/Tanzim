@@ -79,9 +79,30 @@ describe("invoice barcode selection and immutable output", () => {
   it("builds only from immutable snapshots, labels Solo pending, and refuses unknown or cross-account output", () => {
     const source = invoice(); const document = buildInvoiceDocument(source);
     expect(document).toMatchObject({ storeName: "فروشگاه تنظیم", title: "عنوان ذخیره‌شده", total: 1200, lines: [{ product: "نام ذخیره‌شده", unitPrice: 600 }] });
+    expect(document.invoiceDate).toMatch(/^۱۴۰۵\//);
+    expect(document.serialDisplay).toBe("۱۴۰۵-ف-ق۱");
+    expect(document.totalInWords).toBe("یک هزار و دویست تومان");
     expect(buildInvoiceDocument(invoice("pending")).localOnly).toBe(true);
     expect(() => buildInvoiceDocument(invoice("conflict"))).toThrow("سند نهایی");
     expect(() => buildInvoiceDocument({ ...source, local_store_id: 999 })).toThrow("INVOICE_SCOPE_MISMATCH");
+  });
+
+  it("assigns sequential sale and archive serials with the chosen Jalali date", async () => {
+    const input = {
+      invoice_type: "sale" as const, title: "شماره‌گذاری", counterparty: null, invoice_date: "2025-03-21",
+      lines: [{ product_id: 91, product_name: "کالای فاکتور", quantity: 1, unit: "unit" as const, pack_size: null, unit_price: 100 }],
+    };
+    const first = await invoiceService.post(input);
+    expect(first).toMatchObject({ invoice_date: "2025-03-21", invoice_number: "1404-ف-0001" });
+    const second = await invoiceService.post(input);
+    expect(second.invoice_number).toBe("1404-ف-0002");
+    const purchase = await invoiceService.post({ ...input, invoice_type: "purchase" });
+    expect(purchase.invoice_number).toBe("1404-خ-0001");
+    const archived = await archiveInvoice(input);
+    expect(archived).toMatchObject({ status: "archived", invoice_date: "2025-03-21", invoice_number: "1404-ف-0003" });
+    expect(buildInvoiceDocument(archived).serialDisplay).toBe("۱۴۰۴-ف-۰۰۰۳");
+    const draft = standaloneInvoice(input, "draft");
+    expect(buildInvoiceDocument(draft).serialDisplay).toContain("پیش‌نویس");
   });
 
   it("exports and archives a text-only invoice without creating stock or sync effects", async () => {
