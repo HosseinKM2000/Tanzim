@@ -269,6 +269,29 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await expect(page.getByRole("heading", { name: "تاریخچه فاکتورها" })).toBeHidden();
 });
 
+test("invoice basics keeps the counterparty add button clear of the invoice date at wide layouts", async ({ page }) => {
+  await page.setViewportSize({ width: 1384, height: 900 });
+  await seed(page);
+  await expect(page.locator(".invoice-counterparty-field .rt-Button")).toBeVisible();
+  for (const width of [1384, 1199, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+      const customer = box(".invoice-counterparty-field");
+      const add = box(".invoice-counterparty-field .rt-Button");
+      const date = box(".invoice-date-field");
+      const pill = document.querySelector<HTMLElement>(".invoice-doc-code")!;
+      return {
+        addInsideCustomer: add.left >= customer.left - 1 && add.right <= customer.right + 1,
+        addClearOfDate: add.left >= date.right - 1,
+        docCodeFits: pill.scrollWidth <= pill.clientWidth,
+        noOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1,
+      };
+    });
+    expect(layout).toEqual({ addInsideCustomer: true, addClearOfDate: true, docCodeFits: true, noOverflow: true });
+  }
+});
+
 test("invoice editor defaults to simple view and keeps add-product available in empty and populated states", async ({ page }, testInfo) => {
   const mobile = testInfo.project.name.includes("mobile");
   await page.setViewportSize({ width: mobile ? 390 : 1384, height: mobile ? 844 : 900 });
