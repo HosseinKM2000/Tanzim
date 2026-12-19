@@ -8,27 +8,31 @@ import { inventoryService } from "@/features/app/inventory/services/inventory-se
 import { getCategories } from "@/features/setting/api/categories.api";
 import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { toast } from "sonner";
-import productPlaceholder from "@/assets/product-placeholder.svg";
 import { MAX_PRODUCT_QUANTITY } from "@/features/app/inventory/domain/inventory-quantity";
 import { inventoryRepository } from "@/features/app/inventory/services/inventory.repository";
 import type { Product } from "@/features/app/inventory/types";
+import { BulkProductPicker, ProductPicker } from "@/features/app/inventory/components/product-picker";
+import { ProductImageDialog } from "@/features/app/inventory/components/product-image-dialog";
+import { useQuickStockAdjustment } from "@/features/app/inventory/hooks/use-quick-stock-adjustment";
+import { formatGroupedIntegerText, normalizeIntegerText } from "@/features/app/inventory/services/localized-integer";
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
 import { counterpartiesApi, counterpartyKeys } from "@/features/counterparties/api";
 import { accessState } from "@/shared/access/access-state";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
 import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
-import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
-import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
+import { formatJalaliDate, formatJalaliDateOnly, formatJalaliDateTime, parseJalaliDate } from "@/shared/lib/date/jalali";
+import { JalaliDateField } from "@/shared/ui/date/jalali-date-field";
+import { FieldMessage } from "@/shared/ui/form/field/field-message";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { diagnosticErrorCode, userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { Form } from "@/shared/ui/form/form";
 import { SelectInput } from "@/shared/ui/form/input/select-input";
-import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon, TrashIcon } from "@radix-ui/react-icons";
+import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, CircleAlert, Clock3, Coins, Database, FileDown, Layers3, Package, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, RotateCcw, Save, ScanLine, Share2, ShoppingCart, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -41,22 +45,123 @@ import { lookupInvoiceBarcode } from "./invoice-barcode-selection";
 import { sanitizeScannedValue } from "@/features/barcode/domain/barcode";
 import { refreshInvoiceHistory } from "./invoice-history";
 import { invoiceOutput } from "./invoice-output";
+import { invoiceSerial, nextInvoiceNumber, todayInvoiceDate, toPersianDigits } from "./invoice-number";
+import { draftLinesForCurrentUnit } from "./invoice-draft";
+import { parseInvoicePrice, validateInvoiceDraft, type InvoiceIssueKey, type InvoiceLineField, type InvoiceValidationMode } from "./invoice-validation";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
-import { archiveInvoice, standaloneInvoice, validDocumentLine } from "./invoice-standalone";
-import { currencyUnitLabel, useCurrencyLabel } from "@/shared/lib/currency";
+import { archiveInvoice, standaloneInvoice } from "./invoice-standalone";
 import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
+import { canonicalToDisplay, formatMoney, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
+import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
 
 type DraftLine = { scannedName?: string; suggestedProductId?: number; categoryId?: number; productId: string; quantity: string; price: string; priceSuggested?: boolean; unit: "unit" | "pack" };
 type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
 const emptyLine = (): DraftLine => ({ productId: "", quantity: "1", price: "", unit: "unit" });
 const hasLineInput = (line: DraftLine) => Boolean(line.productId || line.scannedName || line.price || line.quantity !== "1" || line.unit !== "unit");
 const number = (value: number) => new Intl.NumberFormat("fa-IR").format(value);
-const toman = (value: number | null) => value == null ? "قابل مشاهده نیست" : `${number(value)} ${currencyUnitLabel()}`;
+const toman = (value: number | null) => value == null ? "قابل مشاهده نیست" : formatMoney(value);
+const displayPrice = (value: number | null | undefined) => value == null ? "" : String(canonicalToDisplay(value));
+const canonicalPrice = (value: string) => parseInvoicePrice(value);
+const currentInvoiceDate = () => formatJalaliDate(new Date());
 const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.${invoice.invoice_type}`)
   && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
   && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
+
+function InvoiceLineImage({ product, name, onPreview }: { product?: Product; name: string; onPreview(): void }) {
+  const imagePath = product?.image_url?.startsWith("local://")
+    ? product.image_url
+    : product?.media_preview_url ?? product?.image_url ?? product?.catalog_product?.image_url ?? null;
+  const resolved = useResolvedImage(imagePath);
+  return (
+    <button type="button" className="invoice-line-media" data-has-image={Boolean(resolved.src) || undefined} aria-label={`نمایش تصویر ${name || "محصول"}`} title="برای دیدن تصویر بزرگ کلیک کنید" disabled={!product} onClick={onPreview}>
+      {resolved.src
+        ? <img src={resolved.src} alt="" loading="lazy" />
+        : <ImageIcon aria-hidden="true" />}
+    </button>
+  );
+}
+
+const INVOICE_STEPPER_HOLD = {
+  holdDelayMs: 280,
+  repeatDelayMs: 105,
+  minRepeatDelayMs: 32,
+  repeatSpeedUp: 0.82,
+} as const;
+
+function InvoiceQuantityButton({ delta, label, onStep }: { delta: -1 | 1; label: string; onStep(): void }) {
+  const adjustment = useQuickStockAdjustment({
+    onRepeat: onStep,
+    onFinish: () => undefined,
+    ...INVOICE_STEPPER_HOLD,
+  });
+  return <button
+    type="button"
+    aria-label={label}
+    title="برای تغییر سریع نگه دارید"
+    data-pressing={adjustment.pressing || undefined}
+    data-repeating={adjustment.repeating || undefined}
+    {...adjustment.holdProps}
+  >{delta === 1 ? <PlusIcon /> : <MinusIcon />}</button>;
+}
+
+const fieldLabels: Record<InvoiceLineField, string> = {
+  product: "نام کالا",
+  quantity: "تعداد",
+  unit: "واحد",
+  price: "قیمت هر واحد",
+  description: "شرح کالا",
+};
+
+function issueElementId(key: InvoiceIssueKey) {
+  if (key === "title") return "invoice-title";
+  if (key === "date") return "invoice-date";
+  if (key === "lines-empty") return "invoice-add-first-product";
+  if (key === "lines-limit") return "invoice-validation-summary";
+  const match = /^line-(\d+)-(.+)$/.exec(key);
+  return match ? `invoice-line-${match[1]}-${match[2]}` : "invoice-validation-summary";
+}
+
+function issueLocationLabel(key: InvoiceIssueKey) {
+  if (key === "title") return "عنوان فاکتور";
+  if (key === "date") return "تاریخ فاکتور";
+  if (key === "lines-empty" || key === "lines-limit") return "ردیف‌های فاکتور";
+  const match = /^line-(\d+)-(.+)$/.exec(key);
+  if (!match) return "فاکتور";
+  const label = fieldLabels[match[2] as InvoiceLineField] ?? "ردیف";
+  return `ردیف ${number(Number(match[1]) + 1)} · ${label}`;
+}
+
+function InvoiceQuantityStepper({ index, value, onStep, onChange, onBlur, invalid = false, warning = false, describedBy }: {
+  index: number;
+  value: string;
+  onStep(delta: -1 | 1): void;
+  onChange(value: string): void;
+  onBlur?: () => void;
+  invalid?: boolean;
+  warning?: boolean;
+  describedBy?: string;
+}) {
+  return <div className="invoice-stepper">
+    <InvoiceQuantityButton delta={1} label={`یک واحد بیشتر برای ردیف ${index + 1}`} onStep={() => onStep(1)} />
+    <input
+      id={`invoice-line-${index}-quantity`}
+      aria-label={`تعداد ردیف ${index + 1}`}
+      type="number"
+      min="1"
+      max={MAX_PRODUCT_QUANTITY}
+      step="1"
+      value={value}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      data-field-warning={warning ? "true" : undefined}
+      onBlur={onBlur}
+      onChange={(event) => onChange(event.target.value)}
+    />
+    <InvoiceQuantityButton delta={-1} label={`یک واحد کمتر برای ردیف ${index + 1}`} onStep={() => onStep(-1)} />
+  </div>;
+}
 
 const INVOICE_STATUS_META = {
   draft: { label: "پیش‌نویس", icon: FileTextIcon },
@@ -70,15 +175,6 @@ const INVOICE_STATUS_META = {
   conflict: { label: "نیازمند بررسی", icon: CircleAlert },
 } as const;
 
-function InvoiceProductThumb({ product }: { product?: Product }) {
-  const imagePath = product?.image_url?.startsWith("local://")
-    ? product.image_url
-    : product?.media_preview_url ?? product?.image_url ?? product?.catalog_product?.image_url ?? null;
-  const resolved = useResolvedImage(imagePath);
-  const name = product?.custom_label?.trim() || product?.catalog_product?.name?.trim() || "محصول";
-  return <img className="invoice-product-thumb" src={resolved.src ?? productPlaceholder} alt={imagePath ? name : ""} />;
-}
-
 export function InvoicesPage() {
   const access = useEntitlementAccess();
   const online = useOnline();
@@ -88,7 +184,6 @@ export function InvoicesPage() {
   const canPurchase = canView && accessState.canUse("invoices.purchase") && accessState.hasStorePermission("products.purchase_price.view");
   const canSale = canView && accessState.canUse("invoices.sale") && accessState.hasStorePermission("products.sale_price.view");
   const canEdit = canPurchase || canSale;
-  const currencyLabel = useCurrencyLabel();
   const [tab, setTab] = useState("create");
   const activeTab = canEdit ? tab : "history";
   const tabListRef = useRef<HTMLDivElement>(null);
@@ -102,10 +197,16 @@ export function InvoicesPage() {
   const [selectedType, setSelectedType] = useState<"purchase" | "sale" | null>(null);
   const [quoteId, setQuoteId] = useState<number>();
   const [title, setTitle] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState(currentInvoiceDate);
+  const invoiceDateIso = parseJalaliDate(invoiceDate);
   const [counterparty, setCounterparty] = useState("");
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
-  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [simpleView, setSimpleView] = useState(true);
+  const [collapsedLines, setCollapsedLines] = useState<Record<number, boolean>>({});
+  const [lines, setLines] = useState<DraftLine[]>([]);
   const [barcode, setBarcode] = useState("");
+  const [hardwareScannerActive, setHardwareScannerActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,6 +214,8 @@ export function InvoicesPage() {
   const [highlightedLine, setHighlightedLine] = useState<number | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [successInvoice, setSuccessInvoice] = useState<Invoice | null>(null);
+  const [attemptedMode, setAttemptedMode] = useState<InvoiceValidationMode | null>(null);
+  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
   const commitInFlight = useRef(false);
 
   const type: Invoice["invoice_type"] = selectedType === "sale" && canSale
@@ -150,7 +253,7 @@ export function InvoicesPage() {
       const scope = captureSyncAccountContext();
       const initial = createProductInitialValues();
       initial.catalog_product.name = row.scannedName.trim();
-      const price = row.price === "" ? null : Number(row.price);
+      const price = canonicalPrice(row.price);
       if (price !== null && (!Number.isSafeInteger(price) || price < 0)) throw new Error("قیمت نامعتبر است.");
       const category = approvedCategories.find(item => item.id === row.categoryId);
       const product = await inventoryService.create({ ...initial, custom_label: initial.catalog_product.name,
@@ -181,15 +284,61 @@ export function InvoicesPage() {
       quantity: Number(line.quantity),
       unit: line.unit === "pack" ? "بسته" as const : "عدد" as const,
       pack_size: line.unit === "pack" && product?.catalog_product?.is_packaged ? product.catalog_product.pack_size ?? null : null,
-      unit_price: line.price.trim() ? Number(line.price) : null,
+      unit_price: canonicalPrice(line.price),
     };
   });
-  const documentReady = lines.length <= 100 && documentLines.every(validDocumentLine);
-  const stockReady = canPost && Boolean(title.trim()) && documentReady && documentLines.every(line =>
-    line.product_id !== null && (line.unit === "عدد" || (line.pack_size ?? 0) > 0));
-  const dirty = Boolean(title || counterparty || barcode || lines.some(hasLineInput));
+  const documentValidation = useMemo(
+    () => validateInvoiceDraft({ title, invoiceDate, lines }, { products, type, mode: "archive" }),
+    [title, invoiceDate, lines, products, type],
+  );
+  const postValidation = useMemo(
+    () => validateInvoiceDraft({ title, invoiceDate, lines }, { products, type, mode: "post" }),
+    [title, invoiceDate, lines, products, type],
+  );
+  const documentReady = documentValidation.valid;
+  const stockReady = canPost && postValidation.valid;
+  const activeValidation = attemptedMode === "post" ? postValidation : documentValidation;
+  const nextSerial = useMemo(
+    () => nextInvoiceNumber(invoices, { invoice_type: type, invoice_date: invoiceDateIso ?? todayInvoiceDate() }),
+    [invoices, type, invoiceDateIso],
+  );
+  const invoiceSequence = nextSerial.split("-").pop() ?? nextSerial;
+  const invoiceSerialPreview = toPersianDigits(nextSerial);
+  const summaryWarnings = useMemo(() => {
+    const fieldOrder: readonly InvoiceLineField[] = ["product", "quantity", "unit", "price", "description"];
+    return activeValidation.warnings.byLine.flatMap((warnings, index) =>
+      fieldOrder.flatMap((field) => {
+        const message = warnings[field];
+        return message ? [{ location: `ردیف ${number(index + 1)} · ${fieldLabels[field]}`, message }] : [];
+      }),
+    );
+  }, [activeValidation]);
+  const dirty = Boolean(title || counterparty || barcode || invoiceDate !== currentInvoiceDate() || lines.some(hasLineInput));
+  const markTouched = (key: string) => setTouchedFields((current) => current[key] ? current : { ...current, [key]: true });
+  const resetValidationFeedback = () => { setAttemptedMode(null); setTouchedFields({}); };
+  const prepareAction = (mode: InvoiceValidationMode) => {
+    setAttemptedMode(mode);
+    const validation = mode === "post" ? postValidation : documentValidation;
+    if (validation.valid) return true;
+    if (validation.issues.some((issue) => issue.key.startsWith("line-"))) {
+      setSimpleView(false);
+      setCollapsedLines({});
+    }
+    const firstIssue = validation.issues[0];
+    if (firstIssue) {
+      const targetId = issueElementId(firstIssue.key);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const target = document.getElementById(targetId) ?? document.getElementById("invoice-validation-summary");
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        });
+      });
+    }
+    return false;
+  };
   const documentInput: Parameters<typeof archiveInvoice>[0] = {
-    invoice_type: type, title, counterparty_id: counterpartyId, counterparty, lines: documentLines,
+    invoice_type: type, title, invoice_date: invoiceDateIso ?? undefined, counterparty_id: counterpartyId, counterparty, lines: documentLines,
   };
   const stockEffects = new Map<number, { name: string; quantity: number }>();
   for (const line of documentLines) {
@@ -203,6 +352,20 @@ export function InvoicesPage() {
   }
 
   const updateLine = (index: number, patch: Partial<DraftLine>) => setLines((current) => current.map((line, position) => position === index ? { ...line, ...patch } : line));
+  const toggleLineCollapsed = (index: number) => setCollapsedLines((current) => ({ ...current, [index]: !current[index] }));
+  const removeLine = (index: number) => {
+    setLines((current) => current.filter((_, position) => position !== index));
+    setCollapsedLines((current) => {
+      const next: Record<number, boolean> = {};
+      for (const [key, collapsed] of Object.entries(current)) {
+        const position = Number(key);
+        if (!collapsed) continue;
+        if (position < index) next[position] = true;
+        else if (position > index) next[position - 1] = true;
+      }
+      return next;
+    });
+  };
   const selectProduct = (index: number, value: string) => {
     const product = products.find((item) => item.id === Number(value));
     const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
@@ -210,18 +373,37 @@ export function InvoicesPage() {
     const useSuggestion = line.priceSuggested || line.price === "";
     updateLine(index, {
       productId: value,
-      price: useSuggestion ? String(suggested ?? "") : line.price,
+      price: useSuggestion ? displayPrice(suggested) : line.price,
       priceSuggested: Boolean(useSuggestion && suggested != null),
     });
   };
-  const changeQuantity = (index: number, delta: number) => updateLine(index, { quantity: String(Math.min(MAX_PRODUCT_QUANTITY, Math.max(1, (Number(lines[index].quantity) || 1) + delta))) });
+  const addSelectedProducts = (values: string[]) => setLines((current) => [
+    ...current,
+    ...values.map((value) => {
+      const product = products.find((item) => item.id === Number(value));
+      const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
+      return { ...emptyLine(), productId: value, price: displayPrice(suggested), priceSuggested: suggested != null };
+    }),
+  ]);
+  const changeQuantity = (index: number, delta: number) => setLines((current) => {
+    let changed = false;
+    const next = current.map((line, position) => {
+      if (position !== index) return line;
+      const previous = Number(line.quantity) || 1;
+      const quantity = Math.min(MAX_PRODUCT_QUANTITY, Math.max(1, previous + delta));
+      if (quantity === Number(line.quantity)) return line;
+      changed = true;
+      return { ...line, quantity: String(quantity) };
+    });
+    return changed ? next : current;
+  });
   const setInvoiceType = (next: "purchase" | "sale") => {
     setSelectedType(next);
     setLines(current => current.map(line => {
       if (!line.priceSuggested) return line;
       const product = products.find(item => item.id === Number(line.productId));
       const price = next === "purchase" ? product?.purchase_price : product?.sale_price;
-      return { ...line, price: String(price ?? "") };
+      return { ...line, price: displayPrice(price) };
     }));
   };
   const chooseCounterparty = (value: string) => {
@@ -237,7 +419,7 @@ export function InvoicesPage() {
       quantity: Number(line.quantity),
       unit: line.unit,
       pack_size: line.unit === "pack" ? product?.catalog_product?.pack_size ?? null : null,
-      unit_price: line.price === "" ? Number.NaN : Number(line.price),
+      unit_price: canonicalPrice(line.price) ?? Number.NaN,
     };
   });
 
@@ -261,7 +443,7 @@ export function InvoicesPage() {
         if (index >= 0) return current.map((line, position) => position === index
           ? { ...line, quantity: String((Number(line.quantity) || 0) + scannedCount) } : line);
         const blank = current.findIndex(line => !hasLineInput(line));
-        const scanned = { ...emptyLine(), quantity: String(scannedCount), productId: scannedProductId, price: String(price ?? ""), priceSuggested: price != null };
+        const scanned = { ...emptyLine(), quantity: String(scannedCount), productId: scannedProductId, price: displayPrice(price), priceSuggested: price != null };
         return blank < 0 ? [...current, scanned] : current.map((line, position) => position === blank ? scanned : line);
       });
       setHighlightedLine(target); setTimeout(() => setHighlightedLine(null), 1600);
@@ -287,7 +469,8 @@ export function InvoicesPage() {
       }
       setReviewOpen(false); setSuccessInvoice(invoice); setQuoteId(undefined);
       localStorage.removeItem(draftKey); setHasDraft(false);
-      setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([emptyLine()]); setBarcode("");
+      setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
+      resetValidationFeedback();
       await load();
     } catch (cause) {
       setReviewOpen(false);
@@ -302,21 +485,23 @@ export function InvoicesPage() {
     finally { setOutputBusy(null); }
   };
   const exportDraft = async (action: "download" | "spreadsheet") => {
+    if (!prepareAction("draft")) return;
     try { await runOutput(standaloneInvoice(documentInput, "draft"), action); }
     catch (cause) { setError(userErrorMessage(cause, "ساخت سند انجام نشد.")); }
   };
 
   const resetDraft = () => {
     setQuoteId(undefined); setSelectedType(null);
-    setTitle(""); setCounterparty(""); setCounterpartyId(null); setLines([emptyLine()]); setBarcode("");
+    setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
     setError(null); setErrorCode(null);
+    resetValidationFeedback();
   };
   const actor = accessState.user();
   const draftKey = `invoice-draft:${actor?.id}:${actor?.store_id}`;
   const [hasDraft, setHasDraft] = useState(() => Boolean(localStorage.getItem(draftKey)));
   const saveDraft = () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, counterparty, counterpartyId, lines, quoteId }));
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() }));
       setHasDraft(true); toast.success("پیش‌نویس روی دستگاه ذخیره شد.");
     } catch { toast.error("ذخیرهٔ پیش‌نویس روی دستگاه ممکن نشد."); }
   };
@@ -325,17 +510,22 @@ export function InvoicesPage() {
       const draft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
       if (!draft || !Array.isArray(draft.lines) || !(draft.type === "sale" ? canSale : canPurchase)) throw new Error();
       setTitle(draft.title); setSelectedType(draft.type); setCounterparty(draft.counterparty); setCounterpartyId(draft.counterpartyId);
-      setLines(draft.lines); setQuoteId(draft.quoteId);
+      if (typeof draft.invoiceDate === "string" && parseJalaliDate(draft.invoiceDate)) setInvoiceDate(draft.invoiceDate);
+      setLines(draftLinesForCurrentUnit(draft.lines, draft.priceUnit)); setCollapsedLines({}); setQuoteId(draft.quoteId);
+      resetValidationFeedback();
     } catch { toast.error("پیش‌نویس قابل بازکردن نیست."); }
   };
   const openQuote = (quote: Invoice) => {
     setTab("create");
     tabListRef.current?.scrollIntoView({ block: "start" });
     setQuoteId(quote.id); setTitle(quote.title); setSelectedType(quote.invoice_type);
+    setInvoiceDate(quote.invoice_date ? formatJalaliDateOnly(quote.invoice_date) : formatJalaliDate(quote.posted_at));
     setCounterparty(quote.counterparty ?? ""); setCounterpartyId(quote.counterparty_id ?? null);
+    setCollapsedLines({});
     setLines(quote.lines.map(row => ({ productId: row.product_id == null ? "" : String(row.product_id),
       scannedName: row.product_name, quantity: String(row.quantity),
-      price: String(row.unit_price ?? ""), unit: row.unit === "بسته" ? "pack" : "unit" })));
+      price: displayPrice(row.unit_price), unit: row.unit === "بسته" ? "pack" : "unit" })));
+    resetValidationFeedback();
   };
 
   const navigate = useNavigate();
@@ -348,9 +538,13 @@ export function InvoicesPage() {
       const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
       if (saved && Array.isArray(saved.lines)) {
         setTitle(saved.title ?? "");
+        if (typeof saved.invoiceDate === "string" && parseJalaliDate(saved.invoiceDate)) setInvoiceDate(saved.invoiceDate);
         if (saved.type === "sale" ? canSale : canPurchase) setSelectedType(saved.type);
-        setLines(saved.lines);
+        setLines(draftLinesForCurrentUnit(saved.lines, saved.priceUnit));
+        setCollapsedLines({});
         setQuoteId(saved.quoteId ?? null);
+        setAttemptedMode(null);
+        setTouchedFields({});
       }
     } catch {
       // Ignore malformed draft
@@ -362,7 +556,7 @@ export function InvoicesPage() {
 
   const startAddCounterparty = () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, counterparty, counterpartyId, lines, quoteId }));
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() }));
       setHasDraft(true);
     } catch {
       // Ignore storage failure
@@ -377,6 +571,10 @@ export function InvoicesPage() {
   };
 
   const errorNotice = error ? <Box className="invoice-form-error" role="alert"><Text as="p" color="red">{error}</Text>{errorCode ? <details className="sync-diagnostic"><summary>جزئیات برای پشتیبانی</summary><code dir="ltr">{errorCode}</code></details> : null}</Box> : null;
+  const titleError = documentValidation.errors.title;
+  const showTitleError = Boolean(titleError) && (attemptedMode !== null || touchedFields.title === true);
+  const dateError = documentValidation.errors.date;
+  const showDateError = Boolean(dateError) && (attemptedMode !== null || touchedFields.date === true);
 
   return <Box dir="rtl" className="invoice-page mx-auto w-full">
     <Heading as="h1" className="invoice-page-title">فاکتورها</Heading>
@@ -385,24 +583,39 @@ export function InvoicesPage() {
         <Button type="button" variant="soft" mt="2" onClick={() => notifySubscriptionRestriction(new Error("CAPABILITY_REQUIRED:invoices.sale"))}>بررسی دسترسی فاکتور فروش</Button>}
     </Card> : null}
     <Tabs.Root value={activeTab} onValueChange={setTab} dir="rtl">
-      <Tabs.List ref={tabListRef} className="invoice-tabs" aria-label="بخش‌های فاکتور">
+      <Tabs.List ref={tabListRef} className="invoice-tabs" aria-label="بخش‌های فاکتور" data-spotlight-id="invoice-tabs">
         <Tabs.Trigger value="create" disabled={!canEdit}><PlusIcon aria-hidden="true" /> ایجاد و ثبت فاکتور</Tabs.Trigger>
         <Tabs.Trigger value="history"><ReaderIcon aria-hidden="true" /> فاکتورهای ثبت‌شده</Tabs.Trigger>
       </Tabs.List>
       {canEdit && <Tabs.Content value="create" forceMount hidden={activeTab !== "create"} className="invoice-editor-tab">
-      <Form onSubmit={(event) => { event.preventDefault(); if (stockReady) setReviewOpen(true); }} isSubmitting={busy} isDirty={dirty} className="invoice-create-layout">
+      <Form noValidate onSubmit={(event) => { event.preventDefault(); if (!prepareAction("post")) return; setReviewOpen(true); }} isSubmitting={busy} isDirty={dirty} className="invoice-create-layout">
         <main className="invoice-editor">
           <Card size="3" className="invoice-panel invoice-basics">
             <div className="invoice-basic-field invoice-type-field">
-              <span className="invoice-field-label"><Package /> نوع فاکتور</span>
+              <span className="invoice-field-label"><Package aria-hidden="true" /> نوع فاکتور</span>
               <div className="invoice-type-switch" role="group" aria-label="نوع فاکتور">
-                <button type="button" data-active={type === "sale"} disabled={!canSale} onClick={() => setInvoiceType("sale")}><ShoppingCart />فروش</button>
-                <button type="button" data-active={type === "purchase"} disabled={!canPurchase} onClick={() => setInvoiceType("purchase")}><CubeIcon />خرید</button>
+                <button type="button" data-active={type === "sale"} aria-pressed={type === "sale"} disabled={!canSale} onClick={() => setInvoiceType("sale")}><ShoppingCart aria-hidden="true" />فروش</button>
+                <button type="button" data-active={type === "purchase"} aria-pressed={type === "purchase"} disabled={!canPurchase} onClick={() => setInvoiceType("purchase")}><CubeIcon aria-hidden="true" />خرید</button>
               </div>
             </div>
-            <label className="invoice-basic-field"><span className="invoice-field-label"><FileTextIcon /> عنوان فاکتور <b>*</b></span><input aria-label="عنوان فاکتور" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} placeholder={type === "sale" ? "مثلاً فروش حضوری" : "مثلاً خرید روزانه"}/></label>
-            <div className="invoice-basic-field">
-              <span className="invoice-field-label"><UserRound /> {type === "sale" ? "مشتری / طرف حساب" : "تأمین‌کننده / طرف حساب"} <small>(اختیاری)</small></span>
+            <label className="invoice-basic-field invoice-title-field">
+              <span className="invoice-field-label"><FileTextIcon aria-hidden="true" /> عنوان فاکتور <b>*</b></span>
+              <input
+                id="invoice-title"
+                aria-label="عنوان فاکتور"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                onBlur={() => markTouched("title")}
+                required
+                maxLength={200}
+                aria-invalid={showTitleError || undefined}
+                aria-describedby={showTitleError ? "invoice-title-error" : undefined}
+                placeholder={type === "sale" ? "مثلاً فروش حضوری" : "مثلاً خرید روزانه"}
+              />
+              <FieldMessage id="invoice-title-error" variant="error">{showTitleError ? titleError : null}</FieldMessage>
+            </label>
+            <div className="invoice-basic-field invoice-counterparty-field">
+              <span className="invoice-field-label"><UserRound aria-hidden="true" /> {type === "sale" ? "مشتری / طرف حساب" : "تأمین‌کننده / طرف حساب"} <small>(اختیاری)</small></span>
               <Flex gap="2" align="center">
                 <Box className="grow">
                   <SelectInput
@@ -446,12 +659,79 @@ export function InvoicesPage() {
                 ) : null}
               </Flex>
             </div>
+            <div className="invoice-basic-field invoice-date-field">
+              <JalaliDateField
+                id="invoice-date"
+                label={<><CalendarDays aria-hidden="true" /> تاریخ فاکتور</>}
+                icon={<CalendarDays aria-hidden="true" />}
+                required
+                value={invoiceDate}
+                onChange={setInvoiceDate}
+                onBlur={() => markTouched("date")}
+                error={showDateError ? dateError : undefined}
+              />
+              <small>پیش‌فرض: امروز شمسی</small>
+            </div>
+            <div className="invoice-basic-field invoice-readonly-field invoice-number-field" title="این شماره هنگام ثبت به‌صورت خودکار تعیین می‌شود.">
+              <span className="invoice-field-label"><Hash aria-hidden="true" /> شماره فاکتور</span>
+              <span className="invoice-static-value invoice-serial-number" aria-label={`شماره فاکتور خودکار: ${toPersianDigits(nextSerial)}`}>{toPersianDigits(invoiceSequence)}</span>
+            </div>
+            <div className="invoice-basic-field invoice-readonly-field invoice-code-field" title="کد سند هنگام ثبت به‌صورت خودکار تعیین می‌شود.">
+              <span className="invoice-field-label"><FileBadge aria-hidden="true" /> کد سند</span>
+              <span className="invoice-static-value invoice-doc-code" aria-label={`کد سند خودکار: ${invoiceSerialPreview}`}>{invoiceSerialPreview}</span>
+            </div>
           </Card>
 
           <Card size="3" className="invoice-panel invoice-products-panel">
-            <div className="invoice-products-heading"><Heading size="5"><Boxes /> کالاهای فاکتور</Heading><Badge color="violet" size="2"><CubeIcon /><span className="invoice-count-desktop">{number(lines.length)} قلم کالا</span><span className="invoice-count-mobile">{number(lines.length)} ردیف</span></Badge></div>
+            <div className="invoice-products-heading">
+              <Heading size="5"><Boxes /> کالاهای فاکتور</Heading>
+              <div className="invoice-products-heading-actions">
+                <Badge color="violet" size="2"><CubeIcon /><span className="invoice-count-desktop">{number(lines.length)} قلم کالا</span><span className="invoice-count-mobile">{number(lines.length)} ردیف</span></Badge>
+                <Button type="button" variant="soft" color="gray" className="invoice-view-toggle" aria-pressed={simpleView} onClick={() => setSimpleView((current) => !current)}>
+                  {simpleView ? <Pencil aria-hidden="true" /> : <List aria-hidden="true" />}
+                  {simpleView ? "ویرایش" : "نمایش ساده"}
+                </Button>
+              </div>
+            </div>
+            {simpleView ? <div className="invoice-simple-view">
+              {lines.length === 0 ? <div className="invoice-products-empty invoice-simple-empty">
+                <Boxes aria-hidden="true" />
+                <Heading size="4">هنوز محصولی به فاکتور اضافه نشده است</Heading>
+                <Text as="p" color="gray">محصولات موردنظر را انتخاب کنید تا ردیف‌های فاکتور آماده شوند.</Text>
+                <Flex gap="2" wrap="wrap" justify="center">
+                  <BulkProductPicker id="invoice-add-first-product" products={products} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
+                </Flex>
+              </div> : <>
+                <div className="invoice-simple-lines" role="table" aria-label="خلاصهٔ اقلام فاکتور">
+                  <div className="invoice-simple-row invoice-simple-head" role="row">
+                    <span role="columnheader">نام محصول</span>
+                    <span role="columnheader">تعداد</span>
+                    <span role="columnheader">قیمت هر واحد</span>
+                    <span role="columnheader">قیمت کل</span>
+                  </div>
+                  {lines.map((line, index) => {
+                    const product = products.find((item) => item.id === Number(line.productId));
+                    const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
+                    const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
+                    return <div key={index} className="invoice-simple-row" role="row" data-simple-line={index}>
+                      <span className="invoice-simple-name" role="cell">{productName}</span>
+                      <span className="invoice-simple-qty" role="cell">{number(Number(line.quantity) || 0)} {line.unit === "pack" ? "بسته" : "عدد"}</span>
+                      <span className="invoice-simple-price" role="cell">{number(Number(line.price) || 0)} {priceUnitLabel()}</span>
+                      <strong className="invoice-simple-total" role="cell">{number(lineTotal)} {priceUnitLabel()}</strong>
+                    </div>;
+                  })}
+                </div>
+                <div className="invoice-add-actions invoice-simple-add">
+                  <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
+                </div>
+              </>}
+            </div> : <>
+            {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-scanner-status">
+              <div className="invoice-scanner-copy"><ScanLine aria-hidden="true" /><span><strong>اسکنر بارکدخوان {hardwareScannerActive ? "فعال است" : "غیرفعال است"}</strong><small>{hardwareScannerActive ? "بارکد محصول را اسکن کنید تا مستقیم به فاکتور اضافه شود." : "برای دریافت بارکد، اسکنر را فعال کنید."}</small></span></div>
+              <button type="button" className="invoice-hardware-toggle" data-active={hardwareScannerActive} aria-pressed={hardwareScannerActive} onClick={() => setHardwareScannerActive((current) => !current)}><span aria-hidden="true" />{hardwareScannerActive ? "اسکنر فعال" : "فعال‌کردن اسکنر"}</button>
+            </div> : null}
             <div className="invoice-products-toolbar">
-              {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-product-search"><BarcodeCaptureField key={`${accessState.user()?.id}:${accessState.user()?.store_id}`} value={barcode} onValueChange={setBarcode} onScan={(value) => void findBarcode(value)} placeholder="جست‌وجوی محصول (نام، کد یا بارکد)…"/><Button aria-label="اسکن محصول" type="button" variant="soft" onClick={() => void findBarcode()}><ScanLine /><span className="invoice-scan-desktop">اسکن بارکد</span><span className="invoice-scan-mobile">اسکن</span></Button></div> : null}
+              {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-product-search"><BarcodeCaptureField key={`${accessState.user()?.id}:${accessState.user()?.store_id}`} value={barcode} onValueChange={setBarcode} onScan={(value) => void findBarcode(value)} disabled={!hardwareScannerActive} placeholder="بارکد محصول را وارد یا اسکن کنید…"/></div> : null}
               <div className="invoice-table-actions">
                 {online && canPost && <ReceiptScan type={type} onRead={scan => {
                   if (!title) setTitle(scan.invoice_no ? `فاکتور ${type === "sale" ? "فروش" : "خرید"} ${scan.invoice_no}` : `فاکتور ${type === "sale" ? "فروش" : "خرید"} اسکن‌شده`);
@@ -461,54 +741,219 @@ export function InvoicesPage() {
                     ...scan.lines.map(row => ({
                       productId: row.matched_product_id && (row.match_score ?? 0) >= 0.72 ? String(row.matched_product_id) : "",
                       suggestedProductId: row.matched_product_id ?? undefined,
-                      scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: row.unit_price == null ? "" : String(row.unit_price),
+                      scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: displayPrice(row.unit_price),
                       unit: row.unit === "pack" ? "pack" as const : "unit" as const }))]);
                 }} />}
-                <Button type="button" variant="soft" onClick={() => setLines(current => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف</Button>
+                <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
               </div>
             </div>
-            <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد ({currencyLabel})</span><span>جمع ردیف ({currencyLabel})</span><span /></div>
+            <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد ({priceUnitLabel()})</span><span>جمع ردیف ({priceUnitLabel()})</span><span /></div>
+            {lines.length === 0 ? <div className="invoice-products-empty">
+              <Boxes aria-hidden="true" />
+              <Heading size="4">هنوز محصولی به فاکتور اضافه نشده است</Heading>
+              <Text as="p" color="gray">محصولات موردنظر را انتخاب کنید تا ردیف‌های فاکتور آماده شوند.</Text>
+              <Flex gap="2" wrap="wrap" justify="center">
+                <BulkProductPicker id="invoice-add-first-product" products={products} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
+              </Flex>
+            </div> : null}
             <div className="invoice-lines">{lines.map((line, index) => {
               const product = products.find((item) => item.id === Number(line.productId));
               const suggestion = products.find((item) => item.id === line.suggestedProductId);
               const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
-              return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} tabIndex={-1}>
-                <div className="invoice-line-index">{number(index + 1)}</div>
-                <label className="invoice-line-product"><span>محصول</span><div className="invoice-product-select"><InvoiceProductThumb product={product}/><div className="invoice-product-choice"><select aria-label={`محصول ردیف ${index + 1}`} value={line.productId} onChange={(event) => selectProduct(index, event.target.value)}><option value="">انتخاب محصول</option>{products.map((item) => <option key={item.id} value={item.id}>{item.custom_label || item.catalog_product?.name || `#${item.id}`}</option>)}</select>{product ? <small>کد: {number(product.catalog_product_id || product.id)}</small> : null}</div></div></label>
-                <div className="invoice-scan-review">
-                  <label>شرح کالا در فاکتور <input maxLength={200} value={line.scannedName ?? ""} placeholder={product?.custom_label || product?.catalog_product?.name || "نام کالا یا خدمت"} onChange={e => updateLine(index, { scannedName: e.target.value })} /></label>
-                  {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
-                  {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
-                    <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
-                      <option value="">بدون دسته</option>{approvedCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select></label>
-                    <Button type="button" disabled={busy} variant="soft" onClick={() => void createScannedProduct(index)}>تأیید ساخت کالا با موجودی صفر</Button>
-                  </>}
+              const productName = line.scannedName?.trim() || product?.custom_label || product?.catalog_product?.name || "محصول انتخاب نشده";
+              const collapsed = Boolean(collapsedLines[index]);
+              const lineErrors = activeValidation.errors.byLine[index] ?? {};
+              const lineWarnings = activeValidation.warnings.byLine[index] ?? {};
+              const touchedKey = (field: InvoiceLineField) => `line:${index}:${field}`;
+              const fieldError = (field: InvoiceLineField) => {
+                const message = lineErrors[field];
+                return message && (attemptedMode !== null || touchedFields[touchedKey(field)]) ? message : undefined;
+              };
+              const fieldWarning = (field: InvoiceLineField) => fieldError(field) ? undefined : lineWarnings[field];
+              const productError = fieldError("product");
+              const productWarning = fieldWarning("product");
+              const quantityError = fieldError("quantity");
+              const quantityWarning = fieldWarning("quantity");
+              const unitError = fieldError("unit");
+              const unitWarning = fieldWarning("unit");
+              const priceError = fieldError("price");
+              const priceWarning = fieldWarning("price");
+              const descriptionError = fieldError("description");
+              const descriptionWarning = fieldWarning("description");
+              const fieldIds = (field: InvoiceLineField) => ({
+                error: `invoice-line-${index}-${field}-error`,
+                warning: `invoice-line-${index}-${field}-warning`,
+              });
+              const describedBy = (field: InvoiceLineField, error?: string, warning?: string) =>
+                error ? fieldIds(field).error : warning ? fieldIds(field).warning : undefined;
+              return <article key={index} className="invoice-line" data-highlighted={highlightedLine === index} data-invoice-line={index} data-collapsed={collapsed ? "true" : "false"} data-invalid={activeValidation.errors.byLine[index] && Object.keys(lineErrors).length > 0 && attemptedMode !== null ? "true" : undefined} tabIndex={-1}>
+                {collapsed ? <div className="invoice-line-collapsed">
+                  <span className="invoice-line-collapsed-index">ردیف {number(index + 1)}</span>
+                  <span className="invoice-line-collapsed-name">{productName}</span>
+                  <span className="invoice-line-collapsed-meta">{number(Number(line.quantity) || 0)} {line.unit === "pack" ? "بسته" : "عدد"} × {number(Number(line.price) || 0)} {priceUnitLabel()}</span>
+                  <strong className="invoice-line-collapsed-total">{number(lineTotal)} {priceUnitLabel()}</strong>
+                  <button type="button" className="invoice-line-collapse" aria-label={`بزرگ‌کردن کارت ردیف ${index + 1}`} title="بزرگ‌کردن کارت" aria-expanded={false} onClick={() => toggleLineCollapsed(index)}><ChevronDown aria-hidden="true" /></button>
+                </div> : <>
+                <div className="invoice-line-top">
+                  <button type="button" className="invoice-line-collapse" aria-label={`کوچک‌کردن کارت ردیف ${index + 1}`} title="کوچک‌کردن کارت" aria-expanded={true} onClick={() => toggleLineCollapsed(index)}><ChevronUp aria-hidden="true" /></button>
+                  <div className="invoice-line-index" title={`ردیف ${number(index + 1)}`}><span>ردیف {number(index + 1)}</span></div>
+                  <label className="invoice-line-product" data-invalid={productError ? "true" : undefined} data-field-warning={productWarning ? "true" : undefined}>
+                    <span>نام کالا <b aria-hidden="true">*</b></span>
+                    <div className="invoice-product-choice">
+                      <ProductPicker
+                        id={`invoice-line-${index}-product`}
+                        products={products}
+                        value={line.productId}
+                        label={`محصول ردیف ${index + 1}`}
+                        invalid={Boolean(productError)}
+                        describedBy={describedBy("product", productError, productWarning)}
+                        onChange={(value) => { selectProduct(index, value); markTouched(touchedKey("product")); }}
+                      />
+                    </div>
+                    <FieldMessage id={fieldIds("product").error} variant="error">{productError}</FieldMessage>
+                    <FieldMessage id={fieldIds("product").warning} variant="warning">{productWarning}</FieldMessage>
+                  </label>
+                  <div className="invoice-line-quantity-group">
+                    <label className="invoice-line-quantity" data-field-warning={quantityWarning ? "true" : undefined}>
+                      <span>تعداد</span>
+                      <InvoiceQuantityStepper
+                        index={index}
+                        value={line.quantity}
+                        onStep={(delta) => changeQuantity(index, delta)}
+                        onChange={(value) => updateLine(index, { quantity: value })}
+                        onBlur={() => markTouched(touchedKey("quantity"))}
+                        invalid={Boolean(quantityError)}
+                        warning={Boolean(quantityWarning)}
+                        describedBy={describedBy("quantity", quantityError, quantityWarning)}
+                      />
+                      <FieldMessage id={fieldIds("quantity").error} variant="error">{quantityError}</FieldMessage>
+                      <FieldMessage id={fieldIds("quantity").warning} variant="warning">{quantityWarning}</FieldMessage>
+                    </label>
+                    <label className="invoice-line-unit">
+                      <span>واحد</span>
+                      <select
+                        id={`invoice-line-${index}-unit`}
+                        aria-label={`واحد ردیف ${index + 1}`}
+                        value={line.unit}
+                        aria-invalid={Boolean(unitError) || undefined}
+                        aria-describedby={describedBy("unit", unitError, unitWarning)}
+                        data-field-warning={unitWarning ? "true" : undefined}
+                        onBlur={() => markTouched(touchedKey("unit"))}
+                        onChange={(event) => { updateLine(index, { unit: event.target.value as DraftLine["unit"] }); markTouched(touchedKey("unit")); }}
+                      >
+                        <option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}
+                      </select>
+                      <FieldMessage id={fieldIds("unit").error} variant="error">{unitError}</FieldMessage>
+                      <FieldMessage id={fieldIds("unit").warning} variant="warning">{unitWarning}</FieldMessage>
+                    </label>
+                  </div>
+                  <label className="invoice-line-price">
+                    <span>قیمت هر واحد ({priceUnitLabel()})</span>
+                    <div className="invoice-price-control">
+                      <Coins />
+                      <input
+                        id={`invoice-line-${index}-price`}
+                        aria-label={`قیمت ردیف ${index + 1}`}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={formatGroupedIntegerText(line.price)}
+                        aria-invalid={Boolean(priceError) || undefined}
+                        aria-describedby={describedBy("price", priceError, priceWarning)}
+                        data-field-warning={priceWarning ? "true" : undefined}
+                        onBlur={() => markTouched(touchedKey("price"))}
+                        onChange={(event) => updateLine(index, { price: normalizeIntegerText(event.target.value).replace(/^0+(?=\d)/, ""), priceSuggested: false })}
+                        required
+                        placeholder="وارد کنید…"
+                      />
+                    </div>
+                    <FieldMessage id={fieldIds("price").error} variant="error">{priceError}</FieldMessage>
+                    <FieldMessage id={fieldIds("price").warning} variant="warning">{priceWarning}</FieldMessage>
+                  </label>
+                  <InvoiceLineImage product={product} name={productName} onPreview={() => { if (product) setPreviewProduct(product); }} />
                 </div>
-                <label className="invoice-line-quantity"><span>تعداد</span><div className="invoice-stepper"><button type="button" aria-label={`یک واحد بیشتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, 1)}><PlusIcon /></button><input aria-label={`تعداد ردیف ${index + 1}`} type="number" min="1" max={MAX_PRODUCT_QUANTITY} step="1" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })}/><button type="button" aria-label={`یک واحد کمتر برای ردیف ${index + 1}`} onClick={() => changeQuantity(index, -1)}><MinusIcon /></button></div></label>
-                <label className="invoice-line-unit"><span>واحد</span><select aria-label={`واحد ردیف ${index + 1}`} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value as DraftLine["unit"] })}><option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}</select></label>
-                <label className="invoice-line-price"><span>قیمت هر واحد ({currencyLabel})</span><div className="invoice-price-control"><Coins /><input aria-label={`قیمت ردیف ${index + 1}`} type="number" min="0" step="1" value={line.price} onChange={(event) => updateLine(index, { price: event.target.value, priceSuggested: false })} required placeholder="وارد کنید…"/></div></label>
-                <div className="invoice-line-total"><span>جمع ردیف</span><strong>{toman(lineTotal)}</strong></div>
-                <IconButton type="button" color="red" variant="soft" aria-label={`حذف ردیف ${index + 1}`} onClick={() => setLines((current) => current.length === 1 ? [emptyLine()] : current.filter((_, position) => position !== index))}><TrashIcon /></IconButton>
+                <div className="invoice-line-bottom">
+                  <div className="invoice-scan-review">
+                    <label>
+                      <span>شرح کالا</span>
+                      <input
+                        id={`invoice-line-${index}-description`}
+                        maxLength={200}
+                        value={line.scannedName ?? ""}
+                        placeholder={product?.custom_label || product?.catalog_product?.name || "شرح کالا یا خدمت"}
+                        aria-invalid={Boolean(descriptionError) || undefined}
+                        aria-describedby={describedBy("description", descriptionError, descriptionWarning)}
+                        data-field-warning={descriptionWarning ? "true" : undefined}
+                        onBlur={() => markTouched(touchedKey("description"))}
+                        onChange={e => updateLine(index, { scannedName: e.target.value })}
+                      />
+                      <FieldMessage id={fieldIds("description").error} variant="error">{descriptionError}</FieldMessage>
+                      <FieldMessage id={fieldIds("description").warning} variant="warning">{descriptionWarning}</FieldMessage>
+                    </label>
+                    {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
+                    {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
+                      <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
+                        <option value="">بدون دسته</option>{approvedCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select></label>
+                      <Button type="button" disabled={busy} variant="soft" onClick={() => void createScannedProduct(index)}>تأیید ساخت کالا با موجودی صفر</Button>
+                    </>}
+                  </div>
+                  <div className="invoice-line-total">
+                    <span className="invoice-line-total-copy"><small>قیمت کل</small><strong>{number(lineTotal)} {priceUnitLabel()}</strong></span>
+                    <span className="invoice-line-total-icon" aria-hidden="true"><Coins /></span>
+                  </div>
+                  <span className="invoice-line-rule" aria-hidden="true" />
+                  <span className="invoice-line-divider" aria-hidden="true" />
+                  <IconButton type="button" color="red" variant="soft" className="invoice-line-delete" aria-label={`حذف ردیف ${index + 1}`} onClick={() => removeLine(index)}><Trash2 aria-hidden="true" /></IconButton>
+                </div>
+                </>}
               </article>;
             })}</div>
-            <button type="button" className="invoice-add-line" onClick={() => setLines((current) => [...current, emptyLine()])}><PlusIcon /> افزودن ردیف جدید</button>
-            <div className="invoice-table-totals"><span><Package /> جمع اقلام این صفحه: <b>{number(totalItems)}</b></span><span><Database /> جمع مبلغ این صفحه: <b>{toman(total)}</b></span></div>
+            {lines.length > 0 ? <div className="invoice-add-actions">
+              <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
+            </div> : null}
+            <div className="invoice-table-totals"><span><Package /> جمع اقلام این صفحه: <b>{number(totalItems)}</b></span><span><Database /> جمع مبلغ این صفحه: <b>{number(total)} {priceUnitLabel()}</b></span></div>
+            </>}
           </Card>
         </main>
 
         <aside className="invoice-summary"><Card size="3" className="invoice-summary-card">
-          <Heading size="5"><Calculator /> خلاصه فاکتور</Heading>
-          <dl><div><dt><Database /> تعداد ردیف‌ها</dt><dd>{number(lines.length)}</dd></div><div><dt><Package /> تعداد کل اقلام</dt><dd>{number(totalItems)}</dd></div><div className="invoice-summary-total"><dt><Database /> جمع فاکتور</dt><dd>{toman(total)}</dd></div></dl>
-          {!documentReady ? <div className="invoice-validation-note"><strong>ردیف‌های سند را کامل کنید</strong><span>شرح کالا، تعداد و قیمت معتبر برای دریافت خروجی لازم است.</span></div>
-            : canPost && !stockReady ? <div className="invoice-validation-note"><span>برای اعمال موجودی، عنوان، کالای انبار و واحد هر ردیف را بررسی کنید.</span></div> : null}
-          <div className="invoice-summary-actions">
-            <Button type="button" variant="soft" disabled={!documentReady || outputBusy !== null} onClick={() => void exportDraft("download")}>پیش‌نویس PDF</Button>
-            <Button type="button" variant="soft" disabled={!documentReady || outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}>پیش‌نویس Excel</Button>
+          <header className="invoice-summary-header">
+            <Heading size="5" className="invoice-summary-title"><ListChecks aria-hidden="true" /> خلاصه فاکتور</Heading>
+            <p className="invoice-summary-hint"><Info aria-hidden="true" /> پس از بررسی، فاکتور را ثبت نهایی کنید.</p>
+          </header>
+          <div className="invoice-summary-overview">
+            <dl className="invoice-summary-stats">
+              <div className="invoice-stat-tile"><dt><Database aria-hidden="true" /> تعداد ردیف‌ها</dt><dd>{number(lines.length)}</dd></div>
+              <div className="invoice-stat-tile"><dt><Package aria-hidden="true" /> تعداد کل کالاها</dt><dd>{number(totalItems)}</dd></div>
+              <div className="invoice-stat-tile invoice-summary-total"><dt><Coins aria-hidden="true" /> جمع کل</dt><dd>{number(total)} <small>{priceUnitLabel()}</small></dd></div>
+            </dl>
+            {canPost && <Button type="submit" className="invoice-submit" data-spotlight-id="invoice-submit" disabled={busy}><CheckIcon aria-hidden="true" /> بررسی و ثبت نهایی</Button>}
           </div>
-          {canPost && quoteId == null && <Button type="button" variant="soft" disabled={busy || !title.trim() || !documentReady} onClick={() => void commit(true)}>بایگانی محلی بدون تغییر موجودی</Button>}
-          {canPost && <Button type="submit" className="invoice-submit" disabled={busy || !stockReady}><CheckIcon /> بررسی و ثبت قطعی</Button>}
-          <div className="invoice-summary-actions"><Button type="button" variant="soft" onClick={saveDraft}><Save /> ذخیره برای ادامه بعداً</Button>{hasDraft && <Button type="button" variant="soft" onClick={restoreDraft}>بازکردن پیش‌نویس</Button>}<Button type="button" variant="soft" onClick={resetDraft}><X /> انصراف</Button></div>
+          {attemptedMode !== null && activeValidation.issues.length > 0 ? <div className="invoice-validation-note invoice-summary-alert" id="invoice-validation-summary" role="status" tabIndex={-1}>
+            <TriangleAlert aria-hidden="true" />
+            <div className="invoice-summary-alert-copy">
+              <strong>{number(activeValidation.issues.length)} مورد برای اصلاح لازم است</strong>
+              <span>ابتدا {issueLocationLabel(activeValidation.issues[0].key)} را بررسی کنید: {activeValidation.issues[0].message}</span>
+            </div>
+          </div> : null}
+          {summaryWarnings.length > 0 ? <div className="invoice-warning-note invoice-summary-alert" id="invoice-validation-warnings" role="status">
+            <TriangleAlert aria-hidden="true" />
+            <div className="invoice-summary-alert-copy">
+              <strong>{number(summaryWarnings.length)} هشدار برای بررسی</strong>
+              <span>{summaryWarnings[0].location}: {summaryWarnings[0].message}{summaryWarnings.length > 1 ? ` و ${number(summaryWarnings.length - 1)} هشدار دیگر` : ""}</span>
+            </div>
+          </div> : null}
+          <div className="invoice-summary-actions invoice-document-actions">
+            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("download")}><FileDown aria-hidden="true" /> پیش‌نویس PDF</Button>
+            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}><FileSpreadsheet aria-hidden="true" /> پیش‌نویس اکسل</Button>
+            {canPost && quoteId == null && <Button type="button" variant="soft" className="invoice-archive-action" disabled={busy} onClick={() => { if (prepareAction("archive")) void commit(true); }}><Database aria-hidden="true" /> بایگانی محلی بدون تغییر موجودی</Button>}
+          </div>
+          <div className="invoice-summary-actions invoice-summary-footer">
+            <Button type="button" variant="soft" className={`invoice-draft-save${hasDraft ? "" : " invoice-draft-save-solo"}`} onClick={saveDraft}><Save aria-hidden="true" /> ذخیره برای ادامه بعداً</Button>
+            {hasDraft && <Button type="button" variant="soft" className="invoice-draft-restore" onClick={restoreDraft}><RotateCcw aria-hidden="true" /> بازکردن پیش‌نویس</Button>}
+            <Button type="button" variant="soft" className="invoice-cancel-action" onClick={resetDraft}><X aria-hidden="true" /> انصراف</Button>
+          </div>
         </Card></aside>
         {errorNotice}
       </Form>
@@ -520,11 +965,12 @@ export function InvoicesPage() {
       </Tabs.Content>
     </Tabs.Root>
     <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="تأیید ثبت فاکتور" description={type === "purchase" ? "با تأیید نهایی، تعداد اقلام خرید به موجودی اضافه می‌شود." : "با تأیید نهایی، تعداد اقلام فروش از موجودی کم می‌شود."} confirmLabel="تأیید و ثبت" variant="warning" loading={busy} disabled={!stockReady} details={<div>
-      <div className="invoice-confirm-summary"><span>ردیف‌ها: <b>{number(lines.length)}</b></span><span>جمع: <b>{toman(total)}</b></span></div>
+      <div className="invoice-confirm-summary"><span>ردیف‌ها: <b>{number(lines.length)}</b></span><span>جمع: <b>{number(total)} {priceUnitLabel()}</b></span></div>
       <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">{Array.from(stockEffects, ([id, effect]) =>
         <li key={id} className="wrap-anywhere">{effect.name} · {type === "purchase" ? "افزایش" : "کاهش"} {number(effect.quantity)} عدد</li>)}</ul>
     </div>} onConfirm={() => void commit()}/>
-    <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center"><Button variant="soft" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "spreadsheet")}>Excel</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="gray" className="w-full">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>
+    <ProductImageDialog product={previewProduct} onOpenChange={(open) => { if (!open) setPreviewProduct(null); }} />
+    <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center"><Button variant="soft" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "spreadsheet")}>اکسل</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="gray" className="w-full">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>
   </Box>;
 }
 
@@ -558,8 +1004,9 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   const status = INVOICE_STATUS_META[invoice.status] ?? { label: "در انتظار", icon: Clock3 };
   const StatusIcon = status.icon;
   const dateTime = formatJalaliDateTime(invoice.posted_at).split(" ");
-  const date = dateTime[0] ?? "—";
+  const date = invoice.invoice_date ? formatJalaliDateOnly(invoice.invoice_date) : dateTime[0] ?? "—";
   const time = dateTime[1] ?? "—";
+  const serial = toPersianDigits(invoiceSerial(invoice));
   const mayOutput = !access.requiresOnlineVerification && canOutput && canUseInvoiceOutput(invoice);
   const mayCancel = !access.requiresOnlineVerification && accessState.hasStorePermission("invoices.cancel")
     && accessState.canUse(`invoices.${invoice.invoice_type}`)
@@ -568,12 +1015,12 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   return <article className="invoice-history-card" data-status={invoice.status}>
     <div className="invoice-history-card-main">
       <div className="invoice-history-identity"><strong>{invoice.title}</strong><span><ShoppingCart />{invoice.invoice_type === "purchase" ? "خرید" : "فروش"}</span></div>
-      <div className="invoice-history-meta"><span><CalendarDays />{date}<b>{time}</b></span><span><UserRound />طرف حساب: {invoice.counterparty || "بدون طرف حساب"}</span></div>
+      <div className="invoice-history-meta"><span><Hash />سریال: {serial}</span><span><CalendarDays />{date}<b>{time}</b></span><span><UserRound />طرف حساب: {invoice.counterparty || "بدون طرف حساب"}</span></div>
       <div className="invoice-history-amount"><span><Coins />جمع:</span><strong>{toman(invoice.total_amount)}</strong></div>
       <div className="invoice-history-status"><StatusIcon />{status.label}</div>
     </div>
     {(mayOutput || mayCancel) ? <div className="invoice-history-actions">
-      {mayOutput ? <>{invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}<Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}>Excel</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>{invoice.status === "accepted" && <Button type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}>لینک مشتری (۷ روز)</Button>}</> : null}
+      {mayOutput ? <>{invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}<Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}>اکسل</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>{invoice.status === "accepted" && <Button type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}>لینک مشتری (۷ روز)</Button>}</> : null}
       {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button type="button" onClick={() => onQuote(invoice)}>بازبینی برای اعمال موجودی</Button>}
       {mayCancel ? (
         <Button

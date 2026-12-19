@@ -9,9 +9,9 @@ import { productQuantityError } from "../domain/inventory-quantity";
 import { productPriceError, productPriceMarginDetail } from "../domain/product-validation";
 import { persianQuantityWords } from "../domain/persian-quantity-words";
 import { useUpdateProduct } from "../mutations/use-products";
-import { useCurrencyLabel } from "@/shared/lib/currency";
 import type { Product, ProductInput } from "../types";
 import "./quick-product-edit-dialog.css";
+import { canonicalToDisplay, displayToCanonical, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 
 export function productEditScope() {
   const user = accessState.user();
@@ -33,13 +33,12 @@ type Props = {
 };
 
 export function QuickProductEditDialog({ product, name, scope, canChangeQuantity, canChangePrice, onClose }: Props) {
-  const currencyLabel = useCurrencyLabel();
   const salePrice = product.sale_price ?? (product.price_missing ? null : product.price);
   const [initial] = useState({ quantity: product.quantity, salePrice });
   const [quantity, setQuantity] = useState(initial.quantity.toLocaleString("en-US"));
   const quantityInput = useRef<HTMLInputElement>(null);
   const quantityCaretDigits = useRef<number | null>(null);
-  const [price, setPrice] = useState(initial.salePrice == null ? "" : initial.salePrice.toLocaleString("en-US"));
+  const [price, setPrice] = useState(initial.salePrice == null ? "" : canonicalToDisplay(initial.salePrice).toLocaleString("en-US"));
   const [saveError, setSaveError] = useState("");
   const update = useUpdateProduct();
   const input: ProductInput = {};
@@ -59,11 +58,16 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
     }
     field.setSelectionRange(position, position);
   }, [quantity]);
-  const nextPrice = readInteger(price);
+  const displayedPrice = readInteger(price);
+  let nextPrice = Number.NaN;
+  try { nextPrice = displayToCanonical(displayedPrice); } catch { /* validation below */ }
   if (canChangeQuantity && nextQuantity !== initial.quantity) input.quantity = nextQuantity;
   if (canChangePrice && (price.trim() || initial.salePrice !== null) && nextPrice !== initial.salePrice) input.sale_price = nextPrice;
   const quantityError = canChangeQuantity ? productQuantityError(nextQuantity) : null;
-  const priceError = input.sale_price === undefined ? null : productPriceError(input.sale_price, "قیمت فروش");
+  const rialMultipleError = Number.isSafeInteger(displayedPrice) && priceDisplayUnit() === "RIAL" && displayedPrice % 10 !== 0
+    ? "قیمت فروش به ریال باید مضربی از ۱۰ باشد"
+    : null;
+  const priceError = input.sale_price === undefined ? null : rialMultipleError ?? productPriceError(input.sale_price, "قیمت فروش");
   const stale = (input.quantity !== undefined && product.quantity !== initial.quantity)
     || (input.sale_price !== undefined && salePrice !== initial.salePrice);
   const canViewPurchasePrice = accessState.hasStorePermission("products.purchase_price.view");
@@ -114,12 +118,12 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
               {quantityWords && <span className="quick-product-edit-quantity-words" aria-live="polite">{quantityWords} عدد</span>}
             </label>}
             {canChangePrice && <label className="quick-product-edit-field">
-              <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش ({currencyLabel})</span>
+              <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش ({priceUnitLabel()})</span>
               <span className="quick-product-edit-price-input">
                 <input inputMode="numeric" dir="ltr" value={price} aria-invalid={Boolean(priceError)} disabled={update.isPending} onChange={(event) => setPrice(event.target.value)} onBlur={() => {
-                  if (Number.isSafeInteger(nextPrice) && nextPrice >= 0) setPrice(nextPrice.toLocaleString("en-US"));
+                  if (Number.isSafeInteger(displayedPrice) && displayedPrice >= 0) setPrice(displayedPrice.toLocaleString("en-US"));
                 }} />
-                <span aria-hidden="true">{currencyLabel}</span>
+                <span aria-hidden="true">{priceUnitLabel()}</span>
               </span>
             </label>}
           </div>

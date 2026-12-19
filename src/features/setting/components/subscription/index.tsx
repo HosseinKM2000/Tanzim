@@ -43,6 +43,7 @@ import { PageGuide } from "@/features/app/layout/page-guide";
 import { SubscriptionStatusCard } from "@/features/subscription-experience/subscription-experience";
 import { entitlementService } from "@/shared/access/entitlement-service";
 import { planKeys } from "../../query/query-keys";
+import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 
 const date = (value: string | null | undefined) =>
   value
@@ -85,11 +86,13 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
   const { user } = useAuth();
   const administrator = isAdmin(user);
   const access = useEntitlementAccess();
+  const online = useOnline();
   const current = access.entitlement;
-  const plans = useAvailablePlans();
+  const plans = useAvailablePlans(online);
   const checkoutStatus = useQuery({
     queryKey: [...planKeys.all, "checkout-status", user?.id, user?.store_id],
     queryFn: getCheckoutStatus,
+    enabled: online,
   });
   const [payingPlanId, setPayingPlanId] = useState<string | null>(null);
   const [activeSlideId, setActiveSlideId] = useState<string>(selectedPlan ?? (renew ? current?.plan : undefined) ?? "pro");
@@ -185,6 +188,13 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId }:
   return (
     <Box>
       <PageGuide section="تنظیمات" sectionTo="/setting" title="اشتراک من" description="وضعیت طرح، زمان باقی‌مانده و دسترسی‌های فعال حساب" icon={StarIcon} helpTopic="account" />
+
+      {!online ? (
+        <Callout.Root color="amber" mt="5" dir="rtl" role="status">
+          <Callout.Icon><ExclamationTriangleIcon /></Callout.Icon>
+          <Callout.Text>برای دیدن سایر اشتراک‌ها و قیمت‌های به‌روز، به اتصال اینترنت نیاز دارید. اطلاعات طرح فعلیِ ذخیره‌شده همچنان قابل مشاهده است.</Callout.Text>
+        </Callout.Root>
+      ) : null}
 
       {paymentBanner ? (
         <Callout.Root

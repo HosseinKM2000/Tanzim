@@ -8,7 +8,8 @@ import {
   type OcrLineItem,
 } from "../invoice-ocr.service";
 import { Button } from "@/shared/ui/button/button";
-import { useCurrencyLabel } from "@/shared/lib/currency";
+import { canonicalToDisplay, displayToCanonical, formatMoney, priceDisplayUnit, priceUnitLabel, type PriceDisplayUnit } from "@/shared/lib/money/money";
+import { normalizeIntegerText } from "@/features/app/inventory/services/localized-integer";
 import { Badge, Box, Dialog, Flex, Heading, IconButton, Text } from "@radix-ui/themes";
 import {
   AlertCircle,
@@ -52,6 +53,55 @@ const OCR_STEPS = [
   "تطبیق هوشمند با کالاهای انبار تنظیم...",
 ];
 
+function OcrPriceInput({ canonical, unit, onCommit }: { canonical: number; unit: PriceDisplayUnit; onCommit: (canonical: number) => void }) {
+  const format = (value: number) => canonicalToDisplay(value, unit).toLocaleString("fa-IR");
+  const [text, setText] = useState(() => format(canonical));
+  const [error, setError] = useState<string | null>(null);
+  const commit = () => {
+    const digits = normalizeIntegerText(text);
+    if (!digits) {
+      setError("قیمت باید عدد صحیح و نامنفی باشد.");
+      return;
+    }
+    const displayed = Number(digits);
+    if (!Number.isSafeInteger(displayed)) {
+      setError("قیمت باید عدد صحیح و نامنفی باشد.");
+      return;
+    }
+    try {
+      const next = displayToCanonical(displayed, unit);
+      setError(null);
+      setText(format(next));
+      if (next !== canonical) onCommit(next);
+    } catch {
+      setError(unit === "RIAL" ? "قیمت به ریال باید مضربی از ۱۰ باشد." : "قیمت باید عدد صحیح و نامنفی باشد.");
+    }
+  };
+  return <>
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label={`قیمت واحد (${priceUnitLabel(unit)})`}
+      aria-invalid={error ? true : undefined}
+      value={text}
+      onChange={(e) => { setText(e.target.value); setError(null); }}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      style={{
+        width: "95px",
+        textAlign: "end",
+        padding: "4px 6px",
+        borderRadius: "6px",
+        border: `1px solid ${error ? "var(--red-8)" : "var(--gray-6)"}`,
+        fontSize: "12px",
+        fontFamily: "inherit",
+        fontWeight: 600,
+      }}
+    />
+    {error ? <Text size="1" color="red" role="alert" style={{ display: "block", marginTop: "2px" }}>{error}</Text> : null}
+  </>;
+}
+
 export function InvoiceOcrScannerModal({
   open,
   onClose,
@@ -72,9 +122,10 @@ export function InvoiceOcrScannerModal({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const currencyLabel = useCurrencyLabel();
+  const displayUnit = priceDisplayUnit();
+  const currencyLabel = priceUnitLabel(displayUnit);
   const numberFormatter = new Intl.NumberFormat("fa-IR");
-  const formatToman = (val: number) => `${numberFormatter.format(Math.round(val))} ${currencyLabel}`;
+  const formatToman = (val: number) => formatMoney(val, displayUnit);
 
   const resetState = () => {
     setPhase("upload");
@@ -190,15 +241,14 @@ export function InvoiceOcrScannerModal({
     );
   };
 
-  const updateLinePrice = (index: number, priceStr: string) => {
-    const cleanPrice = Number(priceStr.replace(/[^\d]/g, "")) || 0;
+  const updateLinePrice = (index: number, canonicalPrice: number) => {
     setReviewLines((curr) =>
       curr.map((line, i) => {
         if (i !== index) return line;
         return {
           ...line,
-          unit_price: cleanPrice,
-          line_total: line.quantity * cleanPrice,
+          unit_price: canonicalPrice,
+          line_total: line.quantity * canonicalPrice,
           verified: true,
         };
       })
@@ -215,7 +265,7 @@ export function InvoiceOcrScannerModal({
       .map((l) => ({
         productId: String(l.matched_product_id),
         quantity: String(l.quantity),
-        price: String(l.unit_price),
+        price: String(canonicalToDisplay(l.unit_price, displayUnit)),
         unit: l.unit,
       }));
 
@@ -559,8 +609,8 @@ export function InvoiceOcrScannerModal({
                       <th style={{ padding: "10px", width: "35px" }}>#</th>
                       <th style={{ padding: "10px" }}>شرح خوانده‌شده / کالا در انبار</th>
                       <th style={{ padding: "10px", width: "110px", textAlign: "center" }}>تعداد</th>
-                      <th style={{ padding: "10px", width: "125px", textAlign: "end" }}>قیمت واحد</th>
-                      <th style={{ padding: "10px", width: "125px", textAlign: "end" }}>جمع ردیف</th>
+                      <th style={{ padding: "10px", width: "145px", textAlign: "end" }}>قیمت واحد ({currencyLabel})</th>
+                      <th style={{ padding: "10px", width: "145px", textAlign: "end" }}>جمع ردیف ({currencyLabel})</th>
                       <th style={{ padding: "10px", width: "40px" }}></th>
                     </tr>
                   </thead>
@@ -638,20 +688,11 @@ export function InvoiceOcrScannerModal({
 
                           {/* Unit Price */}
                           <td style={{ padding: "10px", textAlign: "end" }}>
-                            <input
-                              type="text"
-                              value={numberFormatter.format(line.unit_price)}
-                              onChange={(e) => updateLinePrice(idx, e.target.value)}
-                              style={{
-                                width: "95px",
-                                textAlign: "end",
-                                padding: "4px 6px",
-                                borderRadius: "6px",
-                                border: "1px solid var(--gray-6)",
-                                fontSize: "12px",
-                                fontFamily: "inherit",
-                                fontWeight: 600,
-                              }}
+                            <OcrPriceInput
+                              key={`${idx}:${line.unit_price}:${displayUnit}`}
+                              canonical={line.unit_price}
+                              unit={displayUnit}
+                              onCommit={(canonical) => updateLinePrice(idx, canonical)}
                             />
                             {line.verified && !line.needs_review ? (
                               <Text size="1" color="green" style={{ display: "block", marginTop: "2px" }}>

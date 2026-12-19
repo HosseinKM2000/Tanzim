@@ -5,6 +5,7 @@ import { accessState } from "@/shared/access/access-state";
 import { networkService } from "@/shared/lib/infrastructure/network/network-service";
 import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
 import { barcodeRepository } from "@/features/barcode/services/barcode-repository";
+import { canonicalToDisplay, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 
 export type ExportFormat = "xlsx" | "csv" | "pdf";
 
@@ -22,6 +23,15 @@ export type ExportOptions = {
 type ExportColumn = { key: string; label: string; value(product: Product, primaryBarcodes: ReadonlyMap<number, string>): string };
 
 function columns(): ExportColumn[] {
+  const unit = priceDisplayUnit();
+  const priceText = (value: number | null | undefined) => {
+    if (value == null) return "";
+    try {
+      return String(canonicalToDisplay(value, unit));
+    } catch {
+      return "";
+    }
+  };
   const output: ExportColumn[] = [
     { key: "primary_barcode", label: "بارکد اصلی", value: (product, barcodes) => barcodes.get(product.id) ?? "" },
     { key: "id", label: "شناسه", value: (p) => String(p.id) },
@@ -33,13 +43,13 @@ function columns(): ExportColumn[] {
     { key: "quantity", label: "تعداد", value: (p) => String(p.quantity) },
     { key: "is_packaged", label: "بسته‌بندی", value: (p) => p.catalog_product?.is_packaged ? "بله" : "خیر" },
     { key: "pack_size", label: "تعداد در هر بسته", value: (p) => p.catalog_product?.pack_size == null ? "" : String(p.catalog_product.pack_size) },
-    { key: "sale_price", label: "قیمت فروش", value: (p) => p.sale_price == null ? "" : String(p.sale_price) },
+    { key: "sale_price", label: `قیمت فروش (${priceUnitLabel(unit)})`, value: (p) => priceText(p.sale_price) },
     { key: "status", label: "وضعیت", value: (p) => p.status },
     { key: "note", label: "یادداشت", value: (p) => p.note ?? "" },
     { key: "updated_at", label: "بروزرسانی", value: (p) => formatJalaliDateTime(p.updated_at) },
   ];
   if (typeof accessState.hasStorePermission === "function" && accessState.hasStorePermission("products.purchase_price.view")) {
-    output.splice(7, 0, { key: "purchase_price", label: "قیمت خرید", value: (p) => p.purchase_price == null ? "" : String(p.purchase_price) });
+    output.splice(7, 0, { key: "purchase_price", label: `قیمت خرید (${priceUnitLabel(unit)})`, value: (p) => priceText(p.purchase_price) });
   }
   return output;
 }

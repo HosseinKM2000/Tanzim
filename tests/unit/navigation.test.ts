@@ -56,6 +56,7 @@ describe("navigation metadata", () => {
 
   it("separates personal subscription, tools, and administrative destinations", () => {
     expect(settingsNavigationItems.map((item) => item.to)).toEqual([
+      "/setting/subscription",
       "/setting/profile",
       "/setting/profiles",
       "/setting/appearance",
@@ -65,10 +66,10 @@ describe("navigation metadata", () => {
       "/setting/roles",
       "/setting/sync",
       "/setting/backup",
-      "/setting/subscription",
       "/setting/update",
       "/setting/support",
     ]);
+    expect(visibleNavigationItems(settingsNavigationItems, { ...standardUser, is_store_owner: true })[0]?.to).toBe("/setting/subscription");
     expect(toolsNavigationItems.map((item) => item.to)).toEqual([
       "/tools/invoices",
       "/tools/counterparties",

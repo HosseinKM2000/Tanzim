@@ -16,10 +16,9 @@ import { useCardSwipe } from "../hooks/use-card-swipe";
 import type { Product, ProductStatus } from "../types";
 import type { ProductViewMode } from "../services/inventory-list-preferences";
 import { QuickStockAdjustment } from "./quick-stock-adjustment";
-import { productEditScope, QuickProductEditDialog } from "./quick-product-edit-dialog";
 import { copyPlainText, productClipboardText } from "../services/clipboard.service";
-import { useCurrencyLabel } from "@/shared/lib/currency";
 import "./inventory-card-swipe.css";
+import { canonicalToDisplay, formatMoney, priceUnitLabel } from "@/shared/lib/money/money";
 
 const STATUS_META: Record<ProductStatus, { label: string; color: "green" | "yellow" | "red" }> = {
   in_stock: { label: "موجود", color: "green" },
@@ -37,6 +36,7 @@ type Props = {
   showQuickStock?: boolean;
   onDelete?: (id: number) => void;
   onEdit?: (product: Product) => void;
+  onQuickEdit?: (product: Product, name: string) => void;
   selectionMode?: boolean;
   selected?: boolean;
   onToggleSelection?: (product: Product) => void;
@@ -53,13 +53,13 @@ export function ProductCard({
   showQuickStock = true,
   onDelete,
   onEdit,
+  onQuickEdit,
   selectionMode = false,
   selected = false,
   onToggleSelection,
   onEnterSelection,
 }: Props) {
   useEntitlementAccess();
-  const currencyLabel = useCurrencyLabel();
   const { isApprenticeMode } = useApprenticeMode();
   const navigate = useNavigate();
   const canWrite = accessState.canWrite();
@@ -105,10 +105,9 @@ export function ProductCard({
   };
 
   const isCardInteractive = selectionMode || canEdit;
-  const [quickEditScope, setQuickEditScope] = useState<string | null>(null);
-  const canSwipe = showActions && !selectionMode
+  const canSwipe = Boolean(onQuickEdit) && showActions && !selectionMode
     && (canAdjustPrice || canAdjustQuantity);
-  const swipe = useCardSwipe(canSwipe ? () => setQuickEditScope(productEditScope()) : null);
+  const swipe = useCardSwipe(canSwipe ? () => onQuickEdit?.(product, name) : null);
 
   const pointerBindings = {
     ...longPress,
@@ -207,20 +206,10 @@ export function ProductCard({
       <span className="inventory-selection-check"><Check size={18} strokeWidth={2.5} /></span>
     </span>
   ) : null;
-  const quickEdit = canSwipe && quickEditScope && quickEditScope === productEditScope() ? (
-    <QuickProductEditDialog
-      product={product}
-      name={name}
-      scope={quickEditScope}
-      canChangeQuantity={canAdjustQuantity}
-      canChangePrice={canAdjustPrice}
-      onClose={() => setQuickEditScope(null)}
-    />
-  ) : null;
-
   if (viewMode === "compact") {
     return (
-      <><Card
+      <Card
+        data-spotlight-id="product-card"
         size="1"
         role={isCardInteractive ? "button" : undefined}
         tabIndex={isCardInteractive ? 0 : undefined}
@@ -248,19 +237,20 @@ export function ProductCard({
             <Flex gap="2" align="center" wrap="wrap" className="inventory-compact-facts">
               <Text size="2" color="gray" className="inventory-compact-quantity">{product.quantity.toLocaleString("fa-IR")}<span className="inventory-compact-unit"> عدد</span></Text>
               <Badge size="1" color={status.color} className="inventory-compact-status">{status.label}</Badge>
-              {canViewSalePrice && <Text size="2" weight="bold" color="green" className="inventory-compact-price">{salePrice == null ? "بدون قیمت" : `${salePrice.toLocaleString("fa-IR")} ${currencyLabel}`}</Text>}
+              {canViewSalePrice && <Text size="2" weight="bold" color="green" className="inventory-compact-price">{salePrice == null ? "بدون قیمت" : formatMoney(salePrice)}</Text>}
               {shelfLocation && <Badge size="1" color="orange" variant="soft" className="inventory-compact-shelf"><MapPin size={11} aria-hidden="true" />{shelfLocation}</Badge>}
             </Flex>
           </Flex>
           {showQuickStock && canAdjustQuantity && !selectionMode && <div className="inventory-compact-quick" data-product-action onClick={(event) => event.stopPropagation()}><QuickStockAdjustment product={product} /></div>}
         </Flex>
         {selectionOverlay}
-      </Card>{quickEdit}</>
+      </Card>
     );
   }
 
   return (
-    <><Card
+    <Card
+      data-spotlight-id="product-card"
       size="2"
       role={isCardInteractive ? "button" : undefined}
       tabIndex={isCardInteractive ? 0 : undefined}
@@ -319,8 +309,8 @@ export function ProductCard({
           {!packageBreakdown && <Text size="2" color="gray" className={`inventory-card-stock-details ${viewMode === "grid" ? "inventory-grid-quantity" : ""}`}><Package size={16} className="inline-block align-middle" /> {product.quantity.toLocaleString("fa-IR")} عدد</Text>}
           <Flex justify="between" gap="3" className="inventory-card-footer min-w-0">
             <Flex gap="2" wrap="wrap" className="min-w-0">
-              {canViewSalePrice && <Badge size="3" color="green" data-long-price={salePrice != null && String(salePrice).length >= 10} className="inventory-card-price max-w-full overflow-hidden"><ShoppingCart size={15} aria-hidden="true" />{salePrice == null ? "قیمت ثبت نشده" : <><strong>{salePrice.toLocaleString("fa-IR")}</strong><span>{currencyLabel}</span></>}</Badge>}
-              {canViewPurchasePrice && <Badge size="2" color={isApprenticeMode ? "amber" : "blue"} title={isApprenticeMode ? "حالت شاگرد: قیمت خرید پنهان است" : undefined} className="inventory-card-purchase-price">{viewMode === "comfortable" ? <ShoppingBag size={15} aria-hidden="true" className="inventory-card-list-icon" /> : null}خرید: {isApprenticeMode ? "•••" : (product.purchase_price == null ? "نامشخص" : `${product.purchase_price.toLocaleString("fa-IR")} ${currencyLabel}`)}</Badge>}
+              {canViewSalePrice && <Badge size="3" color="green" data-long-price={salePrice != null && String(salePrice).length >= 10} className="inventory-card-price max-w-full overflow-hidden"><ShoppingCart size={15} aria-hidden="true" />{salePrice == null ? "قیمت ثبت نشده" : <><strong>{canonicalToDisplay(salePrice).toLocaleString("fa-IR")}</strong><span>{priceUnitLabel()}</span></>}</Badge>}
+              {canViewPurchasePrice && <Badge size="2" color={isApprenticeMode ? "amber" : "blue"} title={isApprenticeMode ? "حالت شاگرد: قیمت خرید پنهان است" : undefined} className="inventory-card-purchase-price">{viewMode === "comfortable" ? <ShoppingBag size={15} aria-hidden="true" className="inventory-card-list-icon" /> : null}خرید: {isApprenticeMode ? "•••" : (product.purchase_price == null ? "نامشخص" : formatMoney(product.purchase_price))}</Badge>}
             </Flex>
             {showActions && !selectionMode && <Flex gap="2" justify="end" data-product-action className="inventory-card-actions inventory-card-mobile-actions">
               <IconButton type="button" size="2" variant="soft" aria-label={`کپی نام و قیمت ${name}`} onClick={(event) => { event.stopPropagation(); void copy(); }}><Copy size={17} /></IconButton>
@@ -366,6 +356,6 @@ export function ProductCard({
         </div>}
       </Flex>
       {selectionOverlay}
-    </Card>{quickEdit}</>
+    </Card>
   );
 }

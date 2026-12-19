@@ -34,12 +34,12 @@ import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
+import { canonicalToDisplay, displayToCanonical, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 import {
   clearContextualReturn,
   getContextualReturn,
   setContextualReturn,
 } from "@/shared/lib/navigation/contextual-return";
-import { useCurrencyLabel } from "@/shared/lib/currency";
 
 export type ProductFormTab = "main" | "barcode" | "details" | "inventory" | "history";
 
@@ -88,16 +88,18 @@ export function ProductForm({
   onDelete,
   deleting = false,
 }: ProductFormProps) {
-  const currencyLabel = useCurrencyLabel();
   const { data: categories = [] } = useCategories();
   const { data: labels = [] } = useLabels();
   const readOnly = mode === "view";
   const [displaySalePrice, setDisplaySalePrice] = useState(() =>
-    initial?.sale_price != null ? formatGroupedIntegerText(initial.sale_price) : initial && !initial.price_missing ? formatGroupedIntegerText(initial.price) : "",
+    initial?.sale_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.sale_price)) : initial && !initial.price_missing ? formatGroupedIntegerText(canonicalToDisplay(initial.price)) : "",
   );
   const [displayPurchasePrice, setDisplayPurchasePrice] = useState(() =>
-    initial?.purchase_price != null ? formatGroupedIntegerText(initial.purchase_price) : "",
+    initial?.purchase_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.purchase_price)) : "",
   );
+  const [salePriceError, setSalePriceError] = useState<string | null>(null);
+  const [purchasePriceError, setPurchasePriceError] = useState<string | null>(null);
+  const priceUnit = priceDisplayUnit();
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcodeInput[]>([]);
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
   const [pendingBarcodeMeaning, setPendingBarcodeMeaning] = useState<BarcodeMeaning>("unit");
@@ -396,23 +398,44 @@ export function ProductForm({
     if (!digits) {
       if (kind === "sale") {
         setDisplaySalePrice("");
+        setSalePriceError(null);
         form.setValue("sale_price", null);
         form.setValue("price", 0);
       } else {
         setDisplayPurchasePrice("");
+        setPurchasePriceError(null);
         form.setValue("purchase_price", null);
       }
       return;
     }
 
-    const price = Number(digits);
-    if (!Number.isSafeInteger(price)) return;
+    const displayedPrice = Number(digits);
+    if (!Number.isSafeInteger(displayedPrice)) return;
+    const formatted = formatGroupedIntegerText(displayedPrice);
+    let price: number;
+    try { price = displayToCanonical(displayedPrice); }
+    catch (error) {
+      const isMultipleOfTen = priceUnit === "RIAL" && error instanceof Error && error.message === "RIAL_PRICE_MUST_BE_MULTIPLE_OF_10";
+      if (kind === "sale") {
+        setDisplaySalePrice(formatted);
+        setSalePriceError(isMultipleOfTen ? "قیمت فروش به ریال باید مضربی از ۱۰ باشد" : "قیمت فروش باید عدد صحیح و نامنفی باشد");
+        form.setValue("sale_price", Number.NaN);
+        form.setValue("price", Number.NaN);
+      } else {
+        setDisplayPurchasePrice(formatted);
+        setPurchasePriceError(isMultipleOfTen ? "قیمت خرید به ریال باید مضربی از ۱۰ باشد" : "قیمت خرید باید عدد صحیح و نامنفی باشد");
+        form.setValue("purchase_price", Number.NaN);
+      }
+      return;
+    }
     if (kind === "sale") {
-      setDisplaySalePrice(formatGroupedIntegerText(price));
+      setDisplaySalePrice(formatted);
+      setSalePriceError(null);
       form.setValue("sale_price", price);
       form.setValue("price", price);
     } else {
-      setDisplayPurchasePrice(formatGroupedIntegerText(price));
+      setDisplayPurchasePrice(formatted);
+      setPurchasePriceError(null);
       form.setValue("purchase_price", price);
     }
   };
@@ -438,6 +461,7 @@ export function ProductForm({
         mt="6"
         mb="9"
         data-mode={mode}
+        data-spotlight-id="product-form"
         className="product-form bg-foreground/5 border border-foreground/20 rounded-2xl p-5"
       >
         <Flex align="center" gap="3" className="product-form-heading">
@@ -468,7 +492,7 @@ export function ProductForm({
           </Callout.Root>
         )}
 
-        <Box mt="4">
+        <Box mt="4" data-spotlight-id="product-form-tabs">
           <PillTabs
             tabs={formTabs}
             value={activeTab}
@@ -523,7 +547,7 @@ export function ProductForm({
               />
             </FormField>
 
-            {canViewSalePrice ? <FormField id="sale_price" label={`قیمت (${currencyLabel})`} error={form.errors.sale_price}>
+            {canViewSalePrice ? <FormField id="sale_price" label={`قیمت (${priceUnitLabel()})`} error={salePriceError ?? form.errors.sale_price}>
               <TextInput
                 id="sale_price"
                 size="3"
@@ -537,7 +561,7 @@ export function ProductForm({
               />
             </FormField> : null}
 
-            {canViewPurchasePrice ? <FormField id="purchase_price" label={`قیمت خرید (${currencyLabel})`} error={form.errors.purchase_price}>
+            {canViewPurchasePrice ? <FormField id="purchase_price" label={`قیمت خرید (${priceUnitLabel()})`} error={purchasePriceError ?? form.errors.purchase_price}>
               <TextInput
                 id="purchase_price"
                 size="3"
@@ -864,6 +888,7 @@ export function ProductForm({
               type="submit"
               loading={submitting}
               aria-label={mode === "create" ? "ثبت محصول" : "ثبت تغییرات"}
+              data-spotlight-id="product-form-submit"
               data-floating={actionDocked}
               className="product-form-primary-action"
             >

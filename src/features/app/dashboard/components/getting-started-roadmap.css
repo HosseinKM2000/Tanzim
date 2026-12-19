@@ -1,30 +1,30 @@
 .getting-started {
-  margin-bottom: var(--dashboard-gap, 20px);
-  padding: 17px;
-  border: 1px solid #d5c1f5;
-  border-radius: 20px;
-  background: linear-gradient(145deg, #fffdfd, #f8f3ff);
-  box-shadow: 0 10px 24px #4e267520;
-  color: #281944;
+  margin-bottom: var(--dashboard-gap, 1.25rem);
+  padding: 1.0625rem;
+  border: 1px solid var(--violet-a6);
+  border-radius: 1.25rem;
+  background: linear-gradient(145deg, var(--color-panel-solid), var(--violet-2));
+  box-shadow: 0 10px 24px var(--black-a3);
+  color: var(--gray-12);
 }
-.getting-started__header { display: flex; align-items: flex-start; gap: 10px; }
+.getting-started__header { display: flex; align-items: flex-start; gap: .625rem; }
 .getting-started__rocket, .getting-started__step-icon {
   display: grid; flex: none; place-items: center;
-  border-radius: 13px; background: #e8d8ff; color: #7132d0;
+  border-radius: .8125rem; background: var(--violet-a4); color: var(--violet-11);
 }
-.getting-started__rocket { width: 44px; height: 44px; }
-.getting-started__rocket svg { width: 24px; height: 24px; }
+.getting-started__rocket { width: 2.75rem; height: 2.75rem; }
+.getting-started__rocket svg { width: 1.5rem; height: 1.5rem; }
 .getting-started__intro { min-width: 0; flex: 1; }
-.getting-started__intro h2 { margin: 0; font-size: 20px; line-height: 1.4; font-weight: 800; }
-.getting-started__intro p, .getting-started__step-copy p { margin: 4px 0 0; color: #615875; line-height: 1.55; }
-.getting-started__header-actions { display: flex; align-items: center; gap: 8px; }
+.getting-started__intro h2 { margin: 0; font-size: 1.25rem; line-height: 1.4; font-weight: 800; }
+.getting-started__intro p, .getting-started__step-copy p { margin: .25rem 0 0; color: var(--gray-11); line-height: 1.55; }
+.getting-started__header-actions { display: flex; align-items: center; gap: .5rem; }
 .getting-started__guide, .getting-started__count, .getting-started__suggestion, .getting-started__done {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   white-space: nowrap; border-radius: 999px; font-weight: 700;
 }
-.getting-started__guide { padding: 7px 10px; border: 1px solid #f5d6c6; background: #fff3ea; color: #653315; cursor: pointer; }
-.getting-started__guide svg { color: #ea7300; }
-.getting-started__count { padding: 6px 10px; background: #eaddff; color: #4a248b; }
+.getting-started__guide { padding: .4375rem .625rem; border: 1px solid var(--amber-a6); background: var(--amber-a3); color: var(--amber-11); cursor: pointer; }
+.getting-started__guide svg { color: var(--amber-10); }
+.getting-started__count { padding: .375rem .625rem; background: var(--violet-a4); color: var(--violet-11); }
 .getting-started__progress { display: flex; align-items: center; gap: 14px; margin: 16px 0; }
 .getting-started__segments { display: flex; flex: 1; gap: 5px; }
 .getting-started__segments span { flex: 1; height: 11px; border-radius: 999px; background: #ded8e8; }
@@ -33,11 +33,11 @@
 .getting-started__steps { display: grid; gap: 7px; }
 .getting-started__step {
   display: flex; align-items: center; gap: 10px; min-width: 0;
-  padding: 8px 12px; border: 1px solid #d8d1e5; border-radius: 12px;
-  background: #faf8fd;
+  padding: 8px 12px; border: 1px solid var(--gray-a6); border-radius: 12px;
+  background: var(--gray-a2);
 }
-.getting-started__step[data-state="next"] { border-color: #9c4af4; background: linear-gradient(100deg, #f5eaff, #eee1ff); }
-.getting-started__step[data-state="done"] { border-color: #c8e3d3; background: #f0f8f3; }
+.getting-started__step[data-state="next"] { border-color: var(--violet-8); background: linear-gradient(100deg, var(--violet-2), var(--violet-3)); }
+.getting-started__step[data-state="done"] { border-color: var(--green-7); background: var(--green-2); }
 .getting-started__number { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: #e9e5ee; font-weight: 800; }
 .getting-started__step[data-state="next"] .getting-started__number { background: #dfc5ff; color: #56239a; }
 .getting-started__step[data-state="done"] .getting-started__number { background: #dcefe4; color: #087339; }
@@ -48,20 +48,20 @@
 .getting-started__step-copy { flex: 1; min-width: 0; }
 .getting-started__step-copy h3 { margin: 0; font-size: 15px; line-height: 1.35; font-weight: 800; }
 .getting-started__step-copy p { font-size: 13px; }
-.getting-started__suggestion { padding: 7px 10px; background: #fff2e8; color: #863d16; font-size: 12px; }
+.getting-started__suggestion { padding: .4375rem .625rem; background: var(--amber-a3); color: var(--amber-11); font-size: .75rem; }
 .getting-started__step-action { flex: none; }
 .getting-started__step-action .rt-Button { min-height: 34px; }
-.getting-started__done { padding: 8px 12px; background: #dcf1e3; color: #06753b; font-size: 13px; }
-.getting-started__footer { display: flex; justify-content: flex-end; gap: 0; margin-top: 14px; padding-top: 11px; border-top: 1px solid #dcd1eb; }
+.getting-started__done { padding: .5rem .75rem; background: var(--green-a3); color: var(--green-11); font-size: .8125rem; }
+.getting-started__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0; margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--gray-a6); }
 .getting-started__footer button { display: inline-flex; align-items: center; gap: 9px; padding: 8px 18px; border: 0; border-inline-start: 1px solid #d1c6df; background: transparent; color: #49405f; cursor: pointer; font-weight: 700; }
 .getting-started__footer button:last-child { border-inline-start: 0; }
-.getting-started__footer .getting-started__help { border-radius: 10px; background: #fff4eb; color: #4b2b64; }
-.getting-started__help svg { color: #f07800; }
+.getting-started__footer .getting-started__help { border-radius: .625rem; background: var(--amber-a3); color: var(--amber-11); }
+.getting-started__help svg { color: var(--amber-10); }
 .getting-started button:focus-visible, .getting-started a:focus-visible { outline: 2px solid #8035d2; outline-offset: 3px; }
 @media (max-width: 760px) {
-  .getting-started { padding: 14px; }
+  .getting-started { padding: .875rem; }
   .getting-started__header { flex-wrap: wrap; }
-  .getting-started__intro h2 { font-size: 18px; }
+  .getting-started__intro h2 { font-size: 1.125rem; }
   .getting-started__header-actions { width: 100%; justify-content: flex-end; }
   .getting-started__progress { flex-direction: column; align-items: stretch; gap: 10px; }
   .getting-started__progress > span { order: -1; }

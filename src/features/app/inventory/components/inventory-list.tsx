@@ -10,6 +10,7 @@ import { ContextualCapacity } from "@/features/subscription-experience/subscript
 import FilterPanel from "./filter-panel";
 import { AddProductMenu } from "./add-product-menu";
 import { ProductCard } from "./inventory-card";
+import { productEditScope, QuickProductEditDialog } from "./quick-product-edit-dialog";
 import { BulkEditDialog } from "./bulk-edit-dialog";
 import { BulkSelectionActions } from "./bulk-selection-actions";
 import { LabelPrintDialog } from "@/features/barcode/components/label-print-dialog";
@@ -48,12 +49,18 @@ const InventoryList = () => {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [labelPrintOpen, setLabelPrintOpen] = useState(false);
+  const [quickEditTarget, setQuickEditTarget] = useState<{
+    product: Product;
+    name: string;
+    scope: string;
+  } | null>(null);
   const [barcodeMatchResult, setBarcodeMatchResult] = useState<{ key: string; hidden: boolean } | null>(null);
   const [inventoryCount, setInventoryCount] = useState<number | null>(null);
   const closeBulkOnAccountChange = useCallback(() => {
     setBulkOpen(false);
     setBulkDeleteOpen(false);
     setLabelPrintOpen(false);
+    setQuickEditTarget(null);
   }, []);
   const selection = useProductSelection(closeBulkOnAccountChange);
   const {
@@ -198,6 +205,12 @@ const InventoryList = () => {
     inventoryListPreferences.rememberEdit(product.id, parentRef.current?.scrollTop ?? 0);
   };
 
+  const openQuickEdit = useCallback((product: Product, name: string) => {
+    const scope = productEditScope();
+    if (!scope) return;
+    setQuickEditTarget({ product, name, scope });
+  }, []);
+
   const confirmDelete = () => {
     if (!productToDelete) return;
     const name = productToDelete.custom_label ?? productToDelete.catalog_product?.name ?? "محصول";
@@ -238,6 +251,7 @@ const InventoryList = () => {
       barcode={barcodeByProduct.get(product.id)?.value ?? null}
       viewMode={viewMode}
       onEdit={rememberEdit}
+      onQuickEdit={openQuickEdit}
       onDelete={() => setProductToDelete(product)}
       deleting={deleteProduct.isPending && deleteProduct.variables === product.id}
       selectionMode={selectionMode}
@@ -343,6 +357,14 @@ const InventoryList = () => {
         onDelete={() => setBulkDeleteOpen(true)}
         {...(canPrintLabels ? { onPrint: () => setLabelPrintOpen(true) } : {})}
       />}
+      {quickEditTarget && quickEditTarget.scope === productEditScope() ? <QuickProductEditDialog
+        product={products.find((product) => product.id === quickEditTarget.product.id) ?? quickEditTarget.product}
+        name={quickEditTarget.name}
+        scope={quickEditTarget.scope}
+        canChangeQuantity={accessState.canWrite() && accessState.hasStorePermission("products.quantity.change")}
+        canChangePrice={accessState.canWrite() && accessState.hasStorePermission("products.sale_price.view") && accessState.hasStorePermission("products.sale_price.change")}
+        onClose={() => setQuickEditTarget(null)}
+      /> : null}
       <LabelPrintDialog open={labelPrintOpen} productIds={[...selectedIds]} onOpenChange={setLabelPrintOpen} />
       <BulkEditDialog
         open={bulkOpen}

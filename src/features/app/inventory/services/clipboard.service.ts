@@ -1,4 +1,4 @@
-import { currencyUnitLabel } from "@/shared/lib/currency";
+import { formatMoney } from "@/shared/lib/money/money";
 
 export async function copyPlainText(text: string) {
   if (navigator.clipboard?.writeText) {
@@ -25,5 +25,5 @@ export async function copyPlainText(text: string) {
 }
 
 export function productClipboardText(name: string, salePrice: number | null | undefined) {
-  return `${name}\n${salePrice == null ? "قیمت فروش ثبت نشده" : `${salePrice.toLocaleString("fa-IR")} ${currencyUnitLabel()}`}`;
+  return `${name}\n${salePrice == null ? "قیمت فروش ثبت نشده" : formatMoney(salePrice)}`;
 }

@@ -1,11 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { product } from "../helpers/product";
+import type { PriceDisplayUnit } from "@/shared/lib/money/money";
 
 const mocks = vi.hoisted(() => ({
   getAll: vi.fn(), requireTool: vi.fn(), requireCapability: vi.fn(), apiFetch: vi.fn(), isOffline: vi.fn(),
+  user: vi.fn<() => { id: number; store_id: number; price_display_unit?: PriceDisplayUnit } | null>(() => null),
+  hasStorePermission: vi.fn(() => false),
 }));
 vi.mock("@/features/app/inventory/services/inventory-service", () => ({ inventoryService: { getAll: mocks.getAll } }));
-vi.mock("@/shared/access/access-state", () => ({ accessState: { requireTool: mocks.requireTool, requireCapability: mocks.requireCapability } }));
+vi.mock("@/shared/access/access-state", () => ({ accessState: {
+  requireTool: mocks.requireTool,
+  requireCapability: mocks.requireCapability,
+  user: mocks.user,
+  hasStorePermission: mocks.hasStorePermission,
+} }));
 vi.mock("@/shared/api/client", () => ({ apiFetch: mocks.apiFetch }));
 vi.mock("@/shared/lib/infrastructure/network/network-service", () => ({
   networkService: { isOffline: mocks.isOffline },
@@ -16,8 +24,25 @@ import { exportService, ServerExportUnavailableError } from "@/features/setting/
 describe("export selection and availability", () => {
   beforeEach(() => {
     Object.values(mocks).forEach((mock) => mock.mockReset());
+    mocks.user.mockReturnValue(null);
+    mocks.hasStorePermission.mockReturnValue(false);
     Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:export") });
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+  });
+  afterEach(() => mocks.user.mockReturnValue(null));
+
+  it("exports RIAL display values and labels in local exports", async () => {
+    mocks.user.mockReturnValue({ id: 1, store_id: 1, price_display_unit: "RIAL" });
+    mocks.hasStorePermission.mockReturnValue(true);
+    mocks.getAll.mockResolvedValue([product({ id: 1, sale_price: 12_500, purchase_price: 8_000 })]);
+    await exportService.exportLocal({ format: "csv", scope: "selected", selectedIds: [1] });
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+    const text = await blob.text();
+    const [header, row] = text.replace(/^\uFEFF/, "").split("\n");
+    expect(header).toContain("قیمت فروش (ریال)");
+    expect(header).toContain("قیمت خرید (ریال)");
+    expect(row).toContain("125000");
+    expect(row).toContain("80000");
   });
 
   it("rejects empty explicit selection", async () => {

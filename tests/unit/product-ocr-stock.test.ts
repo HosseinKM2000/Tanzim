@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ReviewRow } from "@/features/import-workflow/mock-ocr-domain";
+import type { ReviewRow } from "@/features/import-workflow/product-import-domain";
 
 const mocks = vi.hoisted(() => ({
   getAll: vi.fn(),

@@ -3,13 +3,7 @@ import { useEffect } from "react";
 import { Button } from "@/shared/ui/button/button";
 import { Form } from "@/shared/ui/form/form";
 import { FormField } from "@/shared/ui/form/field/form-field";
-import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { TextInput } from "@/shared/ui/form/input/text-input";
-import {
-  normalizeStoreCurrencyUnit,
-  STORE_CURRENCY_OPTIONS,
-  type StoreCurrencyUnit,
-} from "@/shared/lib/currency";
 
 import { useAppForm } from "@/shared/lib/form/use-app-form";
 import { preventEventHandler } from "@/shared/lib/prevent-event";
@@ -32,7 +26,6 @@ import {
 
 const emptyValues: ProfileFormValues = {
   store_name: "",
-  store_currency_unit: "toman",
   first_name: "",
   last_name: "",
   username: "",
@@ -49,14 +42,13 @@ const PersonalInformationFields = () => {
     initialValues: emptyValues,
 
     onSubmit(values) {
-      const { store_name, store_currency_unit, phone: _phone, first_name, last_name, username, email } = values;
+      const { store_name, phone: _phone, first_name, last_name, username, email } = values;
       const payload = {
         ...(first_name.trim() ? { first_name: first_name.trim() } : {}),
         ...(last_name.trim() ? { last_name: last_name.trim() } : {}),
         ...(username.trim() ? { username: username.trim() } : {}),
         ...(email.trim() ? { email: email.trim() } : {}),
         ...(me?.is_store_owner && store_name.trim() ? { store_name: store_name.trim() } : {}),
-        ...(me?.is_store_owner ? { store_currency_unit } : {}),
       };
       updateProfile.mutate(payload, {
         onSuccess() {
@@ -77,7 +69,6 @@ const PersonalInformationFields = () => {
 
     loadForm({
       store_name: me.store_name ?? me.username,
-      store_currency_unit: normalizeStoreCurrencyUnit(me.store_currency_unit),
       first_name: me.first_name ?? "",
       last_name: me.last_name ?? "",
       username: me.username,
@@ -189,22 +180,6 @@ const PersonalInformationFields = () => {
               </Box>
               <PhoneChangeDialog currentPhone={form.values.phone} />
             </Flex>
-          </FormField>
-
-          <FormField
-            label="واحد پول فروشگاه"
-            id="store_currency_unit"
-            error={form.errors.store_currency_unit}
-            description="برچسب قیمت‌ها و فاکتورها با این واحد نمایش داده می‌شود؛ اعداد ثبت‌شده قبلی تغییر نمی‌کنند."
-          >
-            <SelectInput
-              size="3"
-              value={form.values.store_currency_unit}
-              onValueChange={(value) => form.setValue("store_currency_unit", value as StoreCurrencyUnit)}
-              disabled={!me?.is_store_owner}
-              options={STORE_CURRENCY_OPTIONS}
-              placeholder="انتخاب واحد پول"
-            />
           </FormField>
         </Grid>
 

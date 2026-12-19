@@ -162,9 +162,9 @@ def attach_store_context(db: Session, user: User) -> StoreContext | None:
     user.credentials_notice_viewed = context.membership.credentials_notice_viewed_at is not None
     user.membership_authorization_checked_at = context.membership.authorization_checked_at
     user.store_operating_mode = context.store.operating_mode
-    user.store_currency_unit = context.store.currency_unit or "toman"
     user.store_policy_version = context.store.policy_version
     user.store_policy_changed_at = context.store.policy_changed_at
+    user.price_display_unit = context.store.price_display_unit
     # `data_owner_id` remains a legacy wire/write compatibility value only.
     # Authorization and operational queries use the authenticated store id.
     user.data_owner_id = context.store.owner_user_id

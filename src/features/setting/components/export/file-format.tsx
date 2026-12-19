@@ -23,9 +23,9 @@ const FormatCads = ({ value, onChange }: FormatCadsProps) => {
             <FileIcon width={"40"} height={"40"} />
             <Flex direction={"column"} align={"center"} mt={"3"}>
               <Text weight="bold" size={"4"}>
-                Excel سازگار
+                اکسل
               </Text>
-              <Text>.xls</Text>
+              <Text>فایل صفحه‌گسترده</Text>
             </Flex>
           </Flex>
         </RadioCards.Item>

@@ -78,6 +78,11 @@ describe("QuickActionsSheet & config-driven filtering", () => {
 
     const trigger = screen.getByRole("button", { name: "عملیات سریع" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).not.toHaveAttribute("data-spotlight-id");
+    expect(trigger.querySelector(".app-bottom-navigation-add-button")).toHaveAttribute(
+      "data-spotlight-id",
+      "primary-quick-action",
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     fireEvent.click(trigger);
@@ -89,6 +94,15 @@ describe("QuickActionsSheet & config-driven filtering", () => {
     expect(screen.getByTestId("quick-actions-grid")).toHaveClass("grid-cols-2");
     expect(screen.getByTestId("quick-action-add-product")).toBeInTheDocument();
     expect(screen.getByTestId("quick-action-create-invoice")).toBeInTheDocument();
+  });
+
+  it("uses the complete quick-action button as the desktop spotlight target", () => {
+    render(<QuickActions desktop items={[]} />);
+
+    expect(screen.getByTestId("desktop-quick-actions-trigger")).toHaveAttribute(
+      "data-spotlight-id",
+      "primary-quick-action",
+    );
   });
 
   it("closes via close button, backdrop click, Escape key, and downward drag", () => {
