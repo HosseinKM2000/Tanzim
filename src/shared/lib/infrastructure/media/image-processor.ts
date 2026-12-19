@@ -31,7 +31,9 @@ async function decode(file: File): Promise<ImageBitmap | HTMLImageElement> {
     }
   } catch (error) {
     console.error("Image decoding failed", error);
-    throw new ImageValidationError("تصویر قابل خواندن نیست یا فایل خراب است.");
+    throw new ImageValidationError(file.size > 12 * 1024 * 1024
+      ? "حجم تصویر بیشتر از ۱۲ مگابایت است و فشرده‌سازی آن در این دستگاه ممکن نشد."
+      : "تصویر قابل خواندن نیست یا فایل خراب است.");
   }
 }
 
@@ -48,7 +50,7 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
 export const imageProcessor = {
   async process(file: File, options: ImageProcessOptions): Promise<ProcessedImage> {
     const profile = IMAGE_LIMITS[options.purpose];
-    validateOriginalImage(file, profile);
+    validateOriginalImage(file);
 
     const source = await decode(file);
     try {

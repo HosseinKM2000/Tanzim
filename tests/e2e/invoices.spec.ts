@@ -670,6 +670,22 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   await page.getByRole("button", { name: "بررسی و ثبت نهایی" }).click();
   await expect(page.getByRole("heading", { name: "تأیید ثبت فاکتور" })).toBeVisible();
+  const confirmDialog = page.getByRole("alertdialog", { name: "تأیید ثبت فاکتور" });
+  await expect(confirmDialog.getByText("جمع کل فاکتور")).toBeVisible();
+  await expect(confirmDialog.getByText("تعداد ردیف‌ها")).toBeVisible();
+  await expect(confirmDialog.getByText("اثر موجودی")).toBeVisible();
+  await expect(confirmDialog).not.toContainText("کالای تست");
+  const confirmLayout = await confirmDialog.evaluate((dialog) => {
+    const box = dialog.getBoundingClientRect();
+    const labels = [...dialog.querySelectorAll<HTMLElement>(".invoice-confirm-stat dt, .invoice-confirm-meta dt")];
+    return {
+      fitsViewport: box.left >= -1 && box.right <= window.innerWidth + 1,
+      labelsStayOnOneLine: labels.every((label) => label.getBoundingClientRect().height <= parseFloat(getComputedStyle(label).lineHeight) * 1.5),
+      noHorizontalOverflow: dialog.scrollWidth <= dialog.clientWidth + 1,
+    };
+  });
+  expect(confirmLayout).toEqual({ fitsViewport: true, labelsStayOnOneLine: true, noHorizontalOverflow: true });
+  await confirmDialog.screenshot({ path: "test-results/invoice-confirm-summary-mobile.png" });
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   const state = await page.evaluate(async () => {
@@ -981,7 +997,7 @@ test("invoice draft and archive actions surface validation errors instead of out
   const validationNote = page.locator("#invoice-validation-summary");
 
   // The PDF draft action is available in the summary card on every screen size.
-  await page.getByRole("button", { name: "پیش‌نویس PDF" }).click();
+  await page.getByRole("button", { name: "دانلود PDF" }).click();
   await expect(title).toHaveAttribute("aria-invalid", "true");
   await expect(title).toBeFocused();
   await expect(page.locator("#invoice-title-error")).toBeVisible();

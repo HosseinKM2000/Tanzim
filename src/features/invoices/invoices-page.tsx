@@ -340,16 +340,18 @@ export function InvoicesPage() {
   const documentInput: Parameters<typeof archiveInvoice>[0] = {
     invoice_type: type, title, invoice_date: invoiceDateIso ?? undefined, counterparty_id: counterpartyId, counterparty, lines: documentLines,
   };
-  const stockEffects = new Map<number, { name: string; quantity: number }>();
+  const stockEffectIds = new Set<number>();
   for (const line of documentLines) {
-    if (line.product_id === null) continue;
-    const product = products.find(item => item.id === line.product_id);
-    const previous = stockEffects.get(line.product_id);
-    stockEffects.set(line.product_id, {
-      name: product?.custom_label || product?.catalog_product?.name || line.product_name,
-      quantity: (previous?.quantity ?? 0) + line.quantity * (line.pack_size ?? 1),
-    });
+    if (line.product_id !== null) stockEffectIds.add(line.product_id);
   }
+  const stockEffectSummary = stockEffectIds.size === 0
+    ? "موجودی تغییر نمی‌کند"
+    : type === "purchase"
+      ? `موجودی ${number(stockEffectIds.size)} قلم کالا افزایش می‌یابد`
+      : `موجودی ${number(stockEffectIds.size)} قلم کالا کاهش می‌یابد`;
+  const invoicePartyName = counterparty.trim()
+    || parties.data?.find((party) => party.id === counterpartyId)?.name
+    || "بدون طرف حساب";
 
   const updateLine = (index: number, patch: Partial<DraftLine>) => setLines((current) => current.map((line, position) => position === index ? { ...line, ...patch } : line));
   const toggleLineCollapsed = (index: number) => setCollapsedLines((current) => ({ ...current, [index]: !current[index] }));
@@ -662,8 +664,7 @@ export function InvoicesPage() {
             <div className="invoice-basic-field invoice-date-field">
               <JalaliDateField
                 id="invoice-date"
-                label={<><CalendarDays aria-hidden="true" /> تاریخ فاکتور</>}
-                icon={<CalendarDays aria-hidden="true" />}
+                label="تاریخ فاکتور"
                 required
                 value={invoiceDate}
                 onChange={setInvoiceDate}
@@ -945,8 +946,8 @@ export function InvoicesPage() {
             </div>
           </div> : null}
           <div className="invoice-summary-actions invoice-document-actions">
-            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("download")}><FileDown aria-hidden="true" /> پیش‌نویس PDF</Button>
-            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}><FileSpreadsheet aria-hidden="true" /> پیش‌نویس اکسل</Button>
+            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("download")}><FileDown aria-hidden="true" /> دانلود PDF</Button>
+            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}><FileSpreadsheet aria-hidden="true" /> دانلود Excel</Button>
             {canPost && quoteId == null && <Button type="button" variant="soft" className="invoice-archive-action" disabled={busy} onClick={() => { if (prepareAction("archive")) void commit(true); }}><Database aria-hidden="true" /> بایگانی محلی بدون تغییر موجودی</Button>}
           </div>
           <div className="invoice-summary-actions invoice-summary-footer">
@@ -964,10 +965,29 @@ export function InvoicesPage() {
         <InvoiceHistory onQuote={openQuote} invoices={invoices} canOutput={!access.requiresOnlineVerification && accessState.hasStorePermission("invoices.view")} outputBusy={outputBusy} onOutput={runOutput} onReload={load} onError={(cause) => { setError(userErrorMessage(cause, "لغو فاکتور انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }}/>
       </Tabs.Content>
     </Tabs.Root>
-    <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="تأیید ثبت فاکتور" description={type === "purchase" ? "با تأیید نهایی، تعداد اقلام خرید به موجودی اضافه می‌شود." : "با تأیید نهایی، تعداد اقلام فروش از موجودی کم می‌شود."} confirmLabel="تأیید و ثبت" variant="warning" loading={busy} disabled={!stockReady} details={<div>
-      <div className="invoice-confirm-summary"><span>ردیف‌ها: <b>{number(lines.length)}</b></span><span>جمع: <b>{number(total)} {priceUnitLabel()}</b></span></div>
-      <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">{Array.from(stockEffects, ([id, effect]) =>
-        <li key={id} className="wrap-anywhere">{effect.name} · {type === "purchase" ? "افزایش" : "کاهش"} {number(effect.quantity)} عدد</li>)}</ul>
+    <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="تأیید ثبت فاکتور" description={type === "purchase" ? "با تأیید نهایی، اقلام خرید به موجودی اضافه می‌شود." : "با تأیید نهایی، اقلام فروش از موجودی کم می‌شود."} confirmLabel="تأیید و ثبت" variant="warning" loading={busy} disabled={!stockReady} details={<div className="invoice-confirm-summary">
+      <dl className="invoice-confirm-stats">
+        <div className="invoice-confirm-stat">
+          <dt>تعداد ردیف‌ها</dt>
+          <dd>{number(lines.length)}</dd>
+        </div>
+        <div className="invoice-confirm-stat">
+          <dt>تعداد کل اقلام</dt>
+          <dd>{number(totalItems)}</dd>
+        </div>
+        <div className="invoice-confirm-stat invoice-confirm-stat-total">
+          <dt>جمع کل فاکتور</dt>
+          <dd><b>{number(total)}</b><small>{priceUnitLabel()}</small></dd>
+        </div>
+      </dl>
+      <dl className="invoice-confirm-meta">
+        <div><dt>نوع فاکتور</dt><dd>{type === "purchase" ? "خرید" : "فروش"}</dd></div>
+        <div><dt>شماره فاکتور</dt><dd>{invoiceSerialPreview}</dd></div>
+        <div><dt>تاریخ فاکتور</dt><dd>{invoiceDate || "—"}</dd></div>
+        <div><dt>طرف حساب</dt><dd>{invoicePartyName}</dd></div>
+        <div><dt>اثر موجودی</dt><dd>{stockEffectSummary}</dd></div>
+        {title.trim() ? <div><dt>عنوان فاکتور</dt><dd>{title.trim()}</dd></div> : null}
+      </dl>
     </div>} onConfirm={() => void commit()}/>
     <ProductImageDialog product={previewProduct} onOpenChange={(open) => { if (!open) setPreviewProduct(null); }} />
     <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center"><Button variant="soft" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "spreadsheet")}>اکسل</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="gray" className="w-full">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>

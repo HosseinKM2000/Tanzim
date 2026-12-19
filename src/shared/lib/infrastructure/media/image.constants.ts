@@ -10,7 +10,7 @@ export const IMAGE_LIMITS: Record<ImagePurpose, ImageProcessingProfile> = {
     minQuality: 0.7,
   },
   profile: {
-    maxInputSize: 6 * 1024 * 1024,
+    maxInputSize: 12 * 1024 * 1024,
     maxOutputSize: 700 * 1024,
     maxWidth: 512,
     maxHeight: 512,
