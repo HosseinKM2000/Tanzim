@@ -269,6 +269,35 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await expect(page.getByRole("heading", { name: "تاریخچه فاکتورها" })).toBeHidden();
 });
 
+test("mobile invoice date picker is centered with full-width input and touch targets", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await seed(page);
+  await page.locator("#invoice-date").click();
+  const layout = await page.evaluate(() => {
+    const picker = document.querySelector<HTMLElement>(".date-picker-popover")!.getBoundingClientRect();
+    const field = document.querySelector<HTMLElement>(".invoice-date-field")!.getBoundingClientRect();
+    const inputRoot = document.querySelector<HTMLElement>(".invoice-date-field .rt-TextFieldRoot")!.getBoundingClientRect();
+    const trigger = document.querySelector<HTMLElement>(".date-picker-trigger-slot .rt-IconButton")!.getBoundingClientRect();
+    const day = document.querySelector<HTMLElement>(".date-picker-day")!.getBoundingClientRect();
+    return {
+      horizontalCenterDelta: Math.abs(picker.left + picker.width / 2 - window.innerWidth / 2),
+      verticalCenterDelta: Math.abs(picker.top + picker.height / 2 - window.innerHeight / 2),
+      fieldWidthRatio: inputRoot.width / field.width,
+      triggerWidth: trigger.width,
+      triggerHeight: trigger.height,
+      dayHeight: day.height,
+      noHorizontalOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+    };
+  });
+  expect(layout.horizontalCenterDelta).toBeLessThanOrEqual(2);
+  expect(layout.verticalCenterDelta).toBeLessThanOrEqual(2);
+  expect(layout.fieldWidthRatio).toBeGreaterThanOrEqual(0.95);
+  expect(layout.triggerWidth).toBeGreaterThanOrEqual(44);
+  expect(layout.triggerHeight).toBeGreaterThanOrEqual(44);
+  expect(layout.dayHeight).toBeGreaterThanOrEqual(40);
+  expect(layout.noHorizontalOverflow).toBe(true);
+});
+
 test("invoice basics keeps the counterparty add button clear of the invoice date at wide layouts", async ({ page }) => {
   await page.setViewportSize({ width: 1384, height: 900 });
   await seed(page);
