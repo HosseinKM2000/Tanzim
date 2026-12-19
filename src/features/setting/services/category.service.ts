@@ -41,8 +41,13 @@ export const categoryService = {
 
   async create(input: CategoryInput) {
     accessState.requireTool("categories");
-    if (normalizeCategoryName(input.name) === NORMALIZED_SYSTEM_DEFAULT_NAME) {
+    const normalized = normalizeCategoryName(input.name);
+    if (normalized === NORMALIZED_SYSTEM_DEFAULT_NAME) {
       throw new Error("دسته‌بندی «سایر دسته‌بندی‌ها» به‌صورت سیستمی وجود دارد");
+    }
+    const existingCategories = await categoryStorage.getAll();
+    if (existingCategories.some((item) => normalizeCategoryName(item.name) === normalized)) {
+      throw new Error("این دسته‌بندی قبلاً ثبت شده است");
     }
     const now = new Date().toISOString();
     const [taxonomyVersion, sectorCode, customAllowed] = await Promise.all([
@@ -84,8 +89,13 @@ export const categoryService = {
     const current = await categoryStorage.get(id);
     if (!current) throw new Error("Category not found");
     if (current.origin === "system") throw new Error("دسته سیستمی قابل ویرایش نیست");
-    if (normalizeCategoryName(input.name) === NORMALIZED_SYSTEM_DEFAULT_NAME) {
+    const normalized = normalizeCategoryName(input.name);
+    if (normalized === NORMALIZED_SYSTEM_DEFAULT_NAME) {
       throw new Error("دسته‌بندی «سایر دسته‌بندی‌ها» به‌صورت سیستمی وجود دارد");
+    }
+    const existingCategories = await categoryStorage.getAll();
+    if (existingCategories.some((item) => item.id !== id && normalizeCategoryName(item.name) === normalized)) {
+      throw new Error("این دسته‌بندی قبلاً ثبت شده است");
     }
     const category = {
       ...current,

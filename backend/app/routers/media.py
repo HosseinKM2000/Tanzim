@@ -1,10 +1,12 @@
 import hashlib
+import io
 import re
 import struct
 import uuid
 from datetime import datetime, timezone
 from typing import Annotated
 
+from PIL import Image, ImageOps
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
@@ -43,6 +45,33 @@ def _webp_dimensions(content: bytes) -> tuple[int, int]:
     if width < 1 or height < 1 or width * height > MAX_PIXELS:
         raise ValueError("MEDIA_DIMENSIONS_INVALID")
     return width, height
+
+
+def _normalize_to_webp(content: bytes) -> tuple[bytes, int, int]:
+    """Accept native WebP directly; safely normalize iOS Safari PNG/JPEG uploads to WebP."""
+    if len(content) >= 30 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        width, height = _webp_dimensions(content)
+        return content, width, height
+    is_png = content.startswith(b"\x89PNG\r\n\x1a\n")
+    is_jpeg = content.startswith(b"\xff\xd8\xff")
+    if not (is_png or is_jpeg):
+        raise ValueError("MEDIA_CONTENT_INVALID")
+    try:
+        with Image.open(io.BytesIO(content)) as raw_img:
+            img = ImageOps.exif_transpose(raw_img)
+            width, height = img.size
+            if width < 1 or height < 1 or width * height > MAX_PIXELS:
+                raise ValueError("MEDIA_DIMENSIONS_INVALID")
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGB")
+            out = io.BytesIO()
+            img.save(out, format="WEBP", quality=85, method=4)
+            webp_bytes = out.getvalue()
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError("MEDIA_CONTENT_INVALID") from error
+    return webp_bytes, width, height
 
 
 def _serialize(asset: MediaAsset) -> dict:
@@ -103,25 +132,25 @@ async def transfer_product_media(
     content = await file.read(MAX_MEDIA_BYTES + 1)
     if len(content) > MAX_MEDIA_BYTES:
         raise HTTPException(status_code=413, detail="MEDIA_TOO_LARGE")
-    if file.content_type != "image/webp":
+    if file.content_type not in {"image/webp", "image/png", "image/jpeg"}:
         raise HTTPException(status_code=415, detail="MEDIA_TYPE_UNSUPPORTED")
     actual_digest = hashlib.sha256(content).hexdigest()
     if actual_digest != digest:
         raise HTTPException(status_code=422, detail="MEDIA_HASH_MISMATCH")
     try:
-        width, height = _webp_dimensions(content)
+        stored_bytes, width, height = _normalize_to_webp(content)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
     storage_key = f"stores/{current_user.store_id}/{actual_digest[:2]}/{actual_digest}.webp"
     # Durable write completes before availability is committed. A crash can
     # leave an unreferenced content-addressed file, never a false success.
-    media_storage.put_if_absent(storage_key, content)
+    media_storage.put_if_absent(storage_key, stored_bytes)
     asset = MediaAsset(
         id=str(uuid.uuid4()), store_id=current_user.store_id,
         actor_user_id=current_user.id, transfer_id=normalized_transfer_id,
         content_sha256=actual_digest, storage_key=storage_key,
-        mime_type="image/webp", byte_size=len(content), width=width, height=height,
+        mime_type="image/webp", byte_size=len(stored_bytes), width=width, height=height,
         version=1, available_at=datetime.now(timezone.utc),
     )
     db.add(asset)

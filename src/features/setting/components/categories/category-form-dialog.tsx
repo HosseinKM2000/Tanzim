@@ -130,8 +130,13 @@ const CategoryFormDialog = ({ mode, category, trigger, defaultOpen = false, onCr
     form.reset();
   }
 
-  const errorMessage =
-    mutation.error instanceof ApiError ? userErrorMessage(mutation.error, "ذخیره دسته‌بندی انجام نشد.") : null;
+  const errorMessage = mutation.error
+    ? mutation.error instanceof ApiError
+      ? userErrorMessage(mutation.error, "ذخیره دسته‌بندی انجام نشد.")
+      : mutation.error instanceof Error
+        ? mutation.error.message
+        : "ذخیره دسته‌بندی انجام نشد."
+    : null;
 
   const accent = mode === "create" ? "violet" : "amber";
 
@@ -188,6 +193,7 @@ const CategoryFormDialog = ({ mode, category, trigger, defaultOpen = false, onCr
             color={accent}
             intent="positive"
             variant="surface"
+            disabled={mutation.isPending}
             loading={mutation.isPending}
             onClick={form.submit}
           >

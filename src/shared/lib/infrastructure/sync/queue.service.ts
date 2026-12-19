@@ -15,6 +15,31 @@ export function isAccessDeniedOutcomeUnresolved(item: Pick<SyncQueueItem, "lastE
   return item.lastError?.startsWith(`${ACCESS_DENIED_OUTCOME_UNRESOLVED}:`) ?? false;
 }
 
+const UNCREATED_CONFLICT_CODES = /(CATALOG_PRODUCT_NOT_AVAILABLE|CATEGORY_NAME_EXISTS|CATALOG_ALREADY_ADOPTED)/;
+
+/**
+ * True when a CREATE operation was definitively rejected by the server without
+ * creating a server record (so a subsequent local DELETE cancels the pair).
+ */
+export function isDefinitivelyUncreatedCreateRejection(item: SyncQueueItem): boolean {
+  if (item.action !== "CREATE") return false;
+  if (item.status === "fatal_error" || item.status === "dead_letter") return true;
+  if (item.status === "conflict" && UNCREATED_CONFLICT_CODES.test(item.lastError ?? "")) return true;
+  return false;
+}
+
+function normalizeQueueName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .normalize("NFC")
+    .replace(/[\u200c\u200b\u00a0]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .toLocaleLowerCase("fa-IR");
+}
+
 function queueId(entity: string, entityId: number, suffix = "") {
   const owner = accessState.user()?.id;
   if (!owner) throw new Error("برای همگام‌سازی باید وارد حساب شوید");
@@ -137,6 +162,22 @@ export const queueService = {
     const hasPossiblyTransmittedPredecessor = existing.some(
       (item) => item.id !== compactable?.id && item.attemptState !== "never",
     );
+
+    // If the user deletes a local-only entity whose CREATE was definitively
+    // rejected by the server (never created remotely) and has no server-backed
+    // predecessor, neutralize both rows cleanly instead of trapping DELETE forever.
+    if (
+      action === "DELETE" &&
+      existing.length > 0 &&
+      existing.every(
+        (item) =>
+          isDefinitivelyUncreatedCreateRejection(item) ||
+          (item.status === "pending" && item.attemptState === "never"),
+      )
+    ) {
+      await Promise.all(existing.map((item) => queueStorage.remove(item.id)));
+      return;
+    }
 
     // Once a CREATE has crossed the claim boundary it may already exist on the
     // server. A later DELETE must survive as a follow-up operation, even when
@@ -409,6 +450,103 @@ export const queueService = {
     }
 
     return false;
+  },
+
+  /** Finds resource keys whose head is a definitively rejected CREATE followed by a local DELETE. */
+  async findCancelledCreateDeletePairs(): Promise<{ pairCount: number; rowIds: string[] }> {
+    const all = await queueStorage.getAll();
+    const byKey = new Map<string, SyncQueueItem[]>();
+    for (const item of all) {
+      const key = syncResourceKey(item);
+      const list = byKey.get(key) ?? [];
+      list.push(item);
+      byKey.set(key, list);
+    }
+    const rowIds: string[] = [];
+    let pairCount = 0;
+    for (const group of byKey.values()) {
+      if (group.length < 2) continue;
+      const head = group[0];
+      const hasDelete = group.slice(1).some((item) => item.action === "DELETE");
+      const allSafe = group.every(
+        (item) =>
+          isDefinitivelyUncreatedCreateRejection(item) ||
+          (item.status === "pending" && item.attemptState === "never"),
+      );
+      if (isDefinitivelyUncreatedCreateRejection(head) && hasDelete && allSafe) {
+        pairCount += 1;
+        rowIds.push(...group.map((item) => item.id));
+      }
+    }
+    return { pairCount, rowIds };
+  },
+
+  /** Explicit user-triggered recovery action: removes neutralized CREATE(rejected)+DELETE pairs. */
+  async clearCancelledCreateDeletePairs(): Promise<{ pairCount: number; removedRows: number }> {
+    const { pairCount, rowIds } = await this.findCancelledCreateDeletePairs();
+    await Promise.all(rowIds.map((id) => queueStorage.remove(id)));
+    return { pairCount, removedRows: rowIds.length };
+  },
+
+  /** Finds category CREATE items rejected with CATEGORY_NAME_EXISTS. */
+  async findDuplicateCategoryErrors(): Promise<SyncQueueItem[]> {
+    return (await queueStorage.getAll()).filter(
+      (item) =>
+        item.entity === "category" &&
+        item.action === "CREATE" &&
+        (item.status === "fatal_error" || item.status === "dead_letter" || item.status === "conflict") &&
+        (item.lastError ?? "").includes("CATEGORY_NAME_EXISTS"),
+    );
+  },
+
+  /**
+   * Explicit user-triggered recovery: removes duplicate category CREATE items
+   * only after verifying that a category with the same normalized name exists on the server.
+   */
+  async reconcileDuplicateCategoriesWithServer(
+    remoteCategories: ReadonlyArray<{ name: string }>,
+  ): Promise<{ matchedCount: number; remainingCount: number }> {
+    const remoteNames = new Set(remoteCategories.map((c) => normalizeQueueName(c.name)).filter(Boolean));
+    const duplicates = await this.findDuplicateCategoryErrors();
+    let matchedCount = 0;
+    for (const item of duplicates) {
+      const payload = item.payload as Record<string, unknown> | null;
+      const name = normalizeQueueName(payload?.name);
+      if (name && remoteNames.has(name)) {
+        await queueStorage.remove(item.id);
+        matchedCount += 1;
+      }
+    }
+    return { matchedCount, remainingCount: duplicates.length - matchedCount };
+  },
+
+  /** Finds invoice cancel conflicts that can now drain idempotently on the updated backend. */
+  async findIdempotentInvoiceCancelConflicts(): Promise<SyncQueueItem[]> {
+    return (await queueStorage.getAll()).filter(
+      (item) =>
+        item.entity === "invoice" &&
+        item.action === "UPDATE" &&
+        item.status === "conflict" &&
+        (item.lastError ?? "").includes("INVOICE_ALREADY_CANCELLED"),
+    );
+  },
+
+  /** Re-queues INVOICE_ALREADY_CANCELLED conflicts so the idempotent server resolves them cleanly. */
+  async retryIdempotentInvoiceCancelConflicts(): Promise<number> {
+    const items = await this.findIdempotentInvoiceCancelConflicts();
+    const now = Date.now();
+    await Promise.all(
+      items.map((item) =>
+        queueStorage.upsert({
+          ...item,
+          status: "pending",
+          retryCount: 0,
+          nextAttemptAt: now,
+          lastError: undefined,
+        }),
+      ),
+    );
+    return items.length;
   },
 
   async clear() {

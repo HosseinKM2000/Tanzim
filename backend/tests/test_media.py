@@ -152,3 +152,42 @@ def test_media_rejects_claimed_type_with_invalid_bytes():
         response = _transfer(client, headers, str(uuid.uuid4()), content)
         assert response.status_code == 422
         assert response.json()["detail"] == "MEDIA_CONTENT_INVALID"
+
+
+def test_media_normalizes_ios_safari_png_and_jpeg_uploads_to_webp():
+    import io
+    from PIL import Image
+
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        seed_default_plans(db)
+        ensure_system_admin(db)
+
+    png_buf = io.BytesIO()
+    Image.new("RGB", (4, 3), color=(200, 120, 80)).save(png_buf, format="PNG")
+    png_bytes = png_buf.getvalue()
+
+    jpeg_buf = io.BytesIO()
+    Image.new("RGB", (5, 4), color=(50, 90, 180)).save(jpeg_buf, format="JPEG")
+    jpeg_bytes = jpeg_buf.getvalue()
+
+    with TestClient(app) as client:
+        headers = _account(client, uuid.uuid4().hex[:8])
+        # Simulate iOS Safari canvas.toBlob("image/webp") fallback sending PNG bytes labeled image/webp
+        r_png = _transfer(client, headers, str(uuid.uuid4()), png_bytes)
+        assert r_png.status_code == 200, r_png.text
+        assert r_png.json()["mime_type"] == "image/webp"
+        assert r_png.json()["content_sha256"] == hashlib.sha256(png_bytes).hexdigest()
+        assert (r_png.json()["width"], r_png.json()["height"]) == (4, 3)
+
+        # Simulate JPEG upload with image/jpeg content-type
+        tid_jpg = str(uuid.uuid4())
+        r_jpg = client.post(
+            "/api/media/transfers",
+            headers=headers,
+            data={"transfer_id": tid_jpg, "content_sha256": hashlib.sha256(jpeg_bytes).hexdigest()},
+            files={"file": ("photo.jpg", jpeg_bytes, "image/jpeg")},
+        )
+        assert r_jpg.status_code == 200, r_jpg.text
+        assert r_jpg.json()["mime_type"] == "image/webp"
+        assert (r_jpg.json()["width"], r_jpg.json()["height"]) == (5, 4)

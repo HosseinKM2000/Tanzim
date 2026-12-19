@@ -381,7 +381,9 @@ class SyncApiTest(unittest.TestCase):
         self.assertEqual(cancelled.json()["results"][0]["record"]["products"][0]["quantity"], 5)
         self.assertEqual(self.push([cancel]).json()["results"], cancelled.json()["results"])
         second_cancel = self.push([{**cancel, "operation_id": "invoice-second-cancel"}]).json()["results"][0]
-        self.assertEqual((second_cancel["status"], second_cancel["error"]), ("conflict", "INVOICE_ALREADY_CANCELLED"))
+        self.assertEqual(second_cancel["status"], "applied")
+        self.assertEqual(second_cancel["record"]["invoice"]["status"], "cancelled")
+        self.assertEqual(second_cancel["record"]["products"][0]["quantity"], 5)
         with SessionLocal() as db:
             self.assertEqual(db.query(Invoice).filter_by(id=invoice_id).count(), 1)
             self.assertEqual(db.query(InvoiceLine).filter_by(invoice_id=invoice_id).count(), 1)

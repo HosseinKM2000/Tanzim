@@ -16,9 +16,10 @@ import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { buildReviewRows, summarizeReview, type ExtractedRow, type StockDirection } from "./product-import-domain";
 import { apiFetch } from "@/shared/api/client";
 import { OCR_MAX_IMAGE_BYTES, OCR_MAX_PAGES, ocrTotalsMismatch, type OcrInvoiceResult } from "@/features/invoices/invoice-ocr.service";
-import { extractProductRowsFromImage } from "./product-ocr.service";
+import { extractProductRowsFromImage, extractedRowsFromOcrLines } from "./product-ocr.service";
 import { applyProductOcrStock, validateProductOcrStock } from "./product-ocr-stock";
 import { ImportCommitProgress, type ImportCommitPhase } from "./import-commit-progress";
+import { formatMoney, priceUnitLabel } from "@/shared/lib/money/money";
 
 const rowFields = [
   ["name", "نام کالا"], ["quantity", "تعداد"], ["purchasePrice", "قیمت خرید"], ["salePrice", "قیمت فروش"],
@@ -71,14 +72,7 @@ export function ProductOcrImport() {
         );
         if (cancelled || !res?.parsed?.lines?.length) return;
         const invType = res.invoice_type === "sale" ? "sale" : "purchase";
-        const mapped: ExtractedRow[] = res.parsed.lines.map((line, index) => ({
-          sourceId: `draft-${index + 1}`,
-          name: line.name_raw,
-          quantity: String(line.quantity),
-          salePrice: invType === "sale" && line.unit_price != null ? String(line.unit_price) : "",
-          purchasePrice: invType === "purchase" && line.unit_price != null ? String(line.unit_price) : "",
-          productId: line.matched_product_id ?? undefined,
-        }));
+        const mapped: ExtractedRow[] = extractedRowsFromOcrLines(res.parsed.lines, invType, "draft", false);
         const inventory = await inventoryService.getAll({ include_hidden: false });
         if (cancelled) return;
         setDirection(invType === "sale" ? "decrease" : "increase");
@@ -222,7 +216,7 @@ export function ProductOcrImport() {
     </div>
 
     {status && <Callout.Root role="status" color={status.success ? "green" : "red"}><Callout.Text>{status.text}</Callout.Text></Callout.Root>}
-    {ocrResult && ocrTotalsMismatch(ocrResult) && <Callout.Root color="amber"><Callout.Text>{`جمع ردیف‌ها (${ocrResult.calculated_total.toLocaleString("fa-IR")}) با جمع کل فاکتور (${(ocrResult.printed_total ?? 0).toLocaleString("fa-IR")}) یکی نیست. قیمت‌ها را بررسی کنید.`}</Callout.Text></Callout.Root>}
+    {ocrResult && ocrTotalsMismatch(ocrResult) && <Callout.Root color="amber"><Callout.Text>{`جمع ردیف‌ها (${formatMoney(ocrResult.calculated_total)}) با جمع کل فاکتور (${formatMoney(ocrResult.printed_total ?? 0)}) یکی نیست. قیمت‌ها را بررسی کنید.`}</Callout.Text></Callout.Root>}
     {ocrResult?.quality.warnings?.length ? <Callout.Root color="amber"><Callout.Text>{ocrResult.quality.warnings.join(" · ")}</Callout.Text></Callout.Root> : null}
     {rows.length > 0 && <Card size="3">
       <Flex justify="between" align="center" gap="2" wrap="wrap">
@@ -252,9 +246,11 @@ export function ProductOcrImport() {
               }} /> ورود ردیف {(index + 1).toLocaleString("fa-IR")}</label>}
             </Flex>
             <div className="ocr-review-fields">
-              {rowFields.map(([field, label]) => <label key={field}>
+              {rowFields.map(([field, baseLabel]) => {
+                const label = field === "name" ? baseLabel : `${baseLabel} (${priceUnitLabel()})`;
+                return <label key={field}>
                 <span>{label}</span>
-                <TextField.Root aria-label={`${label} ردیف ${index + 1}`} value={field === "name" ? (extracted[index]?.name ?? "") : row[field]}
+                <TextField.Root aria-label={`${baseLabel} ردیف ${index + 1}`} value={field === "name" ? (extracted[index]?.name ?? "") : row[field]}
                   placeholder={field === "name" ? "نام کالا" : "اختیاری"}
                   inputMode={field === "name" ? undefined : "numeric"} disabled={readOnly || row.excluded}
                   onChange={event => {
@@ -262,7 +258,8 @@ export function ProductOcrImport() {
                     setExtracted(current => current.map(item => item.sourceId === row.sourceId
                       ? { ...item, [field]: value, ...(field === "name" ? { productId: undefined } : {}) } : item));
                   }} />
-              </label>)}
+              </label>;
+              })}
             </div>
             {row.state === "AMBIGUOUS" && !row.excluded && <label className="ocr-match-field">
               محصول موجود

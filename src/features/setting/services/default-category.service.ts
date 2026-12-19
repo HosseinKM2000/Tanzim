@@ -12,6 +12,7 @@ export const SYSTEM_DEFAULT_CATEGORY_DESCRIPTION =
 export function normalizeCategoryName(value: string): string {
   return value
     .normalize("NFC")
+    .replace(/[\u200c\u200b\u00a0]+/g, " ")
     .trim()
     .replace(/\s+/g, " ")
     .replace(/ي/g, "ی")

@@ -1,4 +1,5 @@
 import { ApiError } from "@/shared/api/api-error";
+import { apiFetch } from "@/shared/api/client";
 import { isAuthenticated } from "@/shared/api/token-store";
 
 import { networkService } from "../network/network-service";
@@ -38,6 +39,69 @@ const ENTITY_ORDER = ["label", "category", "product", "barcode", "inventory_move
 let running: Promise<void> | null = null;
 let onSettled: (() => void) | null = null;
 let lastReportedStuckFingerprint: string | null = null;
+let lastUploadedSnapshotFingerprint: string | null = null;
+
+async function uploadOutboxDiagnosticSnapshot(
+  queued: SyncQueueItem[],
+  outbox: ReturnType<typeof summarizeOutbox>,
+  actionablePending: number,
+  fingerprint: string,
+) {
+  if (queued.length === 0 || !isAuthenticated() || networkService.isOffline()) return;
+  const sessionKey = `tanzim:outbox-snap:${fingerprint}`;
+  try {
+    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(sessionKey) === "1") {
+      return;
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  if (lastUploadedSnapshotFingerprint === fingerprint) return;
+  lastUploadedSnapshotFingerprint = fingerprint;
+
+  try {
+    await apiFetch("/sync/diagnostics/outbox-snapshot", {
+      method: "POST",
+      json: {
+        total: outbox.total,
+        actionable_pending: actionablePending,
+        head_blocked: outbox.headBlocked,
+        by_status: outbox.byStatus,
+        by_entity: outbox.byEntity,
+        top_errors: outbox.topErrors,
+        app_version: import.meta.env.VITE_APP_VERSION ?? null,
+        build_id: import.meta.env.VITE_BUILD_ID ?? null,
+        platform: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 220) : null,
+        items: queued.slice(0, 1000).map((item) => ({
+          id: item.id,
+          operationId: item.operationId,
+          resourceKey: item.resourceKey ?? null,
+          entity: item.entity,
+          entityId: item.entityId,
+          action: item.action,
+          status: item.status,
+          attemptState: item.attemptState ?? null,
+          retryCount: item.retryCount,
+          nextAttemptAt: item.nextAttemptAt,
+          lastError: item.lastError ?? null,
+          executionMode: item.executionMode ?? null,
+          policyVersion: item.policyVersion ?? null,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+          payload: item.payload ?? null,
+        })),
+      },
+    });
+    try {
+      if (typeof sessionStorage !== "undefined") sessionStorage.setItem(sessionKey, "1");
+    } catch {
+      // ignore
+    }
+  } catch {
+    // Diagnostic-only upload: never affect sync state or mutate pending items.
+    lastUploadedSnapshotFingerprint = null;
+  }
+}
 
 export function registerSyncHandler(entity: string, handler: SyncHandler) {
   handlers.set(entity, handler);
@@ -201,6 +265,7 @@ async function runSync() {
     // Binary transfer has its own retry lifecycle. Its failure never prevents
     // unrelated operational records from draining.
     await mediaTransferService.processDue().catch(() => undefined);
+    await mediaTransferService.recoverBlockedOperations?.().catch(() => undefined);
     const items = (await queueService.getDue()).filter(
       (item) => !attemptedThisRun.has(item.operationId),
     );
@@ -297,8 +362,14 @@ async function runSync() {
 
     if (outbox.total === 0) {
       lastReportedStuckFingerprint = null;
-    } else if (shouldEmitOutboxLog) {
-      lastReportedStuckFingerprint = stuckFingerprint;
+      lastUploadedSnapshotFingerprint = null;
+    } else {
+      if (shouldEmitOutboxLog) {
+        lastReportedStuckFingerprint = stuckFingerprint;
+      }
+      // Fire-and-forget read-only snapshot of all remaining outbox items so root cause
+      // can be inspected server-side while every item remains untouched in IndexedDB.
+      void uploadOutboxDiagnosticSnapshot(queued, outbox, actionablePending, stuckFingerprint);
     }
 
     if (shouldEmitOutboxLog) {

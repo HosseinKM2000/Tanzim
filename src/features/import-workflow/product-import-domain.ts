@@ -1,6 +1,7 @@
 import type { Product } from "@/features/app/inventory/types";
 import { MAX_PRODUCT_QUANTITY, PRODUCT_QUANTITY_LIMIT_MESSAGE } from "@/features/app/inventory/domain/inventory-quantity";
 import { productNameError, productPriceError } from "@/features/app/inventory/domain/product-validation";
+import { displayToCanonical, priceDisplayUnit, type PriceDisplayUnit } from "@/shared/lib/money/money";
 
 export type ImportRowState = "MATCHED" | "AMBIGUOUS" | "NEW" | "INVALID" | "EXCLUDED";
 export type StockDirection = "increase" | "decrease";
@@ -55,7 +56,20 @@ function parseInteger(value: string, label: string, required: boolean, errors: s
   return number;
 }
 
+function parsePrice(value: string, label: string, unit: PriceDisplayUnit, errors: string[]) {
+  const display = parseInteger(value, label, false, errors);
+  if (display == null) return null;
+  try {
+    return displayToCanonical(display, unit);
+  } catch (error) {
+    const multipleOfTen = unit === "RIAL" && error instanceof Error && error.message === "RIAL_PRICE_MUST_BE_MULTIPLE_OF_10";
+    errors.push(multipleOfTen ? `${label} به ریال باید مضربی از ۱۰ باشد` : `${label} باید عدد صحیح و نامنفی باشد`);
+    return null;
+  }
+}
+
 export function buildReviewRows(extracted: ExtractedRow[], products: Product[], excludedIds: ReadonlySet<string> = new Set()): ReviewRow[] {
+  const priceUnit = priceDisplayUnit();
   const normalizedProducts = products.map((product) => ({
     id: product.id,
     name: normalizeImportText(product.custom_label || product.catalog_product?.name || "").toLocaleLowerCase("fa"),
@@ -67,8 +81,8 @@ export function buildReviewRows(extracted: ExtractedRow[], products: Product[], 
     const nameError = productNameError(name);
     if (nameError) errors.push(nameError);
     const quantityValue = parseInteger(row.quantity, "تعداد", false, errors);
-    const salePriceValue = parseInteger(row.salePrice, "قیمت فروش", false, errors);
-    const purchasePriceValue = parseInteger(row.purchasePrice, "قیمت خرید", false, errors);
+    const salePriceValue = parsePrice(row.salePrice, "قیمت فروش", priceUnit, errors);
+    const purchasePriceValue = parsePrice(row.purchasePrice, "قیمت خرید", priceUnit, errors);
     if (quantityValue != null && quantityValue > MAX_PRODUCT_QUANTITY) errors.push(PRODUCT_QUANTITY_LIMIT_MESSAGE);
     for (const priceError of [productPriceError(salePriceValue, "قیمت فروش"), productPriceError(purchasePriceValue, "قیمت خرید")]) {
       if (priceError) errors.push(priceError);

@@ -11,7 +11,7 @@ import { persianQuantityWords } from "../domain/persian-quantity-words";
 import { useUpdateProduct } from "../mutations/use-products";
 import type { Product, ProductInput } from "../types";
 import "./quick-product-edit-dialog.css";
-import { canonicalToDisplay, displayToCanonical, priceUnitLabel } from "@/shared/lib/money/money";
+import { canonicalToDisplay, displayToCanonical, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 
 export function productEditScope() {
   const user = accessState.user();
@@ -66,7 +66,10 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
   if (canChangeQuantity && nextQuantity !== initial.quantity) input.quantity = nextQuantity;
   if (canChangePrice && (price.trim() || initial.salePrice !== null) && nextPrice !== initial.salePrice) input.sale_price = nextPrice;
   const quantityError = canChangeQuantity ? productQuantityError(nextQuantity) : null;
-  const priceError = input.sale_price === undefined ? null : productPriceError(input.sale_price, "قیمت فروش");
+  const rialMultipleError = Number.isSafeInteger(displayedPrice) && priceDisplayUnit() === "RIAL" && displayedPrice % 10 !== 0
+    ? "قیمت فروش به ریال باید مضربی از ۱۰ باشد"
+    : null;
+  const priceError = input.sale_price === undefined ? null : rialMultipleError ?? productPriceError(input.sale_price, "قیمت فروش");
   const stale = (input.quantity !== undefined && product.quantity !== initial.quantity)
     || (input.sale_price !== undefined && salePrice !== initial.salePrice);
   const canViewPurchasePrice = accessState.hasStorePermission("products.purchase_price.view");

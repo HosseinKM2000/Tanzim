@@ -133,4 +133,39 @@ describe("durable media transfer queue", () => {
       transferId: job.transferId,
     });
   });
+
+  it("auto-heals prior 422 Safari format failures and unblocks products when media is permanently broken", async () => {
+    const job = await mediaTransferService.stage("local://safari.webp", 21);
+    await mediaTransferService.persist({
+      ...job,
+      status: "fatal_error",
+      lastError: "MEDIA_CONTENT_INVALID",
+    });
+    await db.syncQueue.put({
+      id: "7:product-21", ownerUserId: 7, storeId: 44,
+      operationId: "op-21", attemptState: "never", resourceKey: "product:21",
+      entity: "product", entityId: 21, action: "CREATE",
+      payload: { id: 21, custom_label: "شومیز لمزور", image_url: job.localPath, media_transfer_id: job.transferId },
+      createdAt: 1, updatedAt: 1, retryCount: 0, status: "pending", nextAttemptAt: 0,
+    });
+    mocks.apiFetch.mockImplementationOnce(async (_path, options) =>
+      response(String(options.formData.get("transfer_id")), job.contentSha256));
+
+    await mediaTransferService.recoverBlockedOperations();
+    expect(await db.mediaTransfers.get(job.id)).toMatchObject({ status: "uploaded", mediaAssetId: "asset-1" });
+    expect((await db.syncQueue.get("7:product-21"))?.payload).toMatchObject({ media_asset_id: "asset-1" });
+
+    // Missing media job must not trap a product CREATE forever
+    await db.syncQueue.put({
+      id: "7:product-22", ownerUserId: 7, storeId: 44,
+      operationId: "op-22", attemptState: "never", resourceKey: "product:22",
+      entity: "product", entityId: 22, action: "CREATE",
+      payload: { id: 22, custom_label: "مانتو کرم", media_transfer_id: "missing-transfer-id" },
+      createdAt: 2, updatedAt: 2, retryCount: 0, status: "pending", nextAttemptAt: 0,
+    });
+    await mediaTransferService.recoverBlockedOperations();
+    const detached = await db.syncQueue.get("7:product-22");
+    expect((detached?.payload as Record<string, unknown>)?.media_transfer_id).toBeUndefined();
+    expect((detached?.payload as Record<string, unknown>)?.custom_label).toBe("مانتو کرم");
+  });
 });

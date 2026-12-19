@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -8,7 +9,7 @@ from sqlalchemy import func, select
 from ..config import settings
 from ..deps import CurrentProductCreator, CurrentProductDeleter, CurrentProductReader, DbSession, require_capability
 from ..services.store_authorization import StorePermission, require_store_permission, project_inventory_item
-from ..models import BarcodeReservation, CatalogFamily, CatalogProduct, CatalogProductFamily, Category, InventoryItem, ProductBarcode, Store
+from ..models import BarcodeReservation, CatalogFamily, CatalogProduct, CatalogProductFamily, Category, InventoryItem, InventoryTransaction, InvoiceLine, ProductBarcode, Store
 from sqlalchemy.orm import joinedload
 from ..schemas import InventoryOut, PaginatedInventory, InventoryStats, PaginationMeta
 from ..services.subscription_service import entitlement_for_user, locked_inventory_capacity
@@ -38,7 +39,7 @@ SortOption = Literal["newest", "price_desc", "price_asc", "name"]
 
 def _get_owned_product(db: DbSession, product_id: int, store_id: int) -> InventoryItem:
     product = db.get(InventoryItem, product_id)
-    if product is None or product.store_id != store_id:
+    if product is None or product.store_id != store_id or product.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="محصول یافت نشد"
         )
@@ -102,7 +103,14 @@ def list_products(
     page: int = 1,
     limit: int = 10,
 ) -> PaginatedInventory:
-    stmt = select(InventoryItem).options(joinedload(InventoryItem.catalog_product)).where(InventoryItem.store_id == current_user.store_id)
+    stmt = (
+        select(InventoryItem)
+        .options(joinedload(InventoryItem.catalog_product))
+        .where(
+            InventoryItem.store_id == current_user.store_id,
+            InventoryItem.deleted_at.is_(None),
+        )
+    )
 
     if search:
         search_pattern = f"%{search}%"
@@ -191,7 +199,15 @@ async def create_product(
     is_packaged, pack_size = _validated_packaging(is_packaged, pack_size)
 
     limit = None if is_admin(current_user) else locked_inventory_capacity(db, current_user)
-    count = db.scalar(select(func.count(InventoryItem.id)).where(InventoryItem.store_id == current_user.store_id)) or 0
+    count = (
+        db.scalar(
+            select(func.count(InventoryItem.id)).where(
+                InventoryItem.store_id == current_user.store_id,
+                InventoryItem.deleted_at.is_(None),
+            )
+        )
+        or 0
+    )
     if limit is not None and count >= limit:
         raise HTTPException(status_code=403, detail="INVENTORY_LIMIT_REACHED")
 
@@ -353,10 +369,39 @@ def delete_product(
         barcode.is_default = False
         barcode.lifecycle_status = "deleted"
     _delete_image(product.image_url)
-    db.delete(product)
-    db.flush()
-    if private_catalog is not None:
-        db.delete(private_catalog)
+    has_invoice_ref = (
+        db.scalar(
+            select(InvoiceLine.id)
+            .where(
+                InvoiceLine.store_id == current_user.store_id,
+                InvoiceLine.product_id == product.id,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    has_tx_ref = (
+        db.scalar(
+            select(InventoryTransaction.id)
+            .where(
+                InventoryTransaction.store_id == current_user.store_id,
+                InventoryTransaction.inventory_item_id == product.id,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    if has_invoice_ref or has_tx_ref:
+        product.deleted_at = datetime.now(timezone.utc)
+        product.is_hidden = True
+        product.image_url = None
+        product.version = (product.version or 1) + 1
+        db.flush()
+    else:
+        db.delete(product)
+        db.flush()
+        if private_catalog is not None:
+            db.delete(private_catalog)
     db.commit()
 
 
@@ -367,7 +412,10 @@ def product_stats(
 ) -> InventoryStats:
     products = list(
         db.scalars(
-            select(InventoryItem).where(InventoryItem.store_id == current_user.store_id)
+            select(InventoryItem).where(
+                InventoryItem.store_id == current_user.store_id,
+                InventoryItem.deleted_at.is_(None),
+            )
         )
     )
 
@@ -398,7 +446,10 @@ def low_stock_alerts(
 ) -> list[InventoryItem]:
     products = list(
         db.scalars(
-            select(InventoryItem).where(InventoryItem.store_id == current_user.store_id)
+            select(InventoryItem).where(
+                InventoryItem.store_id == current_user.store_id,
+                InventoryItem.deleted_at.is_(None),
+            )
         )
     )
 
@@ -420,7 +471,10 @@ def alerts_count(
 ):
     products = list(
         db.scalars(
-            select(InventoryItem).where(InventoryItem.store_id == current_user.store_id)
+            select(InventoryItem).where(
+                InventoryItem.store_id == current_user.store_id,
+                InventoryItem.deleted_at.is_(None),
+            )
         )
     )
 

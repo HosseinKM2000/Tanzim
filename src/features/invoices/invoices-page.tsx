@@ -46,13 +46,14 @@ import { sanitizeScannedValue } from "@/features/barcode/domain/barcode";
 import { refreshInvoiceHistory } from "./invoice-history";
 import { invoiceOutput } from "./invoice-output";
 import { invoiceSerial, nextInvoiceNumber, todayInvoiceDate, toPersianDigits } from "./invoice-number";
+import { draftLinesForCurrentUnit } from "./invoice-draft";
 import { parseInvoicePrice, validateInvoiceDraft, type InvoiceIssueKey, type InvoiceLineField, type InvoiceValidationMode } from "./invoice-validation";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
 import { archiveInvoice, standaloneInvoice } from "./invoice-standalone";
 import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
-import { canonicalToDisplay, formatMoney, priceUnitLabel } from "@/shared/lib/money/money";
+import { canonicalToDisplay, formatMoney, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
 
 type DraftLine = { scannedName?: string; suggestedProductId?: number; categoryId?: number; productId: string; quantity: string; price: string; priceSuggested?: boolean; unit: "unit" | "pack" };
@@ -500,7 +501,7 @@ export function InvoicesPage() {
   const [hasDraft, setHasDraft] = useState(() => Boolean(localStorage.getItem(draftKey)));
   const saveDraft = () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId }));
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() }));
       setHasDraft(true); toast.success("پیش‌نویس روی دستگاه ذخیره شد.");
     } catch { toast.error("ذخیرهٔ پیش‌نویس روی دستگاه ممکن نشد."); }
   };
@@ -510,7 +511,7 @@ export function InvoicesPage() {
       if (!draft || !Array.isArray(draft.lines) || !(draft.type === "sale" ? canSale : canPurchase)) throw new Error();
       setTitle(draft.title); setSelectedType(draft.type); setCounterparty(draft.counterparty); setCounterpartyId(draft.counterpartyId);
       if (typeof draft.invoiceDate === "string" && parseJalaliDate(draft.invoiceDate)) setInvoiceDate(draft.invoiceDate);
-      setLines(draft.lines); setCollapsedLines({}); setQuoteId(draft.quoteId);
+      setLines(draftLinesForCurrentUnit(draft.lines, draft.priceUnit)); setCollapsedLines({}); setQuoteId(draft.quoteId);
       resetValidationFeedback();
     } catch { toast.error("پیش‌نویس قابل بازکردن نیست."); }
   };
@@ -523,7 +524,7 @@ export function InvoicesPage() {
     setCollapsedLines({});
     setLines(quote.lines.map(row => ({ productId: row.product_id == null ? "" : String(row.product_id),
       scannedName: row.product_name, quantity: String(row.quantity),
-      price: String(row.unit_price ?? ""), unit: row.unit === "بسته" ? "pack" : "unit" })));
+      price: displayPrice(row.unit_price), unit: row.unit === "بسته" ? "pack" : "unit" })));
     resetValidationFeedback();
   };
 
@@ -539,7 +540,7 @@ export function InvoicesPage() {
         setTitle(saved.title ?? "");
         if (typeof saved.invoiceDate === "string" && parseJalaliDate(saved.invoiceDate)) setInvoiceDate(saved.invoiceDate);
         if (saved.type === "sale" ? canSale : canPurchase) setSelectedType(saved.type);
-        setLines(saved.lines);
+        setLines(draftLinesForCurrentUnit(saved.lines, saved.priceUnit));
         setCollapsedLines({});
         setQuoteId(saved.quoteId ?? null);
         setAttemptedMode(null);
@@ -555,7 +556,7 @@ export function InvoicesPage() {
 
   const startAddCounterparty = () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId }));
+      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() }));
       setHasDraft(true);
     } catch {
       // Ignore storage failure
@@ -740,7 +741,7 @@ export function InvoicesPage() {
                     ...scan.lines.map(row => ({
                       productId: row.matched_product_id && (row.match_score ?? 0) >= 0.72 ? String(row.matched_product_id) : "",
                       suggestedProductId: row.matched_product_id ?? undefined,
-                      scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: row.unit_price == null ? "" : String(row.unit_price),
+                      scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: displayPrice(row.unit_price),
                       unit: row.unit === "pack" ? "pack" as const : "unit" as const }))]);
                 }} />}
                 <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
@@ -998,6 +999,7 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   onError: (error: unknown) => void;
 }) {
   const [receipt, setReceipt] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const access = useEntitlementAccess();
   const status = INVOICE_STATUS_META[invoice.status] ?? { label: "در انتظار", icon: Clock3 };
   const StatusIcon = status.icon;
@@ -1020,7 +1022,26 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
     {(mayOutput || mayCancel) ? <div className="invoice-history-actions">
       {mayOutput ? <>{invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}<Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}>اکسل</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>{invoice.status === "accepted" && <Button type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}>لینک مشتری (۷ روز)</Button>}</> : null}
       {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button type="button" onClick={() => onQuote(invoice)}>بازبینی برای اعمال موجودی</Button>}
-      {mayCancel ? <Button className="invoice-history-cancel" color="red" variant="soft" onClick={() => void invoiceService.cancel(invoice.id).then(onReload).catch(onError)}><Trash2 /> لغو کامل فاکتور</Button> : null}
+      {mayCancel ? (
+        <Button
+          className="invoice-history-cancel"
+          color="red"
+          variant="soft"
+          disabled={cancelling}
+          loading={cancelling}
+          onClick={() => {
+            if (cancelling) return;
+            setCancelling(true);
+            void invoiceService
+              .cancel(invoice.id)
+              .then(onReload)
+              .catch(onError)
+              .finally(() => setCancelling(false));
+          }}
+        >
+          <Trash2 /> لغو کامل فاکتور
+        </Button>
+      ) : null}
     </div> : null}
   </article>;
 }

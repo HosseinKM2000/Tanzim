@@ -79,7 +79,7 @@ export function bindUpdatePolling(
   target: UpdatePollTarget = { document, window } as UpdatePollTarget,
 ) {
   const tick = () => {
-    void getRegistration()?.update();
+    void Promise.resolve(getRegistration()?.update()).catch(() => undefined);
     onWake();
   };
   const onVisibility = () => {

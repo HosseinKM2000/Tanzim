@@ -29,6 +29,7 @@ import {
   assertSyncAccountCurrent,
   captureSyncAccountContext,
 } from "@/shared/lib/infrastructure/sync/sync-account-context";
+import { formatMoney } from "@/shared/lib/money/money";
 
 type Props = {
   open: boolean;
@@ -219,8 +220,8 @@ export function BulkEditDialog({ open, selectedIds, onOpenChange, onComplete }: 
                 </Text>
                 {pricePreview.samples.map((s) => (
                   <Text as="div" size="1" color="gray" key={s.id} mt="1">
-                    {s.name}: {s.current.toLocaleString("fa-IR")} ←{" "}
-                    <strong className="text-emerald-700 dark:text-emerald-400">{s.next.toLocaleString("fa-IR")} تومان</strong>
+                    {s.name}: {formatMoney(s.current)} ←{" "}
+                    <strong className="text-emerald-700 dark:text-emerald-400">{formatMoney(s.next)}</strong>
                   </Text>
                 ))}
               </Box>
