@@ -1,4 +1,5 @@
 import { ALLOWED_IMAGE_TYPES } from "./image.constants";
+import type { ImageProcessingProfile } from "./types";
 
 export class ImageValidationError extends Error {
   constructor(message: string) {
