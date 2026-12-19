@@ -32,7 +32,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Calculator, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileDown, Hash, ImageIcon, Layers3, List, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, UserRound, X } from "lucide-react";
+import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, RotateCcw, Save, ScanLine, Share2, ShoppingCart, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -45,7 +45,7 @@ import { lookupInvoiceBarcode } from "./invoice-barcode-selection";
 import { sanitizeScannedValue } from "@/features/barcode/domain/barcode";
 import { refreshInvoiceHistory } from "./invoice-history";
 import { invoiceOutput } from "./invoice-output";
-import { invoiceSerial, toPersianDigits } from "./invoice-number";
+import { invoiceSerial, nextInvoiceNumber, todayInvoiceDate, toPersianDigits } from "./invoice-number";
 import { parseInvoicePrice, validateInvoiceDraft, type InvoiceIssueKey, type InvoiceLineField, type InvoiceValidationMode } from "./invoice-validation";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
@@ -297,6 +297,21 @@ export function InvoicesPage() {
   const documentReady = documentValidation.valid;
   const stockReady = canPost && postValidation.valid;
   const activeValidation = attemptedMode === "post" ? postValidation : documentValidation;
+  const nextSerial = useMemo(
+    () => nextInvoiceNumber(invoices, { invoice_type: type, invoice_date: invoiceDateIso ?? todayInvoiceDate() }),
+    [invoices, type, invoiceDateIso],
+  );
+  const invoiceSequence = nextSerial.split("-").pop() ?? nextSerial;
+  const invoiceSerialPreview = toPersianDigits(nextSerial);
+  const summaryWarnings = useMemo(() => {
+    const fieldOrder: readonly InvoiceLineField[] = ["product", "quantity", "unit", "price", "description"];
+    return activeValidation.warnings.byLine.flatMap((warnings, index) =>
+      fieldOrder.flatMap((field) => {
+        const message = warnings[field];
+        return message ? [{ location: `ردیف ${number(index + 1)} · ${fieldLabels[field]}`, message }] : [];
+      }),
+    );
+  }, [activeValidation]);
   const dirty = Boolean(title || counterparty || barcode || invoiceDate !== currentInvoiceDate() || lines.some(hasLineInput));
   const markTouched = (key: string) => setTouchedFields((current) => current[key] ? current : { ...current, [key]: true });
   const resetValidationFeedback = () => { setAttemptedMode(null); setTouchedFields({}); };
@@ -576,14 +591,14 @@ export function InvoicesPage() {
         <main className="invoice-editor">
           <Card size="3" className="invoice-panel invoice-basics">
             <div className="invoice-basic-field invoice-type-field">
-              <span className="invoice-field-label"><Package /> نوع فاکتور</span>
+              <span className="invoice-field-label"><Package aria-hidden="true" /> نوع فاکتور</span>
               <div className="invoice-type-switch" role="group" aria-label="نوع فاکتور">
-                <button type="button" data-active={type === "sale"} disabled={!canSale} onClick={() => setInvoiceType("sale")}><ShoppingCart />فروش</button>
-                <button type="button" data-active={type === "purchase"} disabled={!canPurchase} onClick={() => setInvoiceType("purchase")}><CubeIcon />خرید</button>
+                <button type="button" data-active={type === "sale"} aria-pressed={type === "sale"} disabled={!canSale} onClick={() => setInvoiceType("sale")}><ShoppingCart aria-hidden="true" />فروش</button>
+                <button type="button" data-active={type === "purchase"} aria-pressed={type === "purchase"} disabled={!canPurchase} onClick={() => setInvoiceType("purchase")}><CubeIcon aria-hidden="true" />خرید</button>
               </div>
             </div>
-            <label className="invoice-basic-field">
-              <span className="invoice-field-label"><FileTextIcon /> عنوان فاکتور <b>*</b></span>
+            <label className="invoice-basic-field invoice-title-field">
+              <span className="invoice-field-label"><FileTextIcon aria-hidden="true" /> عنوان فاکتور <b>*</b></span>
               <input
                 id="invoice-title"
                 aria-label="عنوان فاکتور"
@@ -598,20 +613,8 @@ export function InvoicesPage() {
               />
               <FieldMessage id="invoice-title-error" variant="error">{showTitleError ? titleError : null}</FieldMessage>
             </label>
-            <div className="invoice-basic-field invoice-date-field">
-              <JalaliDateField
-                id="invoice-date"
-                label="تاریخ فاکتور"
-                required
-                value={invoiceDate}
-                onChange={setInvoiceDate}
-                onBlur={() => markTouched("date")}
-                error={showDateError ? dateError : undefined}
-              />
-              <small>پیش‌فرض: امروز شمسی</small>
-            </div>
-            <div className="invoice-basic-field">
-              <span className="invoice-field-label"><UserRound /> {type === "sale" ? "مشتری / طرف حساب" : "تأمین‌کننده / طرف حساب"} <small>(اختیاری)</small></span>
+            <div className="invoice-basic-field invoice-counterparty-field">
+              <span className="invoice-field-label"><UserRound aria-hidden="true" /> {type === "sale" ? "مشتری / طرف حساب" : "تأمین‌کننده / طرف حساب"} <small>(اختیاری)</small></span>
               <Flex gap="2" align="center">
                 <Box className="grow">
                   <SelectInput
@@ -654,6 +657,27 @@ export function InvoicesPage() {
                   </Button>
                 ) : null}
               </Flex>
+            </div>
+            <div className="invoice-basic-field invoice-date-field">
+              <JalaliDateField
+                id="invoice-date"
+                label={<><CalendarDays aria-hidden="true" /> تاریخ فاکتور</>}
+                icon={<CalendarDays aria-hidden="true" />}
+                required
+                value={invoiceDate}
+                onChange={setInvoiceDate}
+                onBlur={() => markTouched("date")}
+                error={showDateError ? dateError : undefined}
+              />
+              <small>پیش‌فرض: امروز شمسی</small>
+            </div>
+            <div className="invoice-basic-field invoice-readonly-field invoice-number-field" title="این شماره هنگام ثبت به‌صورت خودکار تعیین می‌شود.">
+              <span className="invoice-field-label"><Hash aria-hidden="true" /> شماره فاکتور</span>
+              <span className="invoice-static-value invoice-serial-number" aria-label={`شماره فاکتور خودکار: ${toPersianDigits(nextSerial)}`}>{toPersianDigits(invoiceSequence)}</span>
+            </div>
+            <div className="invoice-basic-field invoice-readonly-field invoice-code-field" title="کد سند هنگام ثبت به‌صورت خودکار تعیین می‌شود.">
+              <span className="invoice-field-label"><FileBadge aria-hidden="true" /> کد سند</span>
+              <span className="invoice-static-value invoice-doc-code" aria-label={`کد سند خودکار: ${invoiceSerialPreview}`}>{invoiceSerialPreview}</span>
             </div>
           </Card>
 
@@ -893,19 +917,42 @@ export function InvoicesPage() {
         </main>
 
         <aside className="invoice-summary"><Card size="3" className="invoice-summary-card">
-          <Heading size="5"><Calculator /> خلاصه فاکتور</Heading>
-          <dl><div><dt><Database /> تعداد ردیف‌ها</dt><dd>{number(lines.length)}</dd></div><div><dt><Package /> تعداد کل اقلام</dt><dd>{number(totalItems)}</dd></div><div className="invoice-summary-total"><dt><Database /> جمع فاکتور</dt><dd>{number(total)} {priceUnitLabel()}</dd></div></dl>
-          {attemptedMode !== null && activeValidation.issues.length > 0 ? <div className="invoice-validation-note" id="invoice-validation-summary" role="status" tabIndex={-1}>
-            <strong>{number(activeValidation.issues.length)} مورد برای اصلاح لازم است</strong>
-            <span>ابتدا {issueLocationLabel(activeValidation.issues[0].key)} را بررسی کنید: {activeValidation.issues[0].message}</span>
-          </div> : null}
-          <div className="invoice-summary-actions">
-            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("download")}>پیش‌نویس PDF</Button>
-            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}>پیش‌نویس اکسل</Button>
+          <header className="invoice-summary-header">
+            <Heading size="5" className="invoice-summary-title"><ListChecks aria-hidden="true" /> خلاصه فاکتور</Heading>
+            <p className="invoice-summary-hint"><Info aria-hidden="true" /> پس از بررسی، فاکتور را ثبت نهایی کنید.</p>
+          </header>
+          <div className="invoice-summary-overview">
+            <dl className="invoice-summary-stats">
+              <div className="invoice-stat-tile"><dt><Database aria-hidden="true" /> تعداد ردیف‌ها</dt><dd>{number(lines.length)}</dd></div>
+              <div className="invoice-stat-tile"><dt><Package aria-hidden="true" /> تعداد کل کالاها</dt><dd>{number(totalItems)}</dd></div>
+              <div className="invoice-stat-tile invoice-summary-total"><dt><Coins aria-hidden="true" /> جمع کل</dt><dd>{number(total)} <small>{priceUnitLabel()}</small></dd></div>
+            </dl>
+            {canPost && <Button type="submit" className="invoice-submit" data-spotlight-id="invoice-submit" disabled={busy}><CheckIcon aria-hidden="true" /> بررسی و ثبت نهایی</Button>}
           </div>
-          {canPost && quoteId == null && <Button type="button" variant="soft" disabled={busy} onClick={() => { if (prepareAction("archive")) void commit(true); }}>بایگانی محلی بدون تغییر موجودی</Button>}
-          {canPost && <Button type="submit" className="invoice-submit" data-spotlight-id="invoice-submit" disabled={busy}><CheckIcon /> بررسی و ثبت قطعی</Button>}
-          <div className="invoice-summary-actions"><Button type="button" variant="soft" onClick={saveDraft}><Save /> ذخیره برای ادامه بعداً</Button>{hasDraft && <Button type="button" variant="soft" onClick={restoreDraft}>بازکردن پیش‌نویس</Button>}<Button type="button" variant="soft" onClick={resetDraft}><X /> انصراف</Button></div>
+          {attemptedMode !== null && activeValidation.issues.length > 0 ? <div className="invoice-validation-note invoice-summary-alert" id="invoice-validation-summary" role="status" tabIndex={-1}>
+            <TriangleAlert aria-hidden="true" />
+            <div className="invoice-summary-alert-copy">
+              <strong>{number(activeValidation.issues.length)} مورد برای اصلاح لازم است</strong>
+              <span>ابتدا {issueLocationLabel(activeValidation.issues[0].key)} را بررسی کنید: {activeValidation.issues[0].message}</span>
+            </div>
+          </div> : null}
+          {summaryWarnings.length > 0 ? <div className="invoice-warning-note invoice-summary-alert" id="invoice-validation-warnings" role="status">
+            <TriangleAlert aria-hidden="true" />
+            <div className="invoice-summary-alert-copy">
+              <strong>{number(summaryWarnings.length)} هشدار برای بررسی</strong>
+              <span>{summaryWarnings[0].location}: {summaryWarnings[0].message}{summaryWarnings.length > 1 ? ` و ${number(summaryWarnings.length - 1)} هشدار دیگر` : ""}</span>
+            </div>
+          </div> : null}
+          <div className="invoice-summary-actions invoice-document-actions">
+            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("download")}><FileDown aria-hidden="true" /> پیش‌نویس PDF</Button>
+            <Button type="button" variant="soft" disabled={outputBusy !== null} onClick={() => void exportDraft("spreadsheet")}><FileSpreadsheet aria-hidden="true" /> پیش‌نویس اکسل</Button>
+            {canPost && quoteId == null && <Button type="button" variant="soft" className="invoice-archive-action" disabled={busy} onClick={() => { if (prepareAction("archive")) void commit(true); }}><Database aria-hidden="true" /> بایگانی محلی بدون تغییر موجودی</Button>}
+          </div>
+          <div className="invoice-summary-actions invoice-summary-footer">
+            <Button type="button" variant="soft" className={`invoice-draft-save${hasDraft ? "" : " invoice-draft-save-solo"}`} onClick={saveDraft}><Save aria-hidden="true" /> ذخیره برای ادامه بعداً</Button>
+            {hasDraft && <Button type="button" variant="soft" className="invoice-draft-restore" onClick={restoreDraft}><RotateCcw aria-hidden="true" /> بازکردن پیش‌نویس</Button>}
+            <Button type="button" variant="soft" className="invoice-cancel-action" onClick={resetDraft}><X aria-hidden="true" /> انصراف</Button>
+          </div>
         </Card></aside>
         {errorNotice}
       </Form>

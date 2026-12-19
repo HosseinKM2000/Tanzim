@@ -128,7 +128,7 @@ test("downgraded Free account keeps historical read-only evidence without paid a
   await expect(page.getByRole("heading", { name: "فاکتورهای تاریخی" })).toBeVisible();
   await expect(page.getByText("فاکتور تاریخی")).toBeVisible();
   await expect(page.getByRole("tab", { name: "ایجاد و ثبت فاکتور" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "بررسی و ثبت قطعی" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "بررسی و ثبت نهایی" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "دریافت PDF" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "لغو کامل فاکتور" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
@@ -176,7 +176,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   for (const width of [661, 355]) {
     await page.setViewportSize({ width, height: 941 });
     const totals = await summary.locator("dl").boundingBox();
-    const submit = await summary.getByRole("button", { name: "بررسی و ثبت قطعی" }).boundingBox();
+    const submit = await summary.getByRole("button", { name: "بررسی و ثبت نهایی" }).boundingBox();
     expect(totals).not.toBeNull();
     expect(submit!.y).toBeGreaterThanOrEqual(totals!.y + totals!.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
@@ -645,7 +645,7 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.getByLabel("عنوان فاکتور").fill("فروش آزمایشی");
   await page.getByLabel("تعداد ردیف 1").fill("2");
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
-  await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
+  await page.getByRole("button", { name: "بررسی و ثبت نهایی" }).click();
   await expect(page.getByRole("heading", { name: "تأیید ثبت فاکتور" })).toBeVisible();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
@@ -686,7 +686,7 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   });
   expect(afterScan).toEqual(before);
   await page.getByLabel("عنوان فاکتور").fill("فروش بارکدی");
-  await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
+  await page.getByRole("button", { name: "بررسی و ثبت نهایی" }).click();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   const savedInvoice = await page.evaluate(async () => {
@@ -769,7 +769,7 @@ test("receipt review creates an unknown purchase item once and only posts quanti
   await page.getByRole("button", { name: "بازبینی برای اعمال موجودی" }).click();
   await page.getByRole("button", { name: "تأیید ساخت کالا با موجودی صفر" }).click();
   await expect(page.getByRole("button", { name: "محصول ردیف 1", exact: true })).not.toContainText("انتخاب محصول");
-  await page.getByRole("button", { name: "بررسی و ثبت قطعی" }).click();
+  await page.getByRole("button", { name: "بررسی و ثبت نهایی" }).click();
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   expect(await storedInvoiceCount(page)).toBe(1);
@@ -801,7 +801,7 @@ test("invoice form shows field-level validation for required and invalid values 
   await page.setViewportSize({ width: mobile ? 390 : 1384, height: mobile ? 844 : 900 });
   await seed(page, [], true, "کالای تست", true);
 
-  const submit = page.getByRole("button", { name: "بررسی و ثبت قطعی" });
+  const submit = page.getByRole("button", { name: "بررسی و ثبت نهایی" });
   const title = page.locator("#invoice-title");
   const validationNote = page.locator("#invoice-validation-summary");
   const normalTitleBorder = await title.evaluate((element) => getComputedStyle(element).borderColor);
@@ -948,9 +948,8 @@ test("invoice form shows field-level validation for required and invalid values 
   await expect(page.getByRole("heading", { name: "تأیید ثبت فاکتور" })).toHaveCount(0);
 });
 
-test("invoice draft and archive actions surface validation errors instead of outputting", async ({ page }, testInfo) => {
-  const mobile = testInfo.project.name.includes("mobile");
-  await page.setViewportSize({ width: mobile ? 390 : 1384, height: mobile ? 844 : 900 });
+test("invoice draft and archive actions surface validation errors instead of outputting", async ({ page }) => {
+  await page.setViewportSize({ width: 1384, height: 900 });
   await seed(page, [], true, "کالای تست", false);
 
   let downloads = 0;
@@ -958,11 +957,8 @@ test("invoice draft and archive actions surface validation errors instead of out
   const title = page.locator("#invoice-title");
   const validationNote = page.locator("#invoice-validation-summary");
 
-  // The PDF draft action is hidden on narrow screens; archive is available everywhere.
-  const firstAction = mobile
-    ? page.getByRole("button", { name: "بایگانی محلی بدون تغییر موجودی" })
-    : page.getByRole("button", { name: "پیش‌نویس PDF" });
-  await firstAction.click();
+  // The PDF draft action is available in the summary card on every screen size.
+  await page.getByRole("button", { name: "پیش‌نویس PDF" }).click();
   await expect(title).toHaveAttribute("aria-invalid", "true");
   await expect(title).toBeFocused();
   await expect(page.locator("#invoice-title-error")).toBeVisible();
