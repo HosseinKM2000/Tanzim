@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Theme } from "@radix-ui/themes";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProductForm } from "@/features/app/inventory/components/inventory-form";
@@ -107,6 +107,36 @@ describe("ProductForm Pill Tabs (TZM-PRELAUNCH-FIX-010)", () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
       custom_label: "شمع خودرو",
       note: "قفسه B2",
+    });
+  });
+
+  it("lets a catalog-backed product enable packaging and submits it through catalog_product", async () => {
+    const onSubmit = vi.fn();
+    const catalogBacked: Product = {
+      ...sampleProduct,
+      is_catalog_backed: true,
+      custom_label: null,
+      catalog_product: sampleProduct.catalog_product!,
+    };
+    renderForm({ mode: "edit", initial: catalogBacked, onSubmit });
+
+    fireEvent.click(screen.getByRole("tab", { name: "مدیریت موجودی" }));
+    const packagingCard = screen.getByText("بسته‌بندی").closest<HTMLElement>(".rt-Card")!;
+    const packagingSwitch = within(packagingCard).getByRole("switch");
+    expect(packagingSwitch).toBeEnabled();
+    fireEvent.click(packagingSwitch);
+    fireEvent.change(screen.getByPlaceholderText("برای نمونه: ۱۲"), {
+      target: { value: "12" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "ثبت تغییرات" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0].catalog_product).toMatchObject({
+      id: 12,
+      name: "فیلتر روغن",
+      is_packaged: true,
+      pack_size: 12,
     });
   });
 

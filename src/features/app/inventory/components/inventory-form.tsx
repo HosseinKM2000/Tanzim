@@ -374,7 +374,7 @@ export function ProductForm({
     packaging.is_packaged && validPackSize(packaging.pack_size)
     ? getPackagingBreakdown(Number(form.values.quantity), packaging.pack_size)
     : null;
-  const packagingReadOnly = readOnly || Boolean(initial?.is_catalog_backed);
+  const packagingReadOnly = readOnly;
 
   const setPackagingEnabled = (checked: boolean) => {
     form.setValue("catalog_product", {

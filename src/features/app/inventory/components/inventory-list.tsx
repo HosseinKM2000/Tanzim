@@ -85,6 +85,9 @@ const InventoryList = () => {
     hide_catalog_products: catalogProductsHidden,
   });
   const products = data ?? EMPTY_PRODUCTS;
+  const quickEditProduct = quickEditTarget
+    ? products.find((product) => product.id === quickEditTarget.product.id) ?? quickEditTarget.product
+    : null;
   const currentActor = accessState.user();
   const actorId = currentActor?.id ?? null;
   const storeId = currentActor?.store_id ?? currentActor?.id ?? null;
@@ -357,12 +360,17 @@ const InventoryList = () => {
         onDelete={() => setBulkDeleteOpen(true)}
         {...(canPrintLabels ? { onPrint: () => setLabelPrintOpen(true) } : {})}
       />}
-      {quickEditTarget && quickEditTarget.scope === productEditScope() ? <QuickProductEditDialog
-        product={products.find((product) => product.id === quickEditTarget.product.id) ?? quickEditTarget.product}
+      {quickEditTarget && quickEditProduct && quickEditTarget.scope === productEditScope() ? <QuickProductEditDialog
+        product={quickEditProduct}
         name={quickEditTarget.name}
         scope={quickEditTarget.scope}
         canChangeQuantity={accessState.canWrite() && accessState.hasStorePermission("products.quantity.change")}
         canChangePrice={accessState.canWrite() && accessState.hasStorePermission("products.sale_price.view") && accessState.hasStorePermission("products.sale_price.change")}
+        canDelete={accessState.canWrite() && accessState.hasStorePermission("products.delete")}
+        onDelete={() => {
+          setQuickEditTarget(null);
+          setProductToDelete(quickEditProduct);
+        }}
         onClose={() => setQuickEditTarget(null)}
       /> : null}
       <LabelPrintDialog open={labelPrintOpen} productIds={[...selectedIds]} onOpenChange={setLabelPrintOpen} />

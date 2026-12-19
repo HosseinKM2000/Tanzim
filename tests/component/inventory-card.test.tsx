@@ -64,8 +64,17 @@ function makeProduct(): Product {
   } as unknown as Product;
 }
 
-function SwipeCardHarness({ viewMode }: { viewMode: ProductViewMode }) {
-  const product = makeProduct();
+function SwipeCardHarness({
+  viewMode,
+  canDelete = false,
+  onDelete,
+  product = makeProduct(),
+}: {
+  viewMode: ProductViewMode;
+  canDelete?: boolean;
+  onDelete?: () => void;
+  product?: Product;
+}) {
   const [target, setTarget] = useState<{ product: Product; name: string } | null>(null);
   return <>
     <ProductCard
@@ -79,6 +88,11 @@ function SwipeCardHarness({ viewMode }: { viewMode: ProductViewMode }) {
       scope="1:2"
       canChangeQuantity={mockPermission("products.quantity.change")}
       canChangePrice={mockPermission("products.sale_price.view") && mockPermission("products.sale_price.change")}
+      canDelete={canDelete}
+      onDelete={() => {
+        onDelete?.();
+        setTarget(null);
+      }}
       onClose={() => setTarget(null)}
     /> : null}
   </>;
@@ -176,6 +190,63 @@ describe("TZM-PRELAUNCH-FIX-006 full-surface clickable ProductCard", () => {
     render(<ProductCard product={makeProduct()} viewMode="grid" />);
     fireEvent.click(screen.getByText("فیلتر هوای پراید"));
     expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  async function openQuickEdit(card: HTMLElement) {
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
+    expect(card).toBeInTheDocument();
+  }
+
+  it("shows a trash action in quick edit that requests product deletion", async () => {
+    const onDelete = vi.fn();
+    render(<SwipeCardHarness viewMode="compact" canDelete onDelete={onDelete} />);
+    const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
+    pointer(card, "pointerdown", 240, 100);
+    pointer(card, "pointermove", 145, 105);
+    pointer(card, "pointerup", 145, 105);
+    fireEvent.click(card);
+    await openQuickEdit(card);
+
+    const deleteButton = screen.getByRole("button", { name: "حذف فیلتر هوای پراید" });
+    expect(deleteButton).toBeEnabled();
+    expect(deleteButton).not.toHaveAttribute("title");
+    fireEvent.click(deleteButton);
+    expect(onDelete).toHaveBeenCalledOnce();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the quick edit trash disabled for catalog-backed products", async () => {
+    const onDelete = vi.fn();
+    const catalogBacked = { ...makeProduct(), is_catalog_backed: true };
+    render(<SwipeCardHarness viewMode="compact" canDelete onDelete={onDelete} product={catalogBacked} />);
+    const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
+    pointer(card, "pointerdown", 240, 100);
+    pointer(card, "pointermove", 145, 105);
+    pointer(card, "pointerup", 145, 105);
+    fireEvent.click(card);
+    await openQuickEdit(card);
+
+    const deleteButton = screen.getByRole("button", { name: "حذف فیلتر هوای پراید" });
+    expect(deleteButton).toBeDisabled();
+    expect(deleteButton).toHaveAttribute(
+      "title",
+      "محصولات کاتالوگی قابل حذف نیستند؛ آن‌ها را مخفی کنید.",
+    );
+    fireEvent.click(deleteButton);
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("hides the quick edit trash when deletion is not allowed", async () => {
+    render(<SwipeCardHarness viewMode="compact" />);
+    const card = screen.getByText("فیلتر هوای پراید").closest<HTMLElement>(".inventory-card")!;
+    pointer(card, "pointerdown", 240, 100);
+    pointer(card, "pointermove", 145, 105);
+    pointer(card, "pointerup", 145, 105);
+    fireEvent.click(card);
+    await openQuickEdit(card);
+
+    expect(screen.queryByRole("button", { name: "حذف فیلتر هوای پراید" })).not.toBeInTheDocument();
   });
 
   it("does not navigate to edit when clicking independent delete button or in selection mode", () => {

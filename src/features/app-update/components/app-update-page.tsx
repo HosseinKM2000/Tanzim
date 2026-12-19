@@ -23,6 +23,7 @@ export function AppUpdatePage() {
   const isChecking = update.status === "checking" || update.status === "installing";
   const isApplying = update.status === "applying";
   const ready = ["ready", "deferred", "applying"].includes(update.status);
+  const reloadRequired = Boolean(update.reloadRequired) && !update.canInstall;
   const failed = update.status === "failed";
 
   const statusTitle =
@@ -85,7 +86,11 @@ export function AppUpdatePage() {
         ) : null}
 
         <Flex gap="3" mt="5" wrap="wrap">
-          {ready ? (
+          {reloadRequired ? (
+            <Button size="3" onClick={() => { void appUpdateService.reloadUpdate(); }} loading={isApplying} leftIcon={<ReloadIcon />}>
+              {isApplying ? "در حال بازنشانی…" : "بازنشانی برنامه"}
+            </Button>
+          ) : ready ? (
             <Button size="3" onClick={install} loading={isApplying} disabled={!update.canInstall || isApplying} leftIcon={<DownloadIcon />}>
               {isApplying ? "در حال فعال‌سازی…" : update.status === "deferred" ? "تلاش دوباره برای نصب" : "نصب نسخه جدید"}
             </Button>

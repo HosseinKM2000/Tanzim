@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, joinedload
 from ..config import settings
 from ..models import CatalogFamily, CatalogProduct, CatalogProductFamily, Industry, InventoryItem, Store, SyncChange, User
 from ..repositories import catalog_products as repository
-from ..schemas import CatalogFamilyCreate, CatalogProductCreate, CatalogProductUpdate, InventoryOut
+from ..schemas import CatalogFamilyCreate, CatalogProductCreate, CatalogProductUpdate
+from .inventory_projection import inventory_record
 from .audit_service import record_admin_action
 from .subscription_service import entitlement_for_store
 
@@ -22,9 +23,7 @@ def _record_inventory_change(db: Session, item: InventoryItem) -> None:
             entity="product",
             entity_id=item.id,
             operation="UPSERT",
-            payload=json.dumps(
-                InventoryOut.model_validate(item).model_dump(mode="json")
-            ),
+            payload=json.dumps(inventory_record(item)),
         )
     )
 
