@@ -219,6 +219,14 @@ test("customer sees effective grant and preserved base subscription", async ({ p
   });
 
   await page.goto("/setting/subscription");
+  await expect(page.getByRole("tab", { name: "سایر اشتراک‌ها", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "pill-panel-others");
+  await expect(page.getByText("انتخاب و ارتقای طرح اشتراک")).toBeVisible();
+  await expect(page.getByText(/هدیه زمان‌دار تا/)).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "اشتراک من", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "اشتراک من", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toHaveAttribute("id", "pill-panel-current");
   await expect(page.getByText(/هدیه زمان‌دار تا/)).toBeVisible();
   await expect(page.getByText(/اشتراک پایه «free»/)).toBeVisible();
   await expect(page.getByText("Pro", { exact: true }).first()).toBeVisible();
