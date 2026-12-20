@@ -6,6 +6,7 @@ import { queueService } from "@/shared/lib/infrastructure/sync/queue.service";
 import { accessState } from "@/shared/access/access-state";
 import { localMutationStorage } from "@/shared/lib/infrastructure/storage/local-mutation-storage";
 import { isTeamMode, teamCommandService } from "@/shared/lib/infrastructure/sync/team-command.service";
+import { formDraftService } from "@/shared/lib/drafts/form-draft-service";
 
 import { inventoryRepository } from "./inventory.repository";
 
@@ -726,12 +727,20 @@ class InventoryService {
     return uniqueIds;
   }
 
-  /** Removes OPFS files that no product references any more. */
+  /** Removes OPFS files that no product or unsaved draft references any more. */
   async cleanupImages(): Promise<string[]> {
     const products = await inventoryRepository.getAllStored();
+    const draftImages = await formDraftService.listLocalImagePaths();
+
+    // If drafts cannot be read, preserve files rather than risk deleting an
+    // image that is still referenced by an unsaved form.
+    if (!draftImages) return [];
 
     return imageService.removeOrphans(
-      products.map((product) => product.image_url),
+      [
+        ...products.map((product) => product.image_url),
+        ...draftImages,
+      ],
       { purpose: "product" },
     );
   }

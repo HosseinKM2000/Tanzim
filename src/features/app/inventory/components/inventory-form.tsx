@@ -1,6 +1,6 @@
 import { ProductImageUpload } from "@/features/app/inventory/components/upload-file";
 import { useAppForm } from "@/shared/lib/form/use-app-form";
-import { imageService } from "@/shared/lib/infrastructure/media/image.service";
+import { imageService, isLocalImage } from "@/shared/lib/infrastructure/media/image.service";
 import { useImage } from "@/shared/lib/infrastructure/media/useImage";
 import { preventEventHandler } from "@/shared/lib/prevent-event";
 import { Button } from "@/shared/ui/button/button";
@@ -112,6 +112,13 @@ export function ProductForm({
   );
   const actionAnchorRef = useRef<HTMLDivElement>(null);
   const clearDraftRef = useRef<() => Promise<void>>(async () => {});
+
+  // Images selected in the form are staged in OPFS. Replaced staged files can
+  // be removed immediately; the image referenced by the persisted product is
+  // only removed by InventoryService after the metadata update succeeds.
+  const stagedImages = useRef(new Set<string>());
+  const imageRequest = useRef(0);
+  const [imageProcessing, setImageProcessing] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -246,6 +253,32 @@ export function ProductForm({
       if (targetTab && formTabs.some((tab) => tab.id === targetTab)) {
         setActiveTab(targetTab);
       }
+
+      const restoredImage = payload.values.image_url;
+      if (isLocalImage(restoredImage)) {
+        const request = ++imageRequest.current;
+        setImageProcessing(true);
+        void (async () => {
+          let exists: boolean;
+          try {
+            exists = await imageService.exists(restoredImage);
+          } catch {
+            exists = false;
+          }
+          if (request !== imageRequest.current) return;
+          if (!exists) {
+            const fallbackImage =
+              initial?.image_url && initial.image_url !== restoredImage
+                ? initial.image_url
+                : null;
+            form.setValue("image_url", fallbackImage);
+            toast.error(
+              "تصویر ذخیره‌شده در پیش‌نویس در دسترس نیست؛ لطفاً تصویر محصول را دوباره انتخاب کنید.",
+            );
+          }
+          setImageProcessing(false);
+        })();
+      }
     },
   });
 
@@ -318,17 +351,12 @@ export function ProductForm({
 
   const imagePreview = useImage(imagePath);
 
-  // Images selected in the form are staged in OPFS. Replaced staged files can
-  // be removed immediately; the image referenced by the persisted product is
-  // only removed by InventoryService after the metadata update succeeds.
-  const stagedImages = useRef(new Set<string>());
-  const imageRequest = useRef(0);
-
   const handleImageChange = async (file: File | null) => {
     const request = ++imageRequest.current;
     const previousPath = form.values.image_url;
 
     if (!file) {
+      setImageProcessing(false);
       form.setValue("image_url", null);
 
       if (previousPath && stagedImages.current.delete(previousPath)) {
@@ -337,6 +365,8 @@ export function ProductForm({
 
       return;
     }
+
+    setImageProcessing(true);
 
     try {
       const path = await imageService.save(file, { purpose: "product" });
@@ -358,9 +388,15 @@ export function ProductForm({
         await imageService.remove(previousPath);
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "ذخیره تصویر ناموفق بود",
-      );
+      if (request === imageRequest.current) {
+        toast.error(
+          error instanceof Error ? error.message : "ذخیره تصویر ناموفق بود",
+        );
+      }
+    } finally {
+      if (request === imageRequest.current) {
+        setImageProcessing(false);
+      }
     }
   };
 
@@ -456,7 +492,14 @@ export function ProductForm({
   const ModeIcon = mode === "create" ? PlusIcon : mode === "edit" ? Pencil2Icon : EyeOpenIcon;
 
   return (
-    <Form isDirty={form.isDirty} isSubmitting={submitting} onSubmit={preventEventHandler(form.submit)}>
+    <Form
+      isDirty={form.isDirty}
+      isSubmitting={submitting || imageProcessing}
+      onSubmit={preventEventHandler(() => {
+        if (submitting || imageProcessing) return;
+        form.submit();
+      })}
+    >
       <Box
         mt="6"
         mb="9"
@@ -886,7 +929,7 @@ export function ProductForm({
             <div ref={actionAnchorRef} className="product-form-action-anchor" aria-hidden="true" />
             <Button
               type="submit"
-              loading={submitting}
+              loading={submitting || imageProcessing}
               aria-label={mode === "create" ? "ثبت محصول" : "ثبت تغییرات"}
               data-spotlight-id="product-form-submit"
               data-floating={actionDocked}

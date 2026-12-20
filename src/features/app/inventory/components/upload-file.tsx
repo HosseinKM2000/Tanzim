@@ -25,6 +25,10 @@ export function ProductImageUpload({
   };
 
   const handleFile = (file: File | null) => {
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+
     if (!file) return;
 
     onChange?.(file);
