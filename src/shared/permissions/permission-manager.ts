@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { webPushService } from "@/features/notifications/services/web-push.service";
 
 export type DevicePermissionId = "notifications" | "camera" | "persistent_storage";
 
@@ -246,6 +247,9 @@ class PermissionManager {
         },
       };
       this.emit();
+      if (notifStatus === "granted") {
+        void webPushService.syncSubscription().catch(() => undefined);
+      }
       return this.snapshot;
     })().finally(() => {
       this.refreshing = null;
@@ -315,6 +319,11 @@ class PermissionManager {
     if (nextStatus === "granted") {
       dismissedIds[id] = false;
       toast.success(`دسترسی «${PERMISSION_META[id].title}» فعال شد.`);
+      if (id === "notifications") {
+        void webPushService.syncSubscription().catch(() => {
+          toast.warning("دسترسی اعلان فعال شد، اما اتصال اعلان‌های خارج برنامه کامل نشد؛ بعداً دوباره تلاش می‌شود.");
+        });
+      }
     } else if (nextStatus === "denied") {
       dismissedIds[id] = true;
       toast.warning(`دسترسی «${PERMISSION_META[id].title}» مسدود است؛ می‌توانید از تنظیمات مرورگر آن را فعال کنید.`);

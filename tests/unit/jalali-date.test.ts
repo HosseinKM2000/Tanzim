@@ -10,7 +10,7 @@ describe("Jalali dates", () => {
   it("converts valid Gregorian date input to the canonical Jalali form", () => {
     expect(parseGregorianDate("2025/01/01")).toBe("2025-01-01");
     expect(parseGregorianDate("2025/02/29")).toBeNull();
-    expect(gregorianToJalaliInput("2025-01-01")).toBe("1403/10/12");
+    expect(gregorianToJalaliInput("2025-01-01")).toBe("۱۴۰۳/۱۰/۱۲");
     expect(formatGregorianDateOnly("2025-01-01")).toBe("2025/01/01");
   });
   it("creates inclusive Tehran bounds for Persian or Latin input", () => {

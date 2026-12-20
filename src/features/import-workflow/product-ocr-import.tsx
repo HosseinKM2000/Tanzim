@@ -20,6 +20,7 @@ import { extractProductRowsFromImage, extractedRowsFromOcrLines } from "./produc
 import { applyProductOcrStock, validateProductOcrStock } from "./product-ocr-stock";
 import { ImportCommitProgress, type ImportCommitPhase } from "./import-commit-progress";
 import { formatMoney, priceUnitLabel } from "@/shared/lib/money/money";
+import { SelectInput } from "@/shared/ui/form/input/select-input";
 
 const rowFields = [
   ["name", "نام کالا"], ["quantity", "تعداد"], ["purchasePrice", "قیمت خرید"], ["salePrice", "قیمت فروش"],
@@ -278,9 +279,8 @@ export function ProductOcrImport() {
         })}
       </div>
       <Flex mt="4" gap="3" wrap="wrap" align="center">
-        <label><Text size="2">تغییر موجودی </Text><select value={direction} disabled={busy || locked} onChange={(event) => setDirection(event.currentTarget.value as StockDirection)}>
-          <option value="increase">افزایش موجودی</option><option value="decrease">کاهش موجودی</option>
-        </select></label>
+        <label><Text size="2">تغییر موجودی </Text><SelectInput value={direction} disabled={busy || locked} onValueChange={(value) => setDirection(value as StockDirection)}
+          options={[{ value: "increase", label: "افزایش موجودی" }, { value: "decrease", label: "کاهش موجودی" }]} /></label>
         <label><input type="checkbox" checked={updatePrices} disabled={busy || locked} onChange={(event) => setUpdatePrices(event.currentTarget.checked)} /> <Text size="2">به‌روزرسانی قیمت کالاهای موجود</Text></label>
         <Button type="button" data-spotlight-id="import-submit" disabled={!canCommit} onClick={() => setConfirm(true)}><CheckCircledIcon /> بررسی و اعمال در موجودی</Button>
       </Flex>

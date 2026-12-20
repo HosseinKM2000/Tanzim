@@ -109,7 +109,10 @@ export function JalaliDateField({ id, label, value, onChange, onBlur, error, war
         }}
       >
         <TextField.Slot side="right" className="jalali-date-slot date-picker-trigger-slot">
-          <Popover.Root open={calendarOpen} onOpenChange={setCalendarOpen}>
+          <Popover.Root open={calendarOpen} onOpenChange={(open) => {
+            setCalendarOpen(open);
+            if (open) setView(currentMonth(mode, parseJalaliDate(value)));
+          }}>
             <Popover.Trigger>
               <IconButton type="button" size="1" variant="ghost" aria-label="بازکردن تقویم">{icon ?? <CalendarDays aria-hidden="true" />}</IconButton>
             </Popover.Trigger>

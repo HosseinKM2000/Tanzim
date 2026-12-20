@@ -36,9 +36,7 @@ export function buildInvoiceDocument(invoice: Invoice): InvoiceDocument {
   if (invoice.local_user_id !== account.actorUserId || invoice.local_store_id !== account.storeId) throw new Error("INVOICE_SCOPE_MISMATCH");
   const localOnly = invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo";
   if (!["draft", "archived", "proforma", "accepted", "cancelled"].includes(invoice.status) && !localOnly) throw new Error("این فاکتور هنوز سند نهایی قابل ارائه ندارد.");
-  const baseTypeLabel = invoice.invoice_type === "purchase" ? "فاکتور خرید" : "فاکتور فروش";
-  const typeLabel = invoice.status === "draft" ? `پیش‌نویس ${baseTypeLabel}`
-    : invoice.status === "proforma" ? "پیش‌فاکتور" : baseTypeLabel;
+  const typeLabel = invoice.invoice_type === "purchase" ? "فاکتور خرید" : "فاکتور فروش";
   const statusNote = invoice.status === "cancelled" ? "باطل‌شده"
     : invoice.status === "archived" ? "بدون تغییر موجودی"
     : localOnly ? "ذخیره‌شده روی این دستگاه"

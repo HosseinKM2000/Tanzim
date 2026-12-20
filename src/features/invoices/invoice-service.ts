@@ -57,7 +57,7 @@ export const invoiceService = {
         throw new Error("تبدیل این پیش‌فاکتور در انتظار پاسخ سرور است.");
       }
       const source = options.quoteId ? await invoiceRepository.get(options.quoteId) : undefined;
-      if (options.quoteId && (source?.status !== "proforma" && source?.status !== "archived")) {
+      if (options.quoteId && !["draft", "proforma", "archived"].includes(source?.status ?? "")) {
         throw new Error("این پیش‌فاکتور قبلاً تبدیل شده یا در دسترس نیست.");
       }
       const products = new Map((await inventoryRepository.getAll()).map((item) => [item.id, item]));
