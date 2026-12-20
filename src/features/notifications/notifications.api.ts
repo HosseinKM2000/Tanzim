@@ -40,6 +40,18 @@ export type SendNotificationPayload = {
   expires_in_days?: number | null;
 };
 
+export type PushConfig = {
+  enabled: boolean;
+  public_key: string | null;
+};
+
+export type PushSubscriptionPayload = {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  device_fingerprint: string;
+};
+
 export const notificationsApi = {
   listMine(unreadOnly = true) {
     const qs = unreadOnly ? "?unread_only=true" : "";
@@ -50,6 +62,15 @@ export const notificationsApi = {
   },
   markAllRead() {
     return apiFetch<{ ok: boolean; marked: number }>("/notifications/read-all", { method: "POST" });
+  },
+  pushConfig() {
+    return apiFetch<PushConfig>("/notifications/push/config");
+  },
+  savePushSubscription(payload: PushSubscriptionPayload) {
+    return apiFetch<{ ok: boolean }>("/notifications/push/subscription", {
+      method: "PUT",
+      json: payload,
+    });
   },
   adminList(limit = 50) {
     return apiFetch<{ items: AdminNotificationItem[] }>(`/admin/notifications?limit=${limit}`);

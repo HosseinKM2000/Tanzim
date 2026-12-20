@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import User
+from app.models import User, WebPushSubscription
 
 
 def _signup(client: TestClient, username: str, phone: str) -> dict:
@@ -88,3 +88,37 @@ def test_admin_can_send_targeted_and_broadcast_notifications_and_user_can_mark_r
         hist = client.get("/api/admin/notifications", headers=h_admin).json()
         row = next(item for item in hist["items"] if item["id"] == notif_id)
         assert row["read_count"] == 1
+
+
+def test_user_can_register_rotate_and_remove_push_subscription():
+    with TestClient(app) as client:
+        auth = _signup(client, "push_user", "09129990004")
+        headers = _headers(auth, "push_user")
+        payload = {
+            "endpoint": "https://push.example.test/subscription/first",
+            "p256dh": "public-encryption-key",
+            "auth": "auth-secret",
+            "device_fingerprint": "dev-push_user",
+        }
+
+        created = client.put("/api/notifications/push/subscription", json=payload, headers=headers)
+        assert created.status_code == 200, created.text
+
+        rotated = client.put(
+            "/api/notifications/push/subscription",
+            json={**payload, "endpoint": "https://push.example.test/subscription/rotated"},
+            headers=headers,
+        )
+        assert rotated.status_code == 200, rotated.text
+
+        with SessionLocal() as db:
+            rows = db.query(WebPushSubscription).filter_by(user_id=auth["user"]["id"]).all()
+            assert len(rows) == 1
+            assert rows[0].endpoint.endswith("/rotated")
+
+        removed = client.delete(
+            "/api/notifications/push/subscription?device_fingerprint=dev-push_user",
+            headers=headers,
+        )
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["removed"] == 1

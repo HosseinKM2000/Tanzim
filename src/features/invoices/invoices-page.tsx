@@ -32,7 +32,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, RotateCcw, Save, ScanLine, Share2, ShoppingCart, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
+import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -55,8 +55,20 @@ import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
 import { canonicalToDisplay, formatMoney, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
+import { usePersistentDraft } from "@/shared/lib/drafts/use-persistent-draft";
+import { PageGuide } from "@/features/app/layout/page-guide";
 
 type DraftLine = { scannedName?: string; suggestedProductId?: number; categoryId?: number; productId: string; quantity: string; price: string; priceSuggested?: boolean; unit: "unit" | "pack" };
+type InvoiceDraftPayload = {
+  type: "purchase" | "sale";
+  title: string;
+  invoiceDate: string;
+  counterparty: string;
+  counterpartyId: number | null;
+  lines: DraftLine[];
+  quoteId?: number;
+  priceUnit: string;
+};
 type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
 const emptyLine = (): DraftLine => ({ productId: "", quantity: "1", price: "", unit: "unit" });
 const hasLineInput = (line: DraftLine) => Boolean(line.productId || line.scannedName || line.price || line.quantity !== "1" || line.unit !== "unit");
@@ -223,6 +235,34 @@ export function InvoicesPage() {
     : selectedType === "purchase" && canPurchase
       ? "purchase"
       : canSale ? "sale" : "purchase";
+
+  const draft = usePersistentDraft<InvoiceDraftPayload>({
+    formType: "invoice_editor",
+    schemaVersion: 1,
+    enabled: canEdit,
+    isMeaningful: (payload) => Boolean(
+      payload.title.trim()
+      || payload.counterparty.trim()
+      || payload.lines.some(hasLineInput)
+      || payload.quoteId != null
+      || payload.invoiceDate !== currentInvoiceDate()
+    ),
+    onRestore: (payload) => {
+      if (!(payload.type === "sale" ? canSale : canPurchase)) return;
+      setSelectedType(payload.type);
+      setTitle(payload.title ?? "");
+      setInvoiceDate(typeof payload.invoiceDate === "string" && parseJalaliDate(payload.invoiceDate)
+        ? payload.invoiceDate
+        : currentInvoiceDate());
+      setCounterparty(payload.counterparty ?? "");
+      setCounterpartyId(payload.counterpartyId ?? null);
+      setLines(draftLinesForCurrentUnit(payload.lines ?? [], payload.priceUnit));
+      setQuoteId(payload.quoteId);
+      setCollapsedLines({});
+      setAttemptedMode(null);
+      setTouchedFields({});
+    },
+  });
 
   const load = async () => {
     try { await refreshInvoiceHistory(); } catch { /* local history remains available */ }
@@ -401,12 +441,6 @@ export function InvoicesPage() {
   });
   const setInvoiceType = (next: "purchase" | "sale") => {
     setSelectedType(next);
-    setLines(current => current.map(line => {
-      if (!line.priceSuggested) return line;
-      const product = products.find(item => item.id === Number(line.productId));
-      const price = next === "purchase" ? product?.purchase_price : product?.sale_price;
-      return { ...line, price: displayPrice(price) };
-    }));
   };
   const chooseCounterparty = (value: string) => {
     setCounterparty(value);
@@ -470,7 +504,7 @@ export function InvoicesPage() {
         if (online && accessState.canUse("sync")) void syncService.sync().catch(() => undefined);
       }
       setReviewOpen(false); setSuccessInvoice(invoice); setQuoteId(undefined);
-      localStorage.removeItem(draftKey); setHasDraft(false);
+      await draft.clearDraft();
       setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
       resetValidationFeedback();
       await load();
@@ -497,25 +531,11 @@ export function InvoicesPage() {
     setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
     setError(null); setErrorCode(null);
     resetValidationFeedback();
+    void draft.clearDraft();
   };
-  const actor = accessState.user();
-  const draftKey = `invoice-draft:${actor?.id}:${actor?.store_id}`;
-  const [hasDraft, setHasDraft] = useState(() => Boolean(localStorage.getItem(draftKey)));
   const saveDraft = () => {
-    try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() }));
-      setHasDraft(true); toast.success("پیش‌نویس روی دستگاه ذخیره شد.");
-    } catch { toast.error("ذخیرهٔ پیش‌نویس روی دستگاه ممکن نشد."); }
-  };
-  const restoreDraft = () => {
-    try {
-      const draft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
-      if (!draft || !Array.isArray(draft.lines) || !(draft.type === "sale" ? canSale : canPurchase)) throw new Error();
-      setTitle(draft.title); setSelectedType(draft.type); setCounterparty(draft.counterparty); setCounterpartyId(draft.counterpartyId);
-      if (typeof draft.invoiceDate === "string" && parseJalaliDate(draft.invoiceDate)) setInvoiceDate(draft.invoiceDate);
-      setLines(draftLinesForCurrentUnit(draft.lines, draft.priceUnit)); setCollapsedLines({}); setQuoteId(draft.quoteId);
-      resetValidationFeedback();
-    } catch { toast.error("پیش‌نویس قابل بازکردن نیست."); }
+    void draft.flushSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() })
+      .then(() => toast.success("پیش‌نویس روی دستگاه ذخیره شد."));
   };
   const openQuote = (quote: Invoice) => {
     setTab("create");
@@ -534,35 +554,21 @@ export function InvoicesPage() {
   const canManageCounterparties = online && accessState.hasStorePermission("counterparties.manage");
 
   useEffect(() => {
+    if (!draft.ready) return;
     const contextual = getContextualReturn();
     if (!contextual || contextual.entityType !== "counterparty" || contextual.createdEntityId == null) return;
-    try {
-      const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
-      if (saved && Array.isArray(saved.lines)) {
-        setTitle(saved.title ?? "");
-        if (typeof saved.invoiceDate === "string" && parseJalaliDate(saved.invoiceDate)) setInvoiceDate(saved.invoiceDate);
-        if (saved.type === "sale" ? canSale : canPurchase) setSelectedType(saved.type);
-        setLines(draftLinesForCurrentUnit(saved.lines, saved.priceUnit));
-        setCollapsedLines({});
-        setQuoteId(saved.quoteId ?? null);
-        setAttemptedMode(null);
-        setTouchedFields({});
-      }
-    } catch {
-      // Ignore malformed draft
-    }
     setCounterpartyId(contextual.createdEntityId);
     if (contextual.createdEntityName) setCounterparty(contextual.createdEntityName);
     clearContextualReturn();
-  }, [canPurchase, canSale, draftKey]);
+  }, [canPurchase, canSale, draft.ready]);
+
+  useEffect(() => {
+    if (!canEdit || !draft.ready || !dirty) return;
+    draft.scheduleSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
+  }, [canEdit, draft.ready, dirty, type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, draft.scheduleSave]);
 
   const startAddCounterparty = () => {
-    try {
-      localStorage.setItem(draftKey, JSON.stringify({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() }));
-      setHasDraft(true);
-    } catch {
-      // Ignore storage failure
-    }
+    void draft.flushSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
     setContextualReturn({
       entityType: "counterparty",
       returnTo: "/tools/invoices",
@@ -579,7 +585,7 @@ export function InvoicesPage() {
   const showDateError = Boolean(dateError) && (attemptedMode !== null || touchedFields.date === true);
 
   return <Box dir="rtl" className="invoice-page mx-auto w-full">
-    <Heading as="h1" className="invoice-page-title">فاکتورها</Heading>
+    <PageGuide section="ابزارها" sectionTo="/tools" title="فاکتورها" description="فاکتور خرید یا فروش را با پیش‌نویس پایدار تکمیل، ثبت و پیگیری کنید." icon={FileTextIcon} helpTopic="invoices" />
     {!canPurchase && !canSale ? <Card><Heading size="4">فاکتورهای تاریخی</Heading><Text as="p" mt="2">ثبت فاکتور در طرح یا نقش فعلی فعال نیست؛ سوابق قبلی برای مشاهده باقی می‌مانند.</Text>
       {canView && canPost && access.status === "active" && !accessState.canUse("invoices.sale") && !accessState.canUse("invoices.purchase") &&
         <Button type="button" variant="soft" mt="2" onClick={() => notifySubscriptionRestriction(new Error("CAPABILITY_REQUIRED:invoices.sale"))}>بررسی دسترسی فاکتور فروش</Button>}
@@ -951,8 +957,7 @@ export function InvoicesPage() {
             {canPost && quoteId == null && <Button type="button" variant="soft" className="invoice-archive-action" disabled={busy} onClick={() => { if (prepareAction("archive")) void commit(true); }}><Database aria-hidden="true" /> بایگانی محلی بدون تغییر موجودی</Button>}
           </div>
           <div className="invoice-summary-actions invoice-summary-footer">
-            <Button type="button" variant="soft" className={`invoice-draft-save${hasDraft ? "" : " invoice-draft-save-solo"}`} onClick={saveDraft}><Save aria-hidden="true" /> ذخیره برای ادامه بعداً</Button>
-            {hasDraft && <Button type="button" variant="soft" className="invoice-draft-restore" onClick={restoreDraft}><RotateCcw aria-hidden="true" /> بازکردن پیش‌نویس</Button>}
+            <Button type="button" variant="soft" className={`invoice-draft-save${draft.hasDraft ? "" : " invoice-draft-save-solo"}`} onClick={saveDraft}><Save aria-hidden="true" /> ذخیره برای ادامه بعداً</Button>
             <Button type="button" variant="soft" className="invoice-cancel-action" onClick={resetDraft}><X aria-hidden="true" /> انصراف</Button>
           </div>
         </Card></aside>

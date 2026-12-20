@@ -27,6 +27,7 @@ export function usePersistentDraft<T>({
 }: UsePersistentDraftOptions<T>) {
   const [hasDraft, setHasDraft] = useState(false);
   const [restored, setRestored] = useState(false);
+  const [ready, setReady] = useState(false);
 
   const scope = enabled ? currentDraftScope(formType, recordId) : null;
   const draftKey = scope ? makeDraftKey(scope) : null;
@@ -45,24 +46,28 @@ export function usePersistentDraft<T>({
     if (!enabled || !scope || !draftKey) return;
     let active = true;
 
-    void formDraftService.load<T>(scope).then((record) => {
-      if (!active || !record) return;
-      if (record.schemaVersion > schemaVersion) {
-        // Never silently delete a draft written by a newer app schema.
-        return;
-      }
-      let payload: T | null = record.payload;
-      if (record.schemaVersion < schemaVersion && migrateRef.current) {
-        payload = migrateRef.current(record.payload, record.schemaVersion);
-      }
-      if (!payload || !isMeaningfulRef.current(payload)) return;
+    void formDraftService.load<T>(scope)
+      .then((record) => {
+        if (!active || !record) return;
+        if (record.schemaVersion > schemaVersion) {
+          // Never silently delete a draft written by a newer app schema.
+          return;
+        }
+        let payload: T | null = record.payload;
+        if (record.schemaVersion < schemaVersion && migrateRef.current) {
+          payload = migrateRef.current(record.payload, record.schemaVersion);
+        }
+        if (!payload || !isMeaningfulRef.current(payload)) return;
 
-      lastSavedAtRef.current = record.updatedAt;
-      setHasDraft(true);
-      setRestored(true);
-      onRestoreRef.current(payload);
-      notifyToast.info("اطلاعات ثبت‌نشده بازیابی شد");
-    });
+        lastSavedAtRef.current = record.updatedAt;
+        setHasDraft(true);
+        setRestored(true);
+        onRestoreRef.current(payload);
+        notifyToast.info("اطلاعات ثبت‌نشده بازیابی شد");
+      })
+      .finally(() => {
+        if (active) setReady(true);
+      });
 
     const unsubscribe = formDraftService.subscribeCrossTab(draftKey, (ev) => {
       if (ev.type === "cleared") {
@@ -160,6 +165,7 @@ export function usePersistentDraft<T>({
   return {
     hasDraft,
     restored,
+    ready,
     scheduleSave,
     flushSave,
     clearDraft,

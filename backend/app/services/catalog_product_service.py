@@ -28,19 +28,6 @@ def _record_inventory_change(db: Session, item: InventoryItem) -> None:
     )
 
 
-def _record_inventory_delete(db: Session, item: InventoryItem) -> None:
-    db.add(
-        SyncChange(
-            store_id=item.store_id,
-            user_id=item.user_id,
-            entity="product",
-            entity_id=item.id,
-            operation="DELETE",
-            payload=None,
-        )
-    )
-
-
 def _reconcile_catalog_assignments(db: Session, product: CatalogProduct) -> None:
     # Serialize assignment reconciliation for this definition. The store-level
     # unique constraint remains the final concurrency guard.
@@ -435,18 +422,35 @@ def permanently_delete_catalog_product(
         )
     )
     uploaded_images = {
-        value
-        for value in [product.image_url, *(item.image_url for item in inventory_items)]
+        value for value in [product.image_url]
         if value and value.startswith("/uploads/")
     }
 
     try:
-        # Explicit deletes are intentional: InventoryItem.transactions uses
-        # its existing ORM delete-orphan cascade, while one durable sync
-        # tombstone is recorded for every affected user inventory row.
+        # A platform catalog definition is global reference data, but adopted
+        # inventory and invoice history belong to each customer store. Detach
+        # every adopted row onto its own private snapshot before deleting the
+        # shared definition; never erase customer business data as a side
+        # effect of an administrator catalog action.
         for item in inventory_items:
-            _record_inventory_delete(db, item)
-            db.delete(item)
+            private_snapshot = CatalogProduct(
+                industry_id=product.industry_id,
+                name=product.name,
+                description=product.description,
+                brand=product.brand,
+                image_url=item.image_url or product.image_url,
+                is_packaged=product.is_packaged,
+                pack_size=product.pack_size,
+                is_shared=False,
+                is_active=True,
+            )
+            db.add(private_snapshot)
+            db.flush()
+            item.catalog_product = private_snapshot
+            item.is_catalog_backed = False
+            item.version = (item.version or 1) + 1
+            db.flush()
+            _record_inventory_change(db, item)
 
         db.flush()
         record_admin_action(
@@ -456,7 +460,7 @@ def permanently_delete_catalog_product(
             metadata={
                 "catalog_product_id": product.id,
                 "name": product.name,
-                "inventory_items_deleted": len(inventory_items),
+                "inventory_items_preserved": len(inventory_items),
             },
         )
         repository.permanently_delete_catalog_product(db, product)
