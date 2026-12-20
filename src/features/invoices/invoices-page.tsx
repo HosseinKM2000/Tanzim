@@ -47,6 +47,7 @@ import { refreshInvoiceHistory } from "./invoice-history";
 import { invoiceOutput } from "./invoice-output";
 import { invoiceSerial, nextInvoiceNumber, todayInvoiceDate, toPersianDigits } from "./invoice-number";
 import { draftLinesForCurrentUnit } from "./invoice-draft";
+import { convertPriceForUnit, productPackSize } from "./invoice-line-pricing";
 import { parseInvoicePrice, validateInvoiceDraft, type InvoiceIssueKey, type InvoiceLineField, type InvoiceValidationMode } from "./invoice-validation";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
@@ -397,6 +398,15 @@ export function InvoicesPage() {
     || "بدون طرف حساب";
 
   const updateLine = (index: number, patch: Partial<DraftLine>) => setLines((current) => current.map((line, position) => position === index ? { ...line, ...patch } : line));
+  const changeUnit = (index: number, nextUnit: DraftLine["unit"]) => setLines((current) => current.map((line, position) => {
+    if (position !== index || line.unit === nextUnit) return line;
+    const product = products.find((item) => item.id === Number(line.productId));
+    return {
+      ...line,
+      unit: nextUnit,
+      price: convertPriceForUnit(line.price, line.unit, nextUnit, productPackSize(product)),
+    };
+  }));
   const toggleLineCollapsed = (index: number) => setCollapsedLines((current) => ({ ...current, [index]: !current[index] }));
   const removeLine = (index: number) => {
     setLines((current) => current.filter((_, position) => position !== index));
@@ -413,12 +423,23 @@ export function InvoicesPage() {
   };
   const selectProduct = (index: number, value: string) => {
     const product = products.find((item) => item.id === Number(value));
-    const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
     const line = lines[index];
+    const previousProduct = products.find((item) => item.id === Number(line.productId));
+    const suggested = type === "purchase" ? product?.purchase_price : product?.sale_price;
+    const packSize = productPackSize(product);
+    const nextUnit: DraftLine["unit"] = line.unit === "pack" && packSize == null ? "unit" : line.unit;
     const useSuggestion = line.priceSuggested || line.price === "";
+    let price = line.price;
+    if (useSuggestion) {
+      price = displayPrice(suggested);
+      if (nextUnit === "pack") price = convertPriceForUnit(price, "unit", "pack", packSize);
+    } else if (nextUnit !== line.unit) {
+      price = convertPriceForUnit(line.price, line.unit, nextUnit, productPackSize(previousProduct));
+    }
     updateLine(index, {
       productId: value,
-      price: useSuggestion ? displayPrice(suggested) : line.price,
+      unit: nextUnit,
+      price,
       priceSuggested: Boolean(useSuggestion && suggested != null),
     });
   };
@@ -858,10 +879,10 @@ export function InvoicesPage() {
                       <span>واحد</span>
                       <SelectInput
                         value={line.unit}
-                        onValueChange={(value) => { updateLine(index, { unit: value as DraftLine["unit"] }); markTouched(touchedKey("unit")); }}
+                        onValueChange={(value) => { changeUnit(index, value as DraftLine["unit"]); markTouched(touchedKey("unit")); }}
                         options={[
                           { value: "unit", label: "عدد" },
-                          ...((!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? [{ value: "pack", label: "بسته" }] : []),
+                          ...((!product || line.unit === "pack" || productPackSize(product) != null) ? [{ value: "pack", label: "بسته" }] : []),
                         ]}
                         triggerProps={{
                           id: `invoice-line-${index}-unit`,
