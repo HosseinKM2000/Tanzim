@@ -118,7 +118,13 @@ export function ProductForm({
   // only removed by InventoryService after the metadata update succeeds.
   const stagedImages = useRef(new Set<string>());
   const imageRequest = useRef(0);
+  const imageProcessingRef = useRef(false);
   const [imageProcessing, setImageProcessing] = useState(false);
+
+  const setImageProcessingState = (processing: boolean) => {
+    imageProcessingRef.current = processing;
+    setImageProcessing(processing);
+  };
 
   useEffect(() => {
     let active = true;
@@ -257,7 +263,7 @@ export function ProductForm({
       const restoredImage = payload.values.image_url;
       if (isLocalImage(restoredImage)) {
         const request = ++imageRequest.current;
-        setImageProcessing(true);
+        setImageProcessingState(true);
         void (async () => {
           let exists: boolean;
           try {
@@ -276,7 +282,7 @@ export function ProductForm({
               "تصویر ذخیره‌شده در پیش‌نویس در دسترس نیست؛ لطفاً تصویر محصول را دوباره انتخاب کنید.",
             );
           }
-          setImageProcessing(false);
+          setImageProcessingState(false);
         })();
       }
     },
@@ -356,7 +362,7 @@ export function ProductForm({
     const previousPath = form.values.image_url;
 
     if (!file) {
-      setImageProcessing(false);
+      setImageProcessingState(false);
       form.setValue("image_url", null);
 
       if (previousPath && stagedImages.current.delete(previousPath)) {
@@ -366,7 +372,7 @@ export function ProductForm({
       return;
     }
 
-    setImageProcessing(true);
+    setImageProcessingState(true);
 
     try {
       const path = await imageService.save(file, { purpose: "product" });
@@ -395,7 +401,7 @@ export function ProductForm({
       }
     } finally {
       if (request === imageRequest.current) {
-        setImageProcessing(false);
+        setImageProcessingState(false);
       }
     }
   };
@@ -490,15 +496,16 @@ export function ProductForm({
       ? "ویرایش محصول"
       : "مشاهده محصول";
   const ModeIcon = mode === "create" ? PlusIcon : mode === "edit" ? Pencil2Icon : EyeOpenIcon;
+  const handleFormSubmit = () => {
+    if (submitting || imageProcessingRef.current) return;
+    form.submit();
+  };
 
   return (
     <Form
       isDirty={form.isDirty || imageProcessing}
       isSubmitting={submitting || imageProcessing}
-      onSubmit={preventEventHandler(() => {
-        if (submitting || imageProcessing) return;
-        form.submit();
-      })}
+      onSubmit={preventEventHandler(handleFormSubmit)}
     >
       <Box
         mt="6"

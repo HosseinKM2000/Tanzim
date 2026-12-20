@@ -2,8 +2,11 @@ import { Cross2Icon, ImageIcon, Pencil1Icon } from "@radix-ui/react-icons";
 
 import { Box, Button, Card, Flex, IconButton, Text } from "@radix-ui/themes";
 
-import { useRef } from "react";
+import { type DragEvent, type KeyboardEvent, useRef, useState } from "react";
 import productPlaceholder from "@/assets/product-placeholder.svg";
+
+const PRODUCT_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
+const PRODUCT_IMAGE_TYPES = new Set(PRODUCT_IMAGE_ACCEPT.split(","));
 
 type ProductImageUploadProps = {
   value?: string;
@@ -17,6 +20,7 @@ export function ProductImageUpload({
   onChange,
 }: ProductImageUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const openPicker = () => {
     if (disabled) return;
@@ -44,24 +48,68 @@ export function ProductImageUpload({
     onChange?.(null);
   };
 
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    if (disabled) return;
+
+    const file = event.dataTransfer.files?.[0] ?? null;
+    if (file && PRODUCT_IMAGE_TYPES.has(file.type)) {
+      handleFile(file);
+    }
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    openPicker();
+  };
+
+  const dropTargetProps = {
+    role: "button",
+    tabIndex: disabled ? -1 : 0,
+    "aria-disabled": disabled,
+    "aria-label": value ? "تغییر تصویر محصول" : "انتخاب تصویر محصول",
+    "data-dragging": isDragging || undefined,
+    onKeyDown: handleKeyDown,
+    onDragEnter: (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      if (!disabled) setIsDragging(true);
+    },
+    onDragOver: (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      if (!disabled) event.dataTransfer.dropEffect = "copy";
+    },
+    onDragLeave: (event: DragEvent<HTMLDivElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        setIsDragging(false);
+      }
+    },
+    onDrop: handleDrop,
+  };
+
   return (
     <Box dir="rtl">
       <input
         ref={inputRef}
         hidden
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/avif"
+        accept={PRODUCT_IMAGE_ACCEPT}
         disabled={disabled}
         onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
       />
 
       {!value ? (
         <Card
+          {...dropTargetProps}
           className={`
               rounded-3xl
               border-2
               border-dashed
               border-foreground/15
+              data-[dragging=true]:border-accent-9
+              data-[dragging=true]:bg-accent-3
               ${!disabled && "cursor-pointer hover:bg-foreground/5"}
             `}
           onClick={openPicker}
@@ -77,6 +125,8 @@ export function ProductImageUpload({
 
             <Text>تصویر محصول</Text>
 
+            {!disabled && <Text size="2" color="gray">تصویر را اینجا رها کنید یا از دستگاه انتخاب کنید</Text>}
+
             {!disabled && (
               <Button type="button" variant="soft">
                 انتخاب تصویر
@@ -85,7 +135,11 @@ export function ProductImageUpload({
           </Flex>
         </Card>
       ) : (
-        <Card className="overflow-hidden rounded-3xl">
+        <Card
+          {...dropTargetProps}
+          onClick={openPicker}
+          className="overflow-hidden rounded-3xl data-[dragging=true]:ring-2 data-[dragging=true]:ring-accent-9"
+        >
           <Box className="relative">
             <img
               src={value}
@@ -111,11 +165,11 @@ export function ProductImageUpload({
                       top-3
                     "
               >
-                <IconButton type="button" onClick={openPicker}>
+                <IconButton type="button" aria-label="تغییر تصویر" onClick={(event) => { event.stopPropagation(); openPicker(); }}>
                   <Pencil1Icon />
                 </IconButton>
 
-                <IconButton type="button" color="red" onClick={handleRemove}>
+                <IconButton type="button" color="red" aria-label="حذف تصویر" onClick={(event) => { event.stopPropagation(); handleRemove(); }}>
                   <Cross2Icon />
                 </IconButton>
               </Flex>
