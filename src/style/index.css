@@ -7496,7 +7496,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-summary-footer { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1.15fr) minmax(0, .72fr); }
 .invoice-summary-footer .rt-Button { color: var(--gray-12); background: color-mix(in srgb, var(--color-panel-solid) 72%, var(--gray-a2)); }
 .invoice-summary-footer .invoice-draft-save { border-color: var(--gray-a7) !important; }
-.invoice-summary-footer .invoice-draft-save-solo { grid-column: 1 / span 2; }
+.invoice-summary-footer .invoice-draft-share { color: var(--accent-11); border-color: var(--accent-a6) !important; background: var(--accent-a2); }
 .invoice-summary-footer .invoice-cancel-action { color: var(--gray-11); background: transparent; }
 .invoice-summary-footer .rt-Button:hover:not(:disabled) { border-color: var(--gray-a8) !important; background: var(--gray-a3); }
 .invoice-summary-footer .invoice-cancel-action:hover:not(:disabled) { color: var(--red-11); border-color: var(--red-a7) !important; background: var(--red-a2); }
@@ -7872,7 +7872,6 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .invoice-summary-actions { gap: .5rem; }
   .invoice-summary-actions .rt-Button { min-height: 3rem; padding: .4rem .5rem; gap: .35rem; font-size: .8rem; }
   .invoice-summary-footer { grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); }
-  .invoice-summary-footer .invoice-draft-save-solo,
   .invoice-summary-footer .invoice-cancel-action { grid-column: 1 / -1; }
   .invoice-history { gap: .8rem; margin-top: 1rem; padding: .35rem 0 calc(5.5rem + env(safe-area-inset-bottom)); overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
   .invoice-history::before { display: none; }

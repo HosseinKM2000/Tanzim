@@ -50,7 +50,7 @@ import { draftLinesForCurrentUnit } from "./invoice-draft";
 import { parseInvoicePrice, validateInvoiceDraft, type InvoiceIssueKey, type InvoiceLineField, type InvoiceValidationMode } from "./invoice-validation";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
-import { archiveInvoice, standaloneInvoice } from "./invoice-standalone";
+import { archiveInvoice, saveInvoiceDraft, standaloneInvoice } from "./invoice-standalone";
 import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
 import { canonicalToDisplay, formatMoney, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
@@ -79,7 +79,7 @@ const canonicalPrice = (value: string) => parseInvoicePrice(value);
 const currentInvoiceDate = () => formatJalaliDate(new Date());
 const canUseInvoiceOutput = (invoice: Invoice) => accessState.canUse(`invoices.${invoice.invoice_type}`)
   && accessState.hasStorePermission(invoice.invoice_type === "purchase" ? "products.purchase_price.view" : "products.sale_price.view")
-  && (["archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
+  && (["draft", "archived", "proforma", "accepted", "cancelled"].includes(invoice.status) || (invoice.status === "pending" && accessState.user()?.store_operating_mode === "solo"));
 
 function InvoiceLineImage({ product, name, onPreview }: { product?: Product; name: string; onPreview(): void }) {
   const imagePath = product?.image_url?.startsWith("local://")
@@ -225,6 +225,7 @@ export function InvoicesPage() {
   const [outputBusy, setOutputBusy] = useState<number | null>(null);
   const [highlightedLine, setHighlightedLine] = useState<number | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [shareDraftOpen, setShareDraftOpen] = useState(false);
   const [successInvoice, setSuccessInvoice] = useState<Invoice | null>(null);
   const [attemptedMode, setAttemptedMode] = useState<InvoiceValidationMode | null>(null);
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
@@ -263,6 +264,8 @@ export function InvoicesPage() {
       setTouchedFields({});
     },
   });
+  const draftReady = draft.ready;
+  const scheduleDraftSave = draft.scheduleSave;
 
   const load = async () => {
     try { await refreshInvoiceHistory(); } catch { /* local history remains available */ }
@@ -520,7 +523,7 @@ export function InvoicesPage() {
     catch (cause) { setError(userErrorMessage(cause, "ساخت سند انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }
     finally { setOutputBusy(null); }
   };
-  const exportDraft = async (action: "download" | "spreadsheet") => {
+  const exportDraft = async (action: "download" | "spreadsheet" | "share") => {
     if (!prepareAction("draft")) return;
     try { await runOutput(standaloneInvoice(documentInput, "draft"), action); }
     catch (cause) { setError(userErrorMessage(cause, "ساخت سند انجام نشد.")); }
@@ -533,9 +536,19 @@ export function InvoicesPage() {
     resetValidationFeedback();
     void draft.clearDraft();
   };
-  const saveDraft = () => {
-    void draft.flushSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() })
-      .then(() => toast.success("پیش‌نویس روی دستگاه ذخیره شد."));
+  const saveDraft = async () => {
+    if (!prepareAction("draft") || busy) return;
+    setBusy(true); setError(null); setErrorCode(null);
+    try {
+      const currentDraftId = quoteId != null && invoices.find((item) => item.id === quoteId)?.status === "draft" ? quoteId : undefined;
+      await saveInvoiceDraft(documentInput, currentDraftId);
+      await draft.clearDraft();
+      setQuoteId(undefined); setSelectedType(null); setTitle(""); setCounterparty(""); setCounterpartyId(null);
+      setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode(""); resetValidationFeedback();
+      await load(); setTab("history"); toast.success("فاکتور با وضعیت «پیش‌نویس» ذخیره شد.");
+    } catch (cause) {
+      setError(userErrorMessage(cause, "ذخیره پیش‌نویس انجام نشد.")); setErrorCode(diagnosticErrorCode(cause));
+    } finally { setBusy(false); }
   };
   const openQuote = (quote: Invoice) => {
     setTab("create");
@@ -554,18 +567,23 @@ export function InvoicesPage() {
   const canManageCounterparties = online && accessState.hasStorePermission("counterparties.manage");
 
   useEffect(() => {
-    if (!draft.ready) return;
+    if (!draftReady) return;
     const contextual = getContextualReturn();
     if (!contextual || contextual.entityType !== "counterparty" || contextual.createdEntityId == null) return;
-    setCounterpartyId(contextual.createdEntityId);
-    if (contextual.createdEntityName) setCounterparty(contextual.createdEntityName);
     clearContextualReturn();
-  }, [canPurchase, canSale, draft.ready]);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setCounterpartyId(contextual.createdEntityId!);
+      if (contextual.createdEntityName) setCounterparty(contextual.createdEntityName);
+    });
+    return () => { active = false; };
+  }, [draftReady]);
 
   useEffect(() => {
-    if (!canEdit || !draft.ready || !dirty) return;
-    draft.scheduleSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
-  }, [canEdit, draft.ready, dirty, type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, draft.scheduleSave]);
+    if (!canEdit || !draftReady || !dirty) return;
+    scheduleDraftSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
+  }, [canEdit, draftReady, dirty, type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, scheduleDraftSave]);
 
   const startAddCounterparty = () => {
     void draft.flushSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
@@ -957,7 +975,8 @@ export function InvoicesPage() {
             {canPost && quoteId == null && <Button type="button" variant="soft" className="invoice-archive-action" disabled={busy} onClick={() => { if (prepareAction("archive")) void commit(true); }}><Database aria-hidden="true" /> بایگانی محلی بدون تغییر موجودی</Button>}
           </div>
           <div className="invoice-summary-actions invoice-summary-footer">
-            <Button type="button" variant="soft" className={`invoice-draft-save${draft.hasDraft ? "" : " invoice-draft-save-solo"}`} onClick={saveDraft}><Save aria-hidden="true" /> ذخیره برای ادامه بعداً</Button>
+            <Button type="button" variant="soft" className="invoice-draft-save" disabled={busy} onClick={() => void saveDraft()}><Save aria-hidden="true" /> ذخیره برای ادامه بعداً</Button>
+            <Button type="button" variant="soft" className="invoice-draft-share" disabled={outputBusy !== null || busy} onClick={() => { if (prepareAction("draft")) setShareDraftOpen(true); }}><Share2 aria-hidden="true" /> اشتراک فاکتور</Button>
             <Button type="button" variant="soft" className="invoice-cancel-action" onClick={resetDraft}><X aria-hidden="true" /> انصراف</Button>
           </div>
         </Card></aside>
@@ -994,6 +1013,7 @@ export function InvoicesPage() {
         {title.trim() ? <div><dt>عنوان فاکتور</dt><dd>{title.trim()}</dd></div> : null}
       </dl>
     </div>} onConfirm={() => void commit()}/>
+    <ConfirmDialog open={shareDraftOpen} onOpenChange={setShareDraftOpen} title="اشتراک پیش‌نویس" description="این فاکتور هنوز ثبت نهایی نشده است. پیش‌نویس برای مشتری ارسال شود؟" confirmLabel="اشتراک پیش‌نویس" loading={outputBusy !== null} onConfirm={() => { setShareDraftOpen(false); void exportDraft("share"); }}/>
     <ProductImageDialog product={previewProduct} onOpenChange={(open) => { if (!open) setPreviewProduct(null); }} />
     <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center"><Button variant="soft" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "spreadsheet")}>اکسل</Button><Button variant="soft" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="gray" className="w-full">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>
   </Box>;
@@ -1046,6 +1066,7 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
     </div>
     {(mayOutput || mayCancel) ? <div className="invoice-history-actions">
       {mayOutput ? <>{invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}<Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}>اکسل</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>{invoice.status === "accepted" && <Button type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}>لینک مشتری (۷ روز)</Button>}</> : null}
+      {invoice.status === "draft" && mayOutput && <Button type="button" onClick={() => onQuote(invoice)}>ادامه ویرایش</Button>}
       {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button type="button" onClick={() => onQuote(invoice)}>بازبینی برای اعمال موجودی</Button>}
       {mayCancel ? (
         <Button
