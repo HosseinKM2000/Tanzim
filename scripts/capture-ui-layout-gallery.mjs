@@ -90,7 +90,7 @@ async function seedIsolatedAdmin(page) {
 }
 
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-const appUrl = process.env.GALLERY_APP_URL ?? "http://127.0.0.1:5173";
+const appUrl = process.env.GALLERY_APP_URL ?? "http://127.0.0.1:4173";
 const routeFilter = process.env.GALLERY_ROUTE;
 const browser = await chromium.launch();
 

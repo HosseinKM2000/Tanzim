@@ -572,7 +572,7 @@ constraintهای مهم شامل uniqueness نام دسته در user، uniquene
 - `SYSTEM_ADMIN_PASSWORD`: فقط برای bootstrap مدیر دائمی و سپس باید از environment حذف شود.
 - `VITE_API_URL`: آدرس API فرانت، پیش‌فرض `http://localhost:8000/api`.
 
-راه‌اندازی محلی استاندارد: PostgreSQL با Docker Compose، migration با `alembic upgrade head`، bootstrap مدیر، سپس Uvicorn روی 8000 و Vite روی 5173. `run-dev.bat` این مسیر را برای Windows هماهنگ می‌کند. startup بک‌اند فقط readiness دیتابیس را می‌سنجد و در نبود دیتابیس fail-fast است.
+راه‌اندازی محلی استاندارد: PostgreSQL با Docker Compose، migration با `alembic upgrade head`، bootstrap مدیر، سپس Uvicorn روی 8000 و Vite روی پورت ثابت 4173. این پورت نباید خودکار یا با متغیر محیطی تغییر کند، چون مبدأ ثابت مرورگر برای حفظ نشست ورود و داده‌های محلی لازم است. `run-dev.bat` این مسیر را برای Windows هماهنگ می‌کند. startup بک‌اند فقط readiness دیتابیس را می‌سنجد و در نبود دیتابیس fail-fast است.
 
 ## 25. نقشه کد برای ادامه توسعه
 

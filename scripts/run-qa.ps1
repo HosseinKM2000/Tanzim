@@ -54,13 +54,13 @@ function Test-LocalPort([int]$port) {
 
 function Test-RunningQaStack {
     try {
-        $module = (Invoke-WebRequest -Uri 'http://localhost:5174/src/shared/api/client.ts' -UseBasicParsing -TimeoutSec 5).Content
+        $module = (Invoke-WebRequest -Uri 'http://localhost:4173/src/shared/api/client.ts' -UseBasicParsing -TimeoutSec 5).Content
         if ($module -notmatch '"VITE_API_URL"\s*:\s*"/api"' -or
             $module -notmatch '"VITE_DEV_API_PROXY_TARGET"\s*:\s*"http://127\.0\.0\.1:8021"') {
             return $false
         }
         $backend = Invoke-RestMethod -Uri 'http://127.0.0.1:8021/api/health' -TimeoutSec 5
-        $frontend = Invoke-RestMethod -Uri 'http://localhost:5174/api/health' -TimeoutSec 5
+        $frontend = Invoke-RestMethod -Uri 'http://localhost:4173/api/health' -TimeoutSec 5
         return $backend.status -eq 'ok' -and $backend.database -eq 'connected' -and
             $frontend.status -eq 'ok' -and $frontend.database -eq 'connected' -and
             $frontend.schema_version -eq $backend.schema_version
@@ -150,8 +150,6 @@ $env:TAXONOMY_VERSION_OVERRIDE = 'scb-2026-11-20-v2-proposed-qa'
 $env:QA_SEED_PASSWORDS_FILE = $passwordsPath
 $env:SYSTEM_ADMIN_PASSWORD = $adminPassword
 $env:TANZIM_BACKEND_PORT = '8021'
-$env:TANZIM_FRONTEND_PORT = '5174'
-$env:TANZIM_FRONTEND_STRICT_PORT = 'true'
 $env:VITE_API_URL = '/api'
 $env:VITE_DEV_API_PROXY_TARGET = 'http://127.0.0.1:8021'
 
@@ -199,15 +197,15 @@ if ($VerifyOnly) {
     exit 0
 }
 
-$frontendBusy = Test-LocalPort 5174
+$frontendBusy = Test-LocalPort 4173
 $backendBusy = Test-LocalPort 8021
 if ($frontendBusy -or $backendBusy) {
     if ($frontendBusy -and $backendBusy -and (Test-RunningQaStack) -and (Test-RunningQaBackend)) {
-        Write-Output 'The verified QA frontend and backend are already running at http://localhost:5174/auth/login.'
+        Write-Output 'The verified QA frontend and backend are already running at http://localhost:4173/auth/login.'
         exit 0
     }
     if (-not $frontendBusy -and $backendBusy -and (Test-RunningQaBackend)) {
-        Write-Output 'The verified QA backend is already running. Starting only the QA frontend at http://localhost:5174/auth/login.'
+        Write-Output 'The verified QA backend is already running. Starting only the QA frontend at http://localhost:4173/auth/login.'
         Push-Location $root
         try {
             & npm.cmd run dev
@@ -216,11 +214,11 @@ if ($frontendBusy -or $backendBusy) {
             Pop-Location
         }
     }
-    throw 'Port 5174 or 8021 is occupied by a different or incomplete stack. Stop that local process and rerun the QA launcher; no process was replaced.'
+    throw 'Port 4173 or 8021 is occupied by a different or incomplete stack. Stop that local process and rerun the QA launcher; no process was replaced.'
 }
 
 Write-Output 'Starting local QA from its persistent volume. Press Ctrl+C to stop the app services; data is retained.'
-Write-Output 'Frontend: http://localhost:5174/auth/login'
+Write-Output 'Frontend: http://localhost:4173/auth/login'
 Write-Output 'Backend:  http://127.0.0.1:8021/api'
 Push-Location $root
 try {
