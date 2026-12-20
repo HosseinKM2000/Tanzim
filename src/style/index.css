@@ -8711,36 +8711,36 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
       "description"
       "total"
       "delete";
-    gap: .7rem;
+    gap: .62rem;
     min-height: 0;
-    padding: .78rem;
-    border-radius: 18px !important;
+    padding: .68rem;
+    border-radius: 16px !important;
   }
   .invoice-products-panel .invoice-line-top,
   .invoice-products-panel .invoice-line-bottom { display: contents; }
   .invoice-products-panel .invoice-line-index {
     position: absolute;
     z-index: 2;
-    top: 1.32rem;
-    inset-inline-start: 1.32rem;
+    top: 1.08rem;
+    inset-inline-start: 1.08rem;
     grid-area: auto;
     width: auto;
-    height: 1.75rem;
+    height: 1.7rem;
     align-self: auto;
     justify-self: auto;
-    padding: 0 .55rem;
+    padding: 0 .5rem;
     border-radius: 9px;
     background: color-mix(in srgb, var(--color-panel-solid) 88%, var(--violet-3));
     box-shadow: 0 4px 12px -8px var(--violet-10);
-    font-size: .74rem;
+    font-size: .72rem;
   }
   .invoice-products-panel .invoice-line-top .invoice-line-collapse {
     position: absolute;
     z-index: 2;
-    top: 1.32rem;
-    inset-inline-end: 1.32rem;
-    width: 2rem;
-    height: 2rem;
+    top: 1.08rem;
+    inset-inline-end: 1.08rem;
+    width: 1.95rem;
+    height: 1.95rem;
     border-radius: 9px;
     background: color-mix(in srgb, var(--color-panel-solid) 88%, var(--violet-3));
     box-shadow: 0 4px 12px -8px var(--violet-10);
@@ -8750,14 +8750,14 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
   .invoice-products-panel .invoice-line-divider { display: none; }
   .invoice-products-panel .invoice-line-media {
     width: 100%;
-    height: auto;
-    min-height: 0;
-    aspect-ratio: 16 / 10;
+    height: 4.25rem;
+    min-height: 4.25rem;
+    aspect-ratio: auto;
     align-self: stretch;
     justify-self: stretch;
-    border-radius: 14px;
+    border-radius: 12px;
   }
-  .invoice-products-panel .invoice-line-media > svg { width: 3rem; height: 3rem; }
+  .invoice-products-panel .invoice-line-media > svg { width: 1.5rem; height: 1.5rem; }
   .invoice-products-panel .invoice-line-delete {
     width: 100%;
     height: 2.85rem;
@@ -8797,19 +8797,23 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 
 @container invoice-products (max-width: 24rem) {
   .invoice-products-panel .invoice-line {
-    gap: .6rem;
-    padding: .7rem;
+    gap: .52rem;
+    padding: .58rem;
   }
   .invoice-products-panel .invoice-line-index {
-    top: 1.22rem;
-    inset-inline-start: 1.22rem;
-    height: 1.65rem;
-    padding: 0 .42rem;
-    font-size: .72rem;
+    top: .96rem;
+    inset-inline-start: .96rem;
+    height: 1.6rem;
+    padding: 0 .38rem;
+    font-size: .68rem;
+  }
+  .invoice-products-panel .invoice-line-media {
+    height: 4rem;
+    min-height: 4rem;
   }
   .invoice-products-panel .invoice-line-delete { width: 100%; height: 2.75rem; }
   .invoice-products-panel .invoice-line .invoice-stepper { grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem; }
-  .invoice-products-panel .invoice-line-top .invoice-line-collapse { top: 1.22rem; inset-inline-end: 1.22rem; width: 1.85rem; height: 1.85rem; }
+  .invoice-products-panel .invoice-line-top .invoice-line-collapse { top: .96rem; inset-inline-end: .96rem; width: 1.8rem; height: 1.8rem; }
   .invoice-products-panel .invoice-line[data-collapsed="true"] { padding: .55rem .6rem; }
   .invoice-products-panel .invoice-line-collapsed-index { height: 1.55rem; padding: 0 .38rem; font-size: .66rem; }
   .invoice-products-panel .invoice-line-collapsed .invoice-line-collapse { width: 1.85rem; height: 1.85rem; }

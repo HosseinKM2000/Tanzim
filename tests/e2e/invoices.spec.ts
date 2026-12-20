@@ -192,6 +192,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
       const toggle = box(".invoice-line-collapse");
       return {
         mediaMatchesFieldsWidth: Math.abs(media.width - product.width) <= 1 && Math.abs(media.left - product.left) <= 1 && Math.abs(media.right - product.right) <= 1,
+        mediaCompactHeight: media.height <= 72 && media.height < media.width / 3,
         mediaAboveAllFields: media.bottom <= product.top + 1 && media.bottom <= box(".invoice-line-quantity-group").top + 1,
         indexBadgeOnImageTopRight: index.width < media.width / 3 && index.top >= media.top && index.bottom <= media.bottom
           && index.right <= media.right + 1 && media.right - index.right <= 16 && media.right - index.left < media.width / 2,
@@ -205,6 +206,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
     });
     expect(stackedCard).toEqual({
       mediaMatchesFieldsWidth: true,
+      mediaCompactHeight: true,
       mediaAboveAllFields: true,
       indexBadgeOnImageTopRight: true,
       collapseToggleOnImageTopLeft: true,
