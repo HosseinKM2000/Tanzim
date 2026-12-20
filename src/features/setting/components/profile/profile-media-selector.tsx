@@ -80,7 +80,7 @@ export function ProfileMediaSelector() {
         <Box className="min-w-0 flex-1 text-center sm:text-right">
           <Text as="div" size="4" weight="bold">تصویر پروفایل</Text>
           <Text as="div" size="2" color="gray" mt="1">
-            کاملاً محلی و آفلاین؛ تصاویر بزرگ‌تر از {(IMAGE_LIMITS.profile.maxInputSize / 1024 / 1024).toLocaleString("fa-IR")} مگابایت ابتدا فشرده می‌شوند
+            کاملاً محلی و آفلاین؛ حداکثر حجم تصویر {(IMAGE_LIMITS.profile.maxInputSize / 1024 / 1024).toLocaleString("fa-IR")} مگابایت است
           </Text>
           <Flex gap="2" mt="3" wrap="wrap" justify={{ initial: "center", sm: "start" }}>
             <Button type="button" variant="soft" loading={busy} onClick={() => inputRef.current?.click()}>
