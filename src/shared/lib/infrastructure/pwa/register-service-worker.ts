@@ -6,8 +6,53 @@ export type ServiceWorkerLifecycle = {
   onRegistered?(registration: ServiceWorkerRegistration): void;
 };
 
+const OWNED_CACHE_PREFIX = "tanzim-app-";
+const DEV_CLEANUP_RELOAD_KEY = "tanzim-dev-sw-cleanup-v1";
+
+export async function clearStaleDevelopmentServiceWorkerState() {
+  if (!("serviceWorker" in navigator)) return false;
+
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  const registrations = await navigator.serviceWorker.getRegistrations();
+  const ownedWorkerUrl = new URL("sw.js", window.location.origin + import.meta.env.BASE_URL).href;
+  await Promise.all(
+    registrations
+      .filter((registration) => [
+        registration.active,
+        registration.waiting,
+        registration.installing,
+      ].some((worker) => worker?.scriptURL === ownedWorkerUrl))
+      .map((registration) => registration.unregister()),
+  );
+
+  if (typeof caches !== "undefined") {
+    const cacheNames = await caches.keys();
+    await Promise.all(
+      cacheNames
+        .filter((name) => name.startsWith(OWNED_CACHE_PREFIX))
+        .map((name) => caches.delete(name)),
+    );
+  }
+
+  return hadController;
+}
+
 export function registerServiceWorker(lifecycle: ServiceWorkerLifecycle = {}) {
-  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+  if (!import.meta.env.PROD) {
+    void clearStaleDevelopmentServiceWorkerState().then((hadController) => {
+      if (!hadController) {
+        sessionStorage.removeItem(DEV_CLEANUP_RELOAD_KEY);
+        return;
+      }
+      if (sessionStorage.getItem(DEV_CLEANUP_RELOAD_KEY) === "done") return;
+      sessionStorage.setItem(DEV_CLEANUP_RELOAD_KEY, "done");
+      window.location.reload();
+    }).catch(() => {
+      // Development must remain usable even when browser storage is blocked.
+    });
+    return;
+  }
+  if (!("serviceWorker" in navigator)) return;
 
   window.addEventListener("load", () => {
     const base = new URL(import.meta.env.BASE_URL, window.location.origin);
