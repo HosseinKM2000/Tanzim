@@ -49,8 +49,7 @@ describe("product image upload", () => {
     fireEvent.change(input, { target: { files: [replacement] } });
     expect(onChange).toHaveBeenCalledWith(replacement);
 
-    const buttons = screen.getAllByRole("button");
-    fireEvent.click(buttons[1]);
+    fireEvent.click(screen.getByRole("button", { name: "حذف تصویر" }));
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
@@ -59,7 +58,9 @@ describe("product image upload", () => {
     const view = renderUpload({ value: "blob:preview", disabled: true, onChange });
     const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
     expect(input).toBeDisabled();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "تغییر تصویر محصول" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "تغییر تصویر" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "حذف تصویر" })).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
   });
 });

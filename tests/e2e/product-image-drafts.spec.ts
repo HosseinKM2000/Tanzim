@@ -7,9 +7,12 @@ const png = Buffer.from(
   "base64",
 );
 
-async function seedOfflineUser(page: Page) {
-  await page.addInitScript(() => {
-    Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => false });
+async function seedProductUser(page: Page, options: { offline?: boolean } = {}) {
+  const { offline = true } = options;
+  await page.addInitScript((simulateOffline) => {
+    if (simulateOffline) {
+      Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => false });
+    }
     const now = new Date().toISOString();
     const storePermissions = [
       "products.view", "products.create", "products.edit", "products.delete",
@@ -35,7 +38,7 @@ async function seedOfflineUser(page: Page) {
       capabilities: { "inventory.read": true, "inventory.write": true },
       limits: { inventory_items: null },
     }));
-  });
+  }, offline);
   await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/auth/me") {
@@ -112,6 +115,24 @@ async function removeOpfsFile(page: Page, name: string) {
   }, name);
 }
 
+async function draftKeys(page: Page) {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tanzim-db-v2");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = database.transaction(["formDrafts"], "readonly");
+    const keys = await new Promise<string[]>((resolve, reject) => {
+      const request = transaction.objectStore("formDrafts").getAllKeys();
+      request.onsuccess = () => resolve(request.result as string[]);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return keys;
+  });
+}
+
 async function draftImagePaths(page: Page) {
   return page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -169,7 +190,7 @@ async function waitForStagedDraftImage(page: Page) {
 }
 
 test("create draft keeps its staged image across reload and saves it", async ({ page }) => {
-  await seedOfflineUser(page);
+  await seedProductUser(page);
   await seedProduct(page);
   await page.goto("/inventory/add");
   const nameInput = page.locator('input[name="custom_label"]');
@@ -194,27 +215,61 @@ test("create draft keeps its staged image across reload and saves it", async ({ 
   expect(await opfsFiles(page)).toEqual([name]);
 });
 
-test("edit draft keeps its staged image across reload and saves it", async ({ page }) => {
-  await seedOfflineUser(page);
+test("edit clears a legacy draft and never restores or persists unsaved edits and images", async ({ page }) => {
+  await seedProductUser(page);
   await seedProduct(page);
+  await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tanzim-db-v2");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = database.transaction(["formDrafts"], "readwrite");
+    transaction.objectStore("formDrafts").put({
+      draftKey: "7111:7111:product_edit:8101",
+      userId: 7111, storeId: 7111, formType: "product_edit", recordId: "8101",
+      schemaVersion: 1,
+      payload: {
+        values: {
+          id: 8101, custom_label: "ویرایش ذخیره‌نشده قدیمی",
+          image_url: "local://legacy-edit.webp",
+        },
+        displaySalePrice: "", displayPurchasePrice: "", pendingBarcodes: [], activeTab: "main",
+      },
+      updatedAt: Date.now(),
+    });
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  });
+
   await page.goto("/inventory/edit?id=8101");
+  const name = page.locator('input[name="custom_label"]');
+  await expect(name).toHaveValue("کالای آزمایشی");
+  await expect(page.locator('img[alt="تصویر محصول"]')).toHaveCount(0);
+  await expect(page.getByText("اطلاعات ثبت‌نشده بازیابی شد", { exact: true })).toHaveCount(0);
+  await expect.poll(() => draftKeys(page)).toEqual([]);
 
-  const { name, localPath } = await waitForStagedDraftImage(page);
-  await page.reload();
-
-  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "اطلاعات ثبت‌نشده بازیابی شد" })).toBeVisible();
+  await name.fill("ویرایش ثبت‌نشده");
+  const input = page.locator('input[type="file"]');
+  await input.setInputFiles({ name: "عکس محصول.png", mimeType: "image/png", buffer: png });
   await expect(page.locator('img[alt="تصویر محصول"]')).toHaveAttribute("src", /^blob:/);
-  expect(await opfsFiles(page)).toEqual([name]);
+  expect(await opfsFiles(page)).toHaveLength(1);
+  await page.waitForTimeout(500);
+  expect(await draftKeys(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "ثبت تغییرات" }).click();
-  await page.waitForURL(/\/inventory\/list$/);
-
-  const saved = (await readProducts(page)).find((product) => product.id === 8101);
-  expect(saved?.image_url).toBe(localPath);
+  await page.reload();
+  await expect(name).toHaveValue("کالای آزمایشی");
+  await expect(page.locator('img[alt="تصویر محصول"]')).toHaveCount(0);
+  await expect(page.getByText("انتخاب تصویر", { exact: true })).toBeVisible();
+  await expect(page.getByText("اطلاعات ثبت‌نشده بازیابی شد", { exact: true })).toHaveCount(0);
+  await expect.poll(async () => (await opfsFiles(page)).length).toBe(0);
 });
 
 test("restored draft with a missing image clears it and still submits", async ({ page }) => {
-  await seedOfflineUser(page);
+  await seedProductUser(page);
   await seedProduct(page);
   await page.goto("/inventory/add");
   await page.locator('input[name="custom_label"]').fill("پیش‌نویس بدون تصویر");
@@ -239,7 +294,7 @@ test("restored draft with a missing image clears it and still submits", async ({
 });
 
 test("submitting waits while the selected image is still processing", async ({ page }) => {
-  await seedOfflineUser(page);
+  await seedProductUser(page);
   await seedProduct(page);
   await page.goto("/inventory/add");
   await page.locator('input[name="custom_label"]').fill("محصول عجله‌ای");
@@ -272,7 +327,7 @@ test("submitting waits while the selected image is still processing", async ({ p
 });
 
 test("an oversized product image is rejected without reloading the form", async ({ page }) => {
-  await seedOfflineUser(page);
+  await seedProductUser(page);
   await seedProduct(page);
   await page.goto("/inventory/add");
   await page.locator('input[name="custom_label"]').fill("محصول با تصویر بزرگ");
@@ -295,4 +350,87 @@ test("an oversized product image is rejected without reloading the form", async 
     (window as typeof window & { __imageFormLifetime?: string }).__imageFormLifetime,
   )).toBe("alive");
   expect(await opfsFiles(page)).toEqual([]);
+});
+
+async function gotoWithStartupVerification(page: Page, path: string) {
+  const startupMe = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/auth/me" && response.status() === 200,
+  );
+  const startupPlans = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/plans/current" && response.status() === 200,
+  );
+  await page.goto(path);
+  await Promise.all([startupMe, startupPlans]);
+}
+
+async function waitForFocusVerification(page: Page) {
+  const focusMe = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/auth/me" && response.status() === 200,
+  );
+  const focusPlans = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/plans/current" && response.status() === 200,
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await Promise.all([focusMe, focusPlans]);
+}
+
+async function markFormAlive(page: Page) {
+  await page.locator("form").evaluate((form) => {
+    (form as HTMLFormElement).dataset.focusMarker = "alive";
+    (window as typeof window & { __productFormAlive?: string }).__productFormAlive = "alive";
+  });
+}
+
+async function expectSameFormAlive(page: Page, form: "edit" | "create") {
+  await expect.poll(async () =>
+    page.locator("form").evaluate((element) =>
+      (element as HTMLFormElement).dataset.focusMarker ?? null,
+    ),
+  ).toBe("alive");
+  expect(await page.evaluate(() =>
+    (window as typeof window & { __productFormAlive?: string }).__productFormAlive,
+  )).toBe("alive");
+  await expect(page.locator('img[alt="تصویر محصول"]')).toHaveAttribute("src", /^blob:/);
+  await expect(page.getByRole("button", { name: form === "edit" ? "ثبت تغییرات" : "ثبت محصول" })).toBeVisible();
+}
+
+test("online focus after image selection keeps the edit form mounted and unreset", async ({ page }) => {
+  await seedProductUser(page, { offline: false });
+  await seedProduct(page);
+  await gotoWithStartupVerification(page, "/inventory/edit?id=8101");
+
+  const name = page.locator('input[name="custom_label"]');
+  await expect(name).toHaveValue("کالای آزمایشی");
+  await name.fill("کالای تغییر یافته");
+  await markFormAlive(page);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "عکس محصول.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await expect(page.locator('img[alt="تصویر محصول"]')).toHaveAttribute("src", /^blob:/);
+
+  await waitForFocusVerification(page);
+  await expectSameFormAlive(page, "edit");
+  await expect(name).toHaveValue("کالای تغییر یافته");
+});
+
+test("online focus after image selection keeps the create form mounted and unreset", async ({ page }) => {
+  await seedProductUser(page, { offline: false });
+  await seedProduct(page);
+  await gotoWithStartupVerification(page, "/inventory/add");
+
+  const name = page.locator('input[name="custom_label"]');
+  await name.fill("محصول پیش‌نویس");
+  await markFormAlive(page);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "عکس محصول.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await expect(page.locator('img[alt="تصویر محصول"]')).toHaveAttribute("src", /^blob:/);
+
+  await waitForFocusVerification(page);
+  await expectSameFormAlive(page, "create");
+  await expect(name).toHaveValue("محصول پیش‌نویس");
 });

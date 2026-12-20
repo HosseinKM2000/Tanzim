@@ -1,6 +1,6 @@
 import { Cross2Icon, ImageIcon, Pencil1Icon } from "@radix-ui/react-icons";
 
-import { Box, Button, Card, Flex, IconButton, Text } from "@radix-ui/themes";
+import { Box, Button, Card, Flex, IconButton, Spinner, Text } from "@radix-ui/themes";
 
 import { type DragEvent, type KeyboardEvent, useRef, useState } from "react";
 import productPlaceholder from "@/assets/product-placeholder.svg";
@@ -10,12 +10,16 @@ const PRODUCT_IMAGE_TYPES = new Set(PRODUCT_IMAGE_ACCEPT.split(","));
 
 type ProductImageUploadProps = {
   value?: string;
+  hasImage?: boolean;
+  loading?: boolean;
   disabled?: boolean;
   onChange?: (file: File | null) => void;
 };
 
 export function ProductImageUpload({
   value,
+  hasImage = Boolean(value),
+  loading = false,
   disabled = false,
   onChange,
 }: ProductImageUploadProps) {
@@ -70,7 +74,7 @@ export function ProductImageUpload({
     role: "button",
     tabIndex: disabled ? -1 : 0,
     "aria-disabled": disabled,
-    "aria-label": value ? "تغییر تصویر محصول" : "انتخاب تصویر محصول",
+    "aria-label": hasImage ? "تغییر تصویر محصول" : "انتخاب تصویر محصول",
     "data-dragging": isDragging || undefined,
     onKeyDown: handleKeyDown,
     onDragEnter: (event: DragEvent<HTMLDivElement>) => {
@@ -97,10 +101,14 @@ export function ProductImageUpload({
         type="file"
         accept={PRODUCT_IMAGE_ACCEPT}
         disabled={disabled}
-        onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
+        onChange={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          handleFile(event.target.files?.[0] ?? null);
+        }}
       />
 
-      {!value ? (
+      {!hasImage ? (
         <Card
           {...dropTargetProps}
           className={`
@@ -141,20 +149,29 @@ export function ProductImageUpload({
           className="overflow-hidden rounded-3xl data-[dragging=true]:ring-2 data-[dragging=true]:ring-accent-9"
         >
           <Box className="relative">
-            <img
-              src={value}
-              alt="تصویر محصول"
-              onError={(event) => {
-                if (!event.currentTarget.src.endsWith(productPlaceholder)) {
-                  event.currentTarget.src = productPlaceholder;
-                }
-              }}
-              className="
-                  h-64
-                  w-full
-                  object-cover
-                "
-            />
+            {value ? (
+              <img
+                src={value}
+                alt="تصویر محصول"
+                onError={(event) => {
+                  if (!event.currentTarget.src.endsWith(productPlaceholder)) {
+                    event.currentTarget.src = productPlaceholder;
+                  }
+                }}
+                className="h-64 w-full object-cover"
+              />
+            ) : (
+              <Flex direction="column" align="center" justify="center" gap="3" className="h-64" role="status">
+                <Spinner size="3" />
+                <Text size="2" color="gray">در حال آماده‌سازی تصویر…</Text>
+              </Flex>
+            )}
+
+            {loading && value ? (
+              <Flex align="center" justify="center" className="absolute inset-0 bg-background/65" role="status">
+                <Spinner size="3" />
+              </Flex>
+            ) : null}
 
             {!disabled && (
               <Flex

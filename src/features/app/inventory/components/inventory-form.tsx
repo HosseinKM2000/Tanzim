@@ -1,7 +1,7 @@
 import { ProductImageUpload } from "@/features/app/inventory/components/upload-file";
 import { useAppForm } from "@/shared/lib/form/use-app-form";
 import { imageService, isLocalImage } from "@/shared/lib/infrastructure/media/image.service";
-import { useImage } from "@/shared/lib/infrastructure/media/useImage";
+import { useResolvedImage } from "@/shared/lib/infrastructure/media/useImage";
 import { preventEventHandler } from "@/shared/lib/prevent-event";
 import { Button } from "@/shared/ui/button/button";
 import { SwitchInput } from "@/shared/ui/button/toggle-button";
@@ -221,7 +221,7 @@ export function ProductForm({
     formType: mode === "create" ? "product_create" : "product_edit",
     recordId: mode === "edit" && initial?.id ? String(initial.id) : "new",
     schemaVersion: 1,
-    enabled: mode !== "view",
+    enabled: mode === "create",
     isMeaningful: (payload) =>
       Boolean(
         payload.values.custom_label?.trim() ||
@@ -291,6 +291,10 @@ export function ProductForm({
   clearDraftRef.current = draft.clearDraft;
 
   useEffect(() => {
+    if (mode === "edit") void draft.clearDraft();
+  }, [mode, initial?.id, draft.clearDraft]);
+
+  useEffect(() => {
     if (mode === "view" || typeof window === "undefined") return;
     const contextual = getContextualReturn();
     if (
@@ -355,7 +359,7 @@ export function ProductForm({
     (initial?.is_catalog_backed ? initial.catalog_product?.image_url : null) ??
     null;
 
-  const imagePreview = useImage(imagePath);
+  const resolvedImage = useResolvedImage(imagePath);
 
   const handleImageChange = async (file: File | null) => {
     const request = ++imageRequest.current;
@@ -666,7 +670,9 @@ export function ProductForm({
 
             <Box className="md:col-span-3">
               <ProductImageUpload
-                value={imagePreview}
+                value={resolvedImage.src}
+                hasImage={Boolean(imagePath) || imageProcessing}
+                loading={resolvedImage.loading || imageProcessing}
                 onChange={handleImageChange}
                 disabled={readOnly}
               />
