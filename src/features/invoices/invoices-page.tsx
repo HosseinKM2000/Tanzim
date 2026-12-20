@@ -856,18 +856,23 @@ export function InvoicesPage() {
                     </label>
                     <label className="invoice-line-unit">
                       <span>واحد</span>
-                      <select
-                        id={`invoice-line-${index}-unit`}
-                        aria-label={`واحد ردیف ${index + 1}`}
+                      <SelectInput
                         value={line.unit}
-                        aria-invalid={Boolean(unitError) || undefined}
-                        aria-describedby={describedBy("unit", unitError, unitWarning)}
-                        data-field-warning={unitWarning ? "true" : undefined}
-                        onBlur={() => markTouched(touchedKey("unit"))}
-                        onChange={(event) => { updateLine(index, { unit: event.target.value as DraftLine["unit"] }); markTouched(touchedKey("unit")); }}
-                      >
-                        <option value="unit">عدد</option>{(!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? <option value="pack">بسته</option> : null}
-                      </select>
+                        onValueChange={(value) => { updateLine(index, { unit: value as DraftLine["unit"] }); markTouched(touchedKey("unit")); }}
+                        options={[
+                          { value: "unit", label: "عدد" },
+                          ...((!product || line.unit === "pack" || product.catalog_product?.is_packaged) ? [{ value: "pack", label: "بسته" }] : []),
+                        ]}
+                        triggerProps={{
+                          id: `invoice-line-${index}-unit`,
+                          "aria-label": `واحد ردیف ${index + 1}`,
+                          "aria-invalid": Boolean(unitError) || undefined,
+                          "aria-describedby": describedBy("unit", unitError, unitWarning),
+                          "data-field-warning": unitWarning ? "true" : undefined,
+                          onBlur: () => markTouched(touchedKey("unit")),
+                          className: "invoice-line-unit-select",
+                        }}
+                      />
                       <FieldMessage id={fieldIds("unit").error} variant="error">{unitError}</FieldMessage>
                       <FieldMessage id={fieldIds("unit").warning} variant="warning">{unitWarning}</FieldMessage>
                     </label>
@@ -917,9 +922,8 @@ export function InvoicesPage() {
                     </label>
                     {!line.productId && suggestion && <Button type="button" variant="soft" onClick={() => selectProduct(index, String(suggestion.id))}>تأیید کالای پیشنهادی: {suggestion.custom_label || suggestion.catalog_product?.name}</Button>}
                     {!line.productId && line.scannedName?.trim() && canPost && type === "purchase" && accessState.hasStorePermission("products.create") && <>
-                      <label>دستهٔ حوزه <select value={line.categoryId ?? ""} onChange={e => updateLine(index, {categoryId: Number(e.target.value) || undefined})}>
-                        <option value="">بدون دسته</option>{approvedCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select></label>
+                      <label>دستهٔ حوزه <SelectInput value={line.categoryId == null ? undefined : String(line.categoryId)} placeholder="بدون دسته" onValueChange={value => updateLine(index, {categoryId: Number(value) || undefined})}
+                        options={approvedCategories.map(c => ({ value: String(c.id), label: c.name }))} /></label>
                       <Button type="button" disabled={busy} variant="soft" onClick={() => void createScannedProduct(index)}>تأیید ساخت کالا با موجودی صفر</Button>
                     </>}
                   </div>
@@ -1068,7 +1072,7 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
     </div>
     {(mayOutput || mayCancel || invoice.status === "draft") ? <div className="invoice-history-actions">
       {mayOutput ? <>
-        {invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}
+        {invoice.status !== "proforma" && invoice.status !== "archived" && <SelectInput value={receipt ? "receipt" : "invoice"} onValueChange={value => setReceipt(value === "receipt")} options={[{ value: "invoice", label: "فاکتور" }, { value: "receipt", label: "رسید کالا" }]} triggerProps={{ "aria-label": "قالب سند مشتری" }} />}
         <Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button>
         <Button className="invoice-history-spreadsheet" type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}><FileSpreadsheet /> اکسل</Button>
         <Button className="invoice-history-print" type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button>

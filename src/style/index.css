@@ -8507,6 +8507,9 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 }
 .invoice-products-panel .invoice-line input::placeholder { color: var(--gray-9); font-weight: 600; }
 .invoice-products-panel .invoice-line-unit select { padding-inline: .85rem 1.9rem; cursor: pointer; }
+.invoice-products-panel .invoice-line-unit .invoice-line-unit-select { height: var(--invoice-field-height); min-height: var(--invoice-field-height); border-color: var(--invoice-field-border); border-radius: var(--invoice-field-radius); background: var(--invoice-field-bg); font-size: .86rem; font-weight: 750; cursor: pointer; }
+.invoice-products-panel .invoice-line-unit .invoice-line-unit-select[aria-invalid="true"] { border-color: var(--red-9) !important; background: color-mix(in srgb, var(--red-a2) 42%, var(--color-panel-solid)); box-shadow: 0 0 0 1px var(--red-9) !important; }
+.invoice-products-panel .invoice-line-unit .invoice-line-unit-select[data-field-warning="true"] { border-color: var(--amber-9) !important; box-shadow: 0 0 0 1px var(--amber-9) !important; }
 .invoice-products-panel .invoice-line .invoice-stepper {
   display: grid;
   width: 100%;
