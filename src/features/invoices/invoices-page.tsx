@@ -1045,6 +1045,8 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
 }) {
   const [receipt, setReceipt] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [deleteDraftOpen, setDeleteDraftOpen] = useState(false);
+  const [deletingDraft, setDeletingDraft] = useState(false);
   const access = useEntitlementAccess();
   const status = INVOICE_STATUS_META[invoice.status] ?? { label: "در انتظار", icon: Clock3 };
   const StatusIcon = status.icon;
@@ -1064,9 +1066,10 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
       <div className="invoice-history-amount"><span><Coins />جمع:</span><strong>{toman(invoice.total_amount)}</strong></div>
       <div className="invoice-history-status"><StatusIcon />{status.label}</div>
     </div>
-    {(mayOutput || mayCancel) ? <div className="invoice-history-actions">
+    {(mayOutput || mayCancel || invoice.status === "draft") ? <div className="invoice-history-actions">
       {mayOutput ? <>{invoice.status !== "proforma" && invoice.status !== "archived" && <select aria-label="قالب سند مشتری" value={receipt ? "receipt" : "invoice"} onChange={e => setReceipt(e.target.value === "receipt")}><option value="invoice">فاکتور</option><option value="receipt">رسید کالا</option></select>}<Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}>اکسل</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button><Button type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>{invoice.status === "accepted" && <Button type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}>لینک مشتری (۷ روز)</Button>}</> : null}
       {invoice.status === "draft" && mayOutput && <Button type="button" onClick={() => onQuote(invoice)}>ادامه ویرایش</Button>}
+      {invoice.status === "draft" && <Button type="button" color="red" variant="soft" disabled={deletingDraft} onClick={() => setDeleteDraftOpen(true)}><Trash2 /> حذف پیش‌نویس</Button>}
       {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button type="button" onClick={() => onQuote(invoice)}>بازبینی برای اعمال موجودی</Button>}
       {mayCancel ? (
         <Button
@@ -1089,5 +1092,22 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
         </Button>
       ) : null}
     </div> : null}
+    <ConfirmDialog
+      open={deleteDraftOpen}
+      onOpenChange={setDeleteDraftOpen}
+      title="حذف پیش‌نویس"
+      description="این پیش‌نویس برای همیشه از ذخیره‌های این دستگاه حذف شود؟"
+      confirmLabel="حذف پیش‌نویس"
+      variant="danger"
+      loading={deletingDraft}
+      onConfirm={() => {
+        if (deletingDraft) return;
+        setDeletingDraft(true);
+        void invoiceRepository.deleteDraft(invoice.id)
+          .then(() => { setDeleteDraftOpen(false); return onReload(); })
+          .catch(onError)
+          .finally(() => setDeletingDraft(false));
+      }}
+    />
   </article>;
 }

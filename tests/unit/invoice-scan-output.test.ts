@@ -138,6 +138,22 @@ describe("invoice barcode selection and immutable output", () => {
     expect(await db.syncQueue.count()).toBe(0);
   });
 
+  it("deletes only unregistered draft invoices", async () => {
+    const source = invoice();
+    const saved = await saveInvoiceDraft({
+      invoice_type: source.invoice_type,
+      title: source.title,
+      counterparty: source.counterparty,
+      lines: [{ ...source.lines[0], product_id: null }],
+    });
+    await invoiceRepository.deleteDraft(saved.id);
+    expect(await invoiceRepository.get(saved.id)).toBeUndefined();
+
+    await invoiceRepository.save(source);
+    await expect(invoiceRepository.deleteDraft(source.id)).rejects.toThrow("فقط فاکتور ثبت‌نشده");
+    expect(await invoiceRepository.get(source.id)).toMatchObject({ status: "accepted" });
+  });
+
   it("only updates stock once when an archived document is applied to inventory", async () => {
     const source = invoice();
     const archived = await archiveInvoice({
