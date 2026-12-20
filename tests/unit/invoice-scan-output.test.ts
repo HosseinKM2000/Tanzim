@@ -5,8 +5,9 @@ import { db } from "@/shared/lib/infrastructure/storage/db";
 import { inventoryStorage } from "@/shared/lib/infrastructure/storage/inventory-storage";
 import { lookupInvoiceBarcode } from "@/features/invoices/invoice-barcode-selection";
 import { buildInvoiceDocument } from "@/features/invoices/invoice-document";
-import { archiveInvoice, standaloneInvoice } from "@/features/invoices/invoice-standalone";
+import { archiveInvoice, saveInvoiceDraft, standaloneInvoice } from "@/features/invoices/invoice-standalone";
 import { invoiceService } from "@/features/invoices/invoice-service";
+import { invoiceRepository } from "@/features/invoices/invoice-repository";
 import { product } from "../helpers/product";
 import type { Invoice } from "@/features/invoices/types";
 
@@ -112,7 +113,9 @@ describe("invoice barcode selection and immutable output", () => {
       lines: [{ ...source.lines[0], product_id: null }],
     };
     const draft = standaloneInvoice(input, "draft");
-    expect(buildInvoiceDocument(draft).typeLabel).toContain("پیش‌نویس");
+    expect(buildInvoiceDocument(draft)).toMatchObject({ typeLabel: "فاکتور فروش", statusNote: "پیش‌نویس" });
+    const proforma = { ...source, status: "proforma" as const };
+    expect(buildInvoiceDocument(proforma)).toMatchObject({ typeLabel: "فاکتور فروش", statusNote: "پیش‌فاکتور" });
     expect(await db.invoices.count()).toBe(0);
     const archived = await archiveInvoice(input);
     expect(archived.status).toBe("archived");
@@ -120,6 +123,37 @@ describe("invoice barcode selection and immutable output", () => {
     expect(await db.invoices.count()).toBe(1);
     expect(await db.inventoryMovements.count()).toBe(0);
     expect(await db.syncQueue.count()).toBe(0);
+  });
+
+  it("saves a continue-later invoice in history with an explicit draft status", async () => {
+    const source = invoice();
+    const saved = await saveInvoiceDraft({
+      invoice_type: source.invoice_type,
+      title: source.title,
+      counterparty: source.counterparty,
+      lines: [{ ...source.lines[0], product_id: null }],
+    });
+    expect(saved.status).toBe("draft");
+    expect(buildInvoiceDocument(saved).statusNote).toBe("پیش‌نویس");
+    expect(await invoiceRepository.get(saved.id)).toMatchObject({ status: "draft", title: source.title });
+    expect(await db.inventoryMovements.count()).toBe(0);
+    expect(await db.syncQueue.count()).toBe(0);
+  });
+
+  it("deletes only unregistered draft invoices", async () => {
+    const source = invoice();
+    const saved = await saveInvoiceDraft({
+      invoice_type: source.invoice_type,
+      title: source.title,
+      counterparty: source.counterparty,
+      lines: [{ ...source.lines[0], product_id: null }],
+    });
+    await invoiceRepository.deleteDraft(saved.id);
+    expect(await invoiceRepository.get(saved.id)).toBeUndefined();
+
+    await invoiceRepository.save(source);
+    await expect(invoiceRepository.deleteDraft(source.id)).rejects.toThrow("فقط فاکتور ثبت‌نشده");
+    expect(await invoiceRepository.get(source.id)).toMatchObject({ status: "accepted" });
   });
 
   it("only updates stock once when an archived document is applied to inventory", async () => {

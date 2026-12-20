@@ -8,6 +8,7 @@ import {
   type OcrLineItem,
 } from "../invoice-ocr.service";
 import { Button } from "@/shared/ui/button/button";
+import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { canonicalToDisplay, displayToCanonical, formatMoney, priceDisplayUnit, priceUnitLabel, type PriceDisplayUnit } from "@/shared/lib/money/money";
 import { normalizeIntegerText } from "@/features/app/inventory/services/localized-integer";
 import { Badge, Box, Dialog, Flex, Heading, IconButton, Text } from "@radix-ui/themes";
@@ -429,22 +430,23 @@ export function InvoiceOcrScannerModal({
                     واحد پول فاکتور:
                   </Text>
                 </Flex>
-                <select
+                <SelectInput
                   value={currency}
-                  onChange={(e) => setCurrency(e.target.value as "auto" | "toman" | "rial")}
-                  style={{
+                  onValueChange={(value) => setCurrency(value as "auto" | "toman" | "rial")}
+                  options={[
+                    { value: "auto", label: "تشخیص خودکار هوشمند (پیش‌فرض)" },
+                    { value: "toman", label: "تومان (بدون تغییر)" },
+                    { value: "rial", label: "ریال (تبدیل به تومان / ۱۰)" },
+                  ]}
+                  triggerProps={{ style: {
                     padding: "6px 12px",
                     borderRadius: "8px",
                     border: "1px solid var(--gray-6)",
                     backgroundColor: "var(--color-surface)",
                     fontSize: "13px",
                     fontFamily: "inherit",
-                  }}
-                >
-                  <option value="auto">تشخیص خودکار هوشمند (پیش‌فرض)</option>
-                  <option value="toman">تومان (بدون تغییر)</option>
-                  <option value="rial">ریال (تبدیل به تومان / ۱۰)</option>
-                </select>
+                  } }}
+                />
               </Flex>
 
               {/* Photo tips toggle */}
@@ -635,10 +637,16 @@ export function InvoiceOcrScannerModal({
                             <Text size="2" weight="bold" style={{ display: "block", marginBottom: "4px" }}>
                               {line.name_raw}
                             </Text>
-                            <select
-                              value={line.matched_product_id ? String(line.matched_product_id) : ""}
-                              onChange={(e) => updateLineProduct(idx, e.target.value)}
-                              style={{
+                            <SelectInput
+                              value={line.matched_product_id ? String(line.matched_product_id) : undefined}
+                              placeholder="انتخاب کالای متناظر در انبار"
+                              onValueChange={(value) => updateLineProduct(idx, value)}
+                              options={products.map((p) => {
+                                const pName = p.custom_label || p.catalog_product?.name || `محصول ${p.id}`;
+                                const brandInfo = p.catalog_product?.brand ? ` (${p.catalog_product.brand})` : "";
+                                return { value: String(p.id), label: `${pName}${brandInfo}` };
+                              })}
+                              triggerProps={{ style: {
                                 width: "100%",
                                 padding: "4px 8px",
                                 borderRadius: "6px",
@@ -646,19 +654,8 @@ export function InvoiceOcrScannerModal({
                                 backgroundColor: isMatched ? "var(--emerald-2)" : "var(--amber-2)",
                                 fontSize: "12px",
                                 fontFamily: "inherit",
-                              }}
-                            >
-                              <option value="">-- انتخاب کالای متناظر در انبار --</option>
-                              {products.map((p) => {
-                                const pName = p.custom_label || p.catalog_product?.name || `محصول ${p.id}`;
-                                const brandInfo = p.catalog_product?.brand ? ` (${p.catalog_product.brand})` : "";
-                                return (
-                                  <option key={p.id} value={String(p.id)}>
-                                    {pName} {brandInfo}
-                                  </option>
-                                );
-                              })}
-                            </select>
+                              } }}
+                            />
                           </td>
 
                           {/* Quantity Controls */}

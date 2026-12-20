@@ -6,6 +6,7 @@ import { userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { assertSyncAccountCurrent, captureSyncAccountContext } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { compressImageForOcr, OCR_CLIENT_TIMEOUT_MS, OCR_MAX_PAGES, OCR_TIMEOUT_MESSAGE, lineNeedsReview, ocrTotalsMismatch } from "./invoice-ocr.service";
 import { formatMoney } from "@/shared/lib/money/money";
+import { SelectInput } from "@/shared/ui/form/input/select-input";
 
 export type ReceiptLine = {
   name_raw: string;
@@ -84,7 +85,7 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
           <Button type="button" variant="outline" disabled={busy} onClick={() => galleryRef.current?.click()}><Upload size={16} /> انتخاب از گالری</Button>
         </Flex>
         {files.length > 0 && <Text size="2" color="gray">{files.length.toLocaleString("fa-IR")} صفحه: {files.map((item) => item.name).join("، ")}</Text>}
-        <label>واحد پول سند <select value={currency} disabled={busy} onChange={e => { setCurrency(e.target.value); setPreview(null); }}><option value="auto">تشخیص خودکار</option><option value="rial">ریال</option><option value="toman">تومان</option></select></label>
+        <label>واحد پول سند <SelectInput value={currency} disabled={busy} onValueChange={value => { setCurrency(value); setPreview(null); }} options={[{ value: "auto", label: "تشخیص خودکار" }, { value: "rial", label: "ریال" }, { value: "toman", label: "تومان" }]} /></label>
         {error && <Text color="red" role="alert">{error}</Text>}
         <Button type="button" loading={busy} disabled={!files.length || busy} onClick={() => void scan()}>ارسال و خواندن با هوش مصنوعی</Button>
         {preview && <Flex direction="column" gap="2">

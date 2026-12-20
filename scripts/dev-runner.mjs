@@ -22,7 +22,7 @@ const frontendArgs = isWindows
   ? ["/d", "/s", "/c", `${npmCmd} run dev`]
   : ["run", "dev"];
 const backendPort = process.env.TANZIM_BACKEND_PORT || "8000";
-const frontendPort = Number(process.env.TANZIM_FRONTEND_PORT || "5174");
+const frontendPort = 4173;
 
 console.log("\x1b[36m%s\x1b[0m", "==================================================");
 console.log("\x1b[36m%s\x1b[0m", "🚀 Tanzim Full-Stack Development Runner");
@@ -52,8 +52,6 @@ const frontendEnv = Object.fromEntries(
       !/^(DATABASE_URL|SECRET_KEY|SYSTEM_ADMIN_PASSWORD|POSTGRES_PASSWORD|PGPASSWORD|QA_SEED_PASSWORDS_FILE|QA_SEED_PASSWORD|DONGI_OCR_TOKEN|DONGIPAY_TOKEN|POLMSG_SECRET|BALE_BOT_TOKEN|SMSIR_API_KEY)$/i.test(name),
   ),
 );
-frontendEnv.TANZIM_FRONTEND_PORT = String(frontendPort);
-
 const frontend = spawn(frontendCommand, frontendArgs, {
   cwd: rootDir,
   env: frontendEnv,

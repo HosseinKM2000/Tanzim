@@ -2097,18 +2097,12 @@ class SyncApiTest(unittest.TestCase):
 
         with SessionLocal() as db:
             self.assertIsNone(db.get(CatalogProduct, product["id"]))
-            self.assertEqual(
-                len(
-                    list(
-                        db.scalars(
-                            select(InventoryItem).where(
-                                InventoryItem.catalog_product_id == product["id"]
-                            )
-                        )
-                    )
-                ),
-                0,
-            )
+            preserved_items = list(db.scalars(select(InventoryItem).where(
+                InventoryItem.id.in_([item.id for item in restored_items])
+            )))
+            self.assertEqual(len(preserved_items), 3)
+            self.assertTrue(all(not item.is_catalog_backed for item in preserved_items))
+            self.assertTrue(all(item.catalog_product_id != product["id"] for item in preserved_items))
             if unrelated_item_id is not None:
                 self.assertIsNotNone(db.get(InventoryItem, unrelated_item_id))
 
@@ -2119,7 +2113,7 @@ class SyncApiTest(unittest.TestCase):
         self.assertTrue(
             any(
                 change["entity_id"] == provisioned_id
-                and change["operation"] == "DELETE"
+                and change["operation"] == "UPSERT"
                 for change in deletion_delta.json()["changes"]
             )
         )
@@ -2142,18 +2136,19 @@ class SyncApiTest(unittest.TestCase):
         )
         self.assertEqual(
             offline_update_after_delete.json()["results"][0]["status"],
-            "fatal_error",
-        )
-        self.assertEqual(
-            offline_update_after_delete.json()["results"][0]["error"],
-            "PRODUCT_NOT_FOUND",
+            "applied",
         )
 
         new_user_snapshot = self.client.get(
             "/api/sync/changes?cursor=0", headers=new_headers
         )
-        self.assertEqual(new_user_snapshot.status_code, 403, new_user_snapshot.text)
-        self.assertEqual(new_user_snapshot.json()["detail"], "CAPABILITY_REQUIRED:sync")
+        self.assertEqual(new_user_snapshot.status_code, 200, new_user_snapshot.text)
+        self.assertTrue(any(
+            change["entity_id"] == new_user_item_id
+            and change["operation"] == "UPSERT"
+            and not change["record"]["is_catalog_backed"]
+            for change in new_user_snapshot.json()["changes"]
+        ))
 
         audit = self.client.get("/api/admin/audit", headers=self.admin_headers)
         self.assertEqual(audit.status_code, 200, audit.text)
@@ -2334,7 +2329,7 @@ class SyncApiTest(unittest.TestCase):
         )
         self.assertEqual(stale.status_code, 409, stale.text)
 
-    def test_delete_catalog_product_6_permanently_removes_dependencies(self) -> None:
+    def test_delete_catalog_product_6_removes_global_reference_and_preserves_store_data(self) -> None:
         with SessionLocal() as db:
             store_id = db.get(User, self.user_id).store_memberships[0].store_id
             catalog_id = 6_000_000_006
@@ -2383,19 +2378,25 @@ class SyncApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 204, response.text)
 
         with SessionLocal() as db:
-            catalog = db.get(CatalogProduct, catalog_id)
+            self.assertIsNone(db.get(CatalogProduct, catalog_id))
             item = db.get(InventoryItem, item_id)
-            self.assertIsNone(catalog)
-            self.assertIsNone(item)
-            self.assertIsNone(db.get(InventoryTransaction, transaction_id))
-            tombstone = db.scalar(
+            self.assertIsNotNone(item)
+            self.assertEqual(item.quantity, 12)
+            self.assertFalse(item.is_catalog_backed)
+            self.assertNotEqual(item.catalog_product_id, catalog_id)
+            private_snapshot = db.get(CatalogProduct, item.catalog_product_id)
+            self.assertIsNotNone(private_snapshot)
+            self.assertFalse(private_snapshot.is_shared)
+            self.assertEqual(private_snapshot.name, "Original failing catalog six")
+            self.assertIsNotNone(db.get(InventoryTransaction, transaction_id))
+            change = db.scalar(
                 select(SyncChange).where(
                     SyncChange.user_id == self.user_id,
                     SyncChange.entity_id == item_id,
-                    SyncChange.operation == "DELETE",
+                    SyncChange.operation == "UPSERT",
                 )
             )
-            self.assertIsNotNone(tombstone)
+            self.assertIsNotNone(change)
 
     def test_permanent_catalog_delete_rolls_back_every_dependency(self) -> None:
         with SessionLocal() as db:

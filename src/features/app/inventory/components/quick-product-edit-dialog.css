@@ -147,10 +147,10 @@
   background: #f7f1ff;
 }
 
-.quick-product-edit-actions .quick-product-edit-delete {
-  flex: none;
-  min-width: 46px;
+.quick-product-edit-delete {
+  width: 100%;
   min-height: 46px;
+  margin-top: 16px;
   padding-inline: 12px;
   border-radius: 12px;
   color: #b42318;
@@ -158,11 +158,11 @@
   border: 1.5px solid #f3c1ba;
 }
 
-.quick-product-edit-actions .quick-product-edit-delete:hover:not(:disabled) {
+.quick-product-edit-delete:hover:not(:disabled) {
   background: #fbdcd7;
 }
 
-.quick-product-edit-actions .quick-product-edit-delete:disabled {
+.quick-product-edit-delete:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
