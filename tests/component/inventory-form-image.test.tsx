@@ -125,11 +125,15 @@ describe("ProductForm image selection", () => {
 
     const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(["image"], "product.png", { type: "image/png" });
-    fireEvent.change(input, { target: { files: [file] } });
-
     const submit = screen.getByRole("button", { name: "ثبت محصول" });
+    act(() => {
+      fireEvent.change(input, { target: { files: [file] } });
+      // Selecting a file with Enter/Open can dispatch an implicit submit
+      // before React commits the imageProcessing state update.
+      fireEvent.submit(view.container.querySelector("form") as HTMLFormElement);
+    });
+
     expect(submit).toBeDisabled();
-    fireEvent.submit(view.container.querySelector("form") as HTMLFormElement);
     expect(onSubmit).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -144,6 +148,49 @@ describe("ProductForm image selection", () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
       custom_label: "محصول عکس‌دار",
       image_url: "local://product-new.webp",
+    });
+  });
+
+  it("accepts a product image dropped on the upload area", async () => {
+    mocks.imageSave.mockResolvedValue("local://product-dropped.webp");
+    const onSubmit = vi.fn();
+    renderForm({ mode: "create", onSubmit });
+
+    fireEvent.change(screen.getByPlaceholderText("نام محصول"), {
+      target: { name: "custom_label", value: "محصول رهاشده" },
+    });
+
+    const file = new File(["image"], "dropped.png", { type: "image/png" });
+    fireEvent.drop(screen.getByRole("button", { name: "انتخاب تصویر محصول" }), {
+      dataTransfer: { files: [file] },
+    });
+
+    await waitFor(() => expect(mocks.imageSave).toHaveBeenCalledWith(file, { purpose: "product" }));
+    fireEvent.click(screen.getByRole("button", { name: "ثبت محصول" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      image_url: "local://product-dropped.webp",
+    });
+  });
+
+  it("replaces an existing product image by dropping a new image while editing", async () => {
+    mocks.imageSave.mockResolvedValue("local://product-edit-dropped.webp");
+    const onSubmit = vi.fn();
+    renderForm({ mode: "edit", initial: sampleProduct, onSubmit });
+
+    const file = new File(["replacement"], "replacement.webp", { type: "image/webp" });
+    fireEvent.drop(screen.getByRole("button", { name: "تغییر تصویر محصول" }), {
+      dataTransfer: { files: [file] },
+    });
+
+    await waitFor(() => expect(mocks.imageSave).toHaveBeenCalledWith(file, { purpose: "product" }));
+    fireEvent.click(screen.getByRole("button", { name: "ثبت تغییرات" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      id: sampleProduct.id,
+      image_url: "local://product-edit-dropped.webp",
     });
   });
 
