@@ -36,7 +36,7 @@ Bundle اصلی ZIP و Ledger انتشار در Workspace حاضر نیست؛ د
    .env.qa-taxonomy-backend.local
    ```
 
-6. قبل از شروع Debug، Backend عادی پورت `8021` و Vite پورت `5173` را متوقف کنید تا خطای اشغال پورت رخ ندهد.
+6. قبل از شروع Debug، Backend عادی پورت `8021` و Vite پورت `4173` را متوقف کنید تا خطای اشغال پورت رخ ندهد.
 
 ## شروع Full-Stack Debug
 
@@ -48,7 +48,7 @@ Bundle اصلی ZIP و Ledger انتشار در Workspace حاضر نیست؛ د
    ```
 
 3. کلید `F5` را بزنید. VS Code این موارد را اجرا می‌کند:
-   - Vite روی `http://localhost:5173`
+   - Vite روی `http://localhost:4173`
    - FastAPI تحت `debugpy` روی `http://127.0.0.1:8021`
    - Chrome همراه Source Map و DevTools
 4. با حساب خودرو وارد شوید و صفحه کاتالوگ را باز کنید.

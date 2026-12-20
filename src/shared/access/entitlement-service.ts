@@ -18,7 +18,11 @@ async function verifyCurrentEntitlement(): Promise<boolean> {
     return false;
   }
 
-  accessState.requireOnlineVerification();
+  // Focus/visibility checks are background revalidations. Do not gate an
+  // already-authorized session while the server request is in flight: the
+  // route tree (and any open product/invoice form) must stay mounted. Gating
+  // is already derived from the cached lease/entitlement in accessState, and
+  // an authoritative response still revokes or updates access when it lands.
   try {
     const captured = accessState.user();
     if (!captured) throw new Error("ENTITLEMENT_ACCOUNT_MISSING");

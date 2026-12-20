@@ -106,7 +106,7 @@ popd
 
 echo Starting Tanzim development services...
 echo Backend:  http://localhost:8000
-echo Frontend: http://localhost:5174
+echo Frontend: http://localhost:4173
 echo.
 echo Each service opens in its own window. Press Ctrl+C in those windows to stop it.
 
@@ -128,7 +128,7 @@ exit /b %errorlevel%
 
 :run_frontend
 cd /d "%~dp0"
-title Tanzim Frontend - http://localhost:5174
+title Tanzim Frontend - http://localhost:4173
 npm.cmd run dev
 exit /b %errorlevel%
 

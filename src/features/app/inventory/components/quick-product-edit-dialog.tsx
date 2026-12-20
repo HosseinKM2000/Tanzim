@@ -41,6 +41,8 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
   const quantityInput = useRef<HTMLInputElement>(null);
   const quantityCaretDigits = useRef<number | null>(null);
   const [price, setPrice] = useState(initial.salePrice == null ? "" : canonicalToDisplay(initial.salePrice).toLocaleString("en-US"));
+  const priceInput = useRef<HTMLInputElement>(null);
+  const priceCaretDigits = useRef<number | null>(null);
   const [saveError, setSaveError] = useState("");
   const update = useUpdateProduct();
   const input: ProductInput = {};
@@ -60,6 +62,20 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
     }
     field.setSelectionRange(position, position);
   }, [quantity]);
+  useLayoutEffect(() => {
+    const digits = priceCaretDigits.current;
+    if (digits === null) return;
+    priceCaretDigits.current = null;
+    const field = priceInput.current;
+    if (!field || document.activeElement !== field) return;
+    let position = 0;
+    let count = 0;
+    while (position < field.value.length && count < digits) {
+      if (/\d/.test(field.value[position])) count += 1;
+      position += 1;
+    }
+    field.setSelectionRange(position, position);
+  }, [price]);
   const displayedPrice = readInteger(price);
   let nextPrice = Number.NaN;
   try { nextPrice = displayToCanonical(displayedPrice); } catch { /* validation below */ }
@@ -122,7 +138,16 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
             {canChangePrice && <label className="quick-product-edit-field">
               <span className="quick-product-edit-label"><Coins aria-hidden="true" />قیمت فروش ({priceUnitLabel()})</span>
               <span className="quick-product-edit-price-input">
-                <input inputMode="numeric" dir="ltr" value={price} aria-invalid={Boolean(priceError)} disabled={update.isPending} onChange={(event) => setPrice(event.target.value)} onBlur={() => {
+                <input ref={priceInput} inputMode="numeric" dir="ltr" value={price} aria-invalid={Boolean(priceError)} disabled={update.isPending} onChange={(event) => {
+                  const normalized = normalizeDateDigits(event.target.value);
+                  const digits = normalized.replace(/[\s,٬]/g, "");
+                  if (!/^\d*$/.test(digits)) {
+                    setPrice(event.target.value);
+                    return;
+                  }
+                  priceCaretDigits.current = (normalized.slice(0, event.target.selectionStart ?? normalized.length).match(/\d/g) ?? []).length;
+                  setPrice(digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
+                }} onBlur={() => {
                   if (Number.isSafeInteger(displayedPrice) && displayedPrice >= 0) setPrice(displayedPrice.toLocaleString("en-US"));
                 }} />
                 <span aria-hidden="true">{priceUnitLabel()}</span>
@@ -135,23 +160,23 @@ export function QuickProductEditDialog({ product, name, scope, canChangeQuantity
             </Callout.Root>
           )}
           {(validationError || saveError) && <Text size="2" color="red" role="alert">{validationError || saveError}</Text>}
+          {canDelete && (
+            <Button
+              type="button"
+              color="red"
+              variant="soft"
+              className="quick-product-edit-delete"
+              disabled={update.isPending || product.is_catalog_backed}
+              title={product.is_catalog_backed ? "محصولات کاتالوگی قابل حذف نیستند؛ آن‌ها را مخفی کنید." : undefined}
+              aria-label={`حذف ${name}`}
+              onClick={onDelete}
+            >
+              <Trash2 aria-hidden="true" /> حذف محصول
+            </Button>
+          )}
           <div className="quick-product-edit-actions">
             <Button type="submit" disabled={!canSave} loading={update.isPending} className="quick-product-edit-submit"><Check aria-hidden="true" />تأیید تغییرات</Button>
             <Button type="button" disabled={update.isPending} onClick={onClose} className="quick-product-edit-cancel">انصراف</Button>
-            {canDelete && (
-              <Button
-                type="button"
-                color="red"
-                variant="soft"
-                className="quick-product-edit-delete"
-                disabled={update.isPending || product.is_catalog_backed}
-                title={product.is_catalog_backed ? "محصولات کاتالوگی قابل حذف نیستند؛ آن‌ها را مخفی کنید." : undefined}
-                aria-label={`حذف ${name}`}
-                onClick={onDelete}
-              >
-                <Trash2 aria-hidden="true" />
-              </Button>
-            )}
           </div>
         </form>
       </Dialog.Content>

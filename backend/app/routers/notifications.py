@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
 from ..deps import CurrentAdmin, CurrentUser, DbSession
-from ..models import AppNotification, AppNotificationRead, User
+from ..config import settings
+from ..models import AppNotification, AppNotificationRead, User, WebPushSubscription
+from ..services.web_push_service import configured as web_push_configured, send_notification as send_web_push
 
 router = APIRouter(tags=["notifications"])
 
@@ -22,6 +24,68 @@ class SendNotificationRequest(BaseModel):
     broadcast: bool = False
     user_ids: list[int] = Field(default_factory=list)
     expires_in_days: int | None = Field(default=14, ge=1, le=365)
+
+
+class PushSubscriptionRequest(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=4000)
+    p256dh: str = Field(min_length=10, max_length=1000)
+    auth: str = Field(min_length=5, max_length=1000)
+    device_fingerprint: str = Field(min_length=1, max_length=255)
+
+
+@router.get("/notifications/push/config")
+def push_config(_: CurrentUser) -> dict:
+    return {
+        "enabled": web_push_configured(),
+        "public_key": settings.WEB_PUSH_VAPID_PUBLIC_KEY if web_push_configured() else None,
+    }
+
+
+@router.put("/notifications/push/subscription")
+def upsert_push_subscription(
+    payload: PushSubscriptionRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> dict:
+    matches = list(db.scalars(
+        select(WebPushSubscription).where(or_(
+            WebPushSubscription.endpoint == payload.endpoint,
+            (WebPushSubscription.user_id == current_user.id)
+            & (WebPushSubscription.device_fingerprint == payload.device_fingerprint),
+        )).order_by(WebPushSubscription.id)
+    ))
+    subscription = matches[0] if matches else None
+    if subscription is None:
+        subscription = WebPushSubscription(user_id=current_user.id)
+        db.add(subscription)
+    # A browser can rotate its endpoint, while a restored browser profile can
+    # also present a formerly registered endpoint. Collapse both identities
+    # into one current user/device row instead of violating either unique key.
+    for duplicate in matches[1:]:
+        db.delete(duplicate)
+    subscription.user_id = current_user.id
+    subscription.device_fingerprint = payload.device_fingerprint
+    subscription.endpoint = payload.endpoint
+    subscription.p256dh = payload.p256dh
+    subscription.auth = payload.auth
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/notifications/push/subscription")
+def delete_push_subscription(
+    current_user: CurrentUser,
+    db: DbSession,
+    device_fingerprint: str,
+) -> dict:
+    rows = list(db.scalars(select(WebPushSubscription).where(
+        WebPushSubscription.user_id == current_user.id,
+        WebPushSubscription.device_fingerprint == device_fingerprint,
+    )))
+    for row in rows:
+        db.delete(row)
+    db.commit()
+    return {"ok": True, "removed": len(rows)}
 
 
 def _serialize_user_notification(item: AppNotification, is_read: bool) -> dict:
@@ -196,6 +260,7 @@ def admin_send_notifications(
     )
 
     created_ids: list[int] = []
+    target_user_ids: list[int] | None = None
     if payload.broadcast:
         row = AppNotification(
             user_id=None,
@@ -216,6 +281,7 @@ def admin_send_notifications(
         )
         if not valid_ids:
             raise HTTPException(404, detail="کاربر انتخاب‌شده پیدا نشد.")
+        target_user_ids = valid_ids
         for uid in valid_ids:
             row = AppNotification(
                 user_id=uid,
@@ -232,7 +298,15 @@ def admin_send_notifications(
             created_ids.append(row.id)
 
     db.commit()
-    return {"ok": True, "created_count": len(created_ids), "ids": created_ids}
+    push = send_web_push(
+        db,
+        user_ids=target_user_ids,
+        title=payload.title.strip(),
+        body=payload.body.strip(),
+        action_url=action_url,
+        notification_id=created_ids[0] if len(created_ids) == 1 else None,
+    )
+    return {"ok": True, "created_count": len(created_ids), "ids": created_ids, "push": push}
 
 
 @router.delete("/admin/notifications/{notification_id}")

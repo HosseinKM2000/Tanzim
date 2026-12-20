@@ -15,6 +15,23 @@ const SENSITIVE_KEYS = new Set([
 ]);
 
 const CHANNEL_NAME = "tanzim-form-drafts-v1";
+const LOCAL_IMAGE_PREFIX = "local://";
+
+function collectLocalImagePaths(value: unknown, paths: Set<string>): void {
+  if (typeof value === "string") {
+    if (value.startsWith(LOCAL_IMAGE_PREFIX)) paths.add(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectLocalImagePaths(item, paths);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const item of Object.values(value as Record<string, unknown>)) {
+      collectLocalImagePaths(item, paths);
+    }
+  }
+}
 
 export type DraftScope = {
   userId: number;
@@ -123,6 +140,24 @@ export const formDraftService = {
       broadcastDraftEvent({ type: "cleared", draftKey: key, updatedAt: Date.now() });
     } catch {
       // Non-fatal cleanup error.
+    }
+  },
+
+  /**
+   * Collects every local:// image path referenced by any persisted draft so
+   * orphan cleanup does not delete files that unsaved forms still depend on.
+   * Returns null when drafts cannot be read; callers must then skip deletion.
+   */
+  async listLocalImagePaths(): Promise<Set<string> | null> {
+    try {
+      const drafts = await db.formDrafts.toArray();
+      const paths = new Set<string>();
+      for (const draft of drafts) {
+        collectLocalImagePaths(draft.payload, paths);
+      }
+      return paths;
+    } catch {
+      return null;
     }
   },
 

@@ -18,4 +18,5 @@ Detailed architecture and extension rules: [docs/store-personnel-architecture.md
 - Start each change from a clean, up-to-date `draft` and create a focused branch with a matching prefix such as `feat/`, `fix/`, `refactor/`, `test/`, `docs/`, or `chore/`.
 - Keep commits scoped to the requested change, run proportionate tests, and resolve failures before integration.
 - Integrate completed work back into `draft` with an explicit merge commit (`--no-ff`) so the development history remains auditable.
+- `draft` must always receive every completed change: whenever work lands on `develop` (or any other branch), apply or merge it into `draft` before finishing so `draft` and `develop` stay in sync, resolving conflicts when needed.
 - Do not push, delete branches, or rewrite shared history unless the user explicitly requests it.

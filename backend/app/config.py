@@ -41,8 +41,7 @@ class Settings:
         origin.strip()
         for origin in os.getenv(
             "CORS_ORIGINS",
-            "http://localhost:5173,http://127.0.0.1:5173,"
-            "http://localhost:5174,http://127.0.0.1:5174,"
+            "http://localhost:4173,http://127.0.0.1:4173,"
             "https://tanzimapp.ir,https://www.tanzimapp.ir,"
             "https://app.tanzimapp.ir",
         ).split(",")
@@ -101,6 +100,9 @@ class Settings:
         os.getenv("REFERENCE_ASSET_WEBP_QUALITY", "88")
     )
     APP_ORIGIN: str = os.getenv("APP_ORIGIN", "https://app.tanzimapp.ir").strip().rstrip("/")
+    WEB_PUSH_VAPID_PUBLIC_KEY: str = os.getenv("WEB_PUSH_VAPID_PUBLIC_KEY", "").strip()
+    WEB_PUSH_VAPID_PRIVATE_KEY: str = os.getenv("WEB_PUSH_VAPID_PRIVATE_KEY", "").strip()
+    WEB_PUSH_VAPID_SUBJECT: str = os.getenv("WEB_PUSH_VAPID_SUBJECT", "mailto:support@tanzimapp.ir").strip()
     DONGI_OCR_URL: str = os.getenv("DONGI_OCR_URL", "http://127.0.0.1:8031/api/v1/public/ocr").strip()
     DONGI_OCR_PUBLIC_URL: str = os.getenv("DONGI_OCR_PUBLIC_URL", "https://api.chat.dongigpt.ir/api/v1/public/ocr").strip()
     DONGI_CHAT_URL: str = os.getenv("DONGI_CHAT_URL", "http://127.0.0.1:8031/api/v1/public/chat").strip()

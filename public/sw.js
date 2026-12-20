@@ -264,3 +264,41 @@ self.addEventListener("sync", (event) => {
       }),
   );
 });
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data?.json() || {};
+  } catch {
+    payload = { body: event.data?.text() || "" };
+  }
+  const title = payload.title || "تنظیم";
+  event.waitUntil(self.registration.showNotification(title, {
+    body: payload.body || "",
+    icon: scoped("pwa-icon-192.png"),
+    badge: scoped("pwa-icon-96.png"),
+    tag: payload.tag || "tanzim-notification",
+    data: {
+      url: payload.url || "./",
+      notificationId: payload.notificationId || null,
+    },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "./", scopeUrl);
+  // Keep notification navigation inside the installed application scope.
+  const scopePath = scopeUrl.pathname.endsWith("/") ? scopeUrl.pathname : `${scopeUrl.pathname}/`;
+  if (target.origin !== scopeUrl.origin || !target.pathname.startsWith(scopePath)) {
+    target.href = scopeUrl.href;
+  }
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
+    const existing = clients.find((client) => new URL(client.url).origin === target.origin);
+    if (existing) {
+      await existing.navigate(target.href);
+      return existing.focus();
+    }
+    return self.clients.openWindow(target.href);
+  }));
+});

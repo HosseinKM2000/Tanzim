@@ -59,7 +59,7 @@ test account. `E2E_BASE_URL` must point to that stack.
 
 ```powershell
 npx.cmd playwright install chromium
-$env:E2E_BASE_URL = "http://127.0.0.1:5173"
+$env:E2E_BASE_URL = "http://127.0.0.1:4173"
 $env:E2E_USERNAME = "isolated-e2e-user"
 $env:E2E_PASSWORD = Read-Host "E2E test password"
 npm.cmd run test:e2e

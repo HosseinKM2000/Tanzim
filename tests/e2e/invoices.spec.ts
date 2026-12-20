@@ -29,7 +29,7 @@ async function storedInvoiceCount(page: Page) {
   });
 }
 
-async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, productLabel = "کالای تست", withSecondProduct = false) {
+async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, productLabel = "کالای تست", withSecondProduct = false, firstPackSize: number | null = null) {
   await page.addInitScript(({ user, captured, hasInvoiceAccess }) => {
     localStorage.setItem("access_token", JSON.stringify("invoice-layout-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(user));
@@ -74,7 +74,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
   await page.goto("/tools/invoices");
   await (await invoicesLoaded).finished();
   await expect.poll(() => storedInvoiceCount(page)).toBe(serverInvoices.length);
-  await page.evaluate(async ({ user, captured, productLabel, withSecondProduct }) => {
+  await page.evaluate(async ({ user, captured, productLabel, withSecondProduct, firstPackSize }) => {
     const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     await new Promise<void>((resolve, reject) => {
@@ -85,7 +85,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
         quantity: 5, price: 900, sale_price: 900, purchase_price: 600, price_missing: false,
         custom_label: productLabel, note: null, low_stock_threshold: 1, low_stock_alert: true,
         is_hidden: false, image_url: null, deleted_at: null, status: "in_stock", created_at: captured, updated_at: captured,
-        catalog_product: { id: 701, industry_id: 1, name: productLabel, description: null, brand: null, image_url: null, is_packaged: false, pack_size: null, created_at: captured },
+        catalog_product: { id: 701, industry_id: 1, name: productLabel, description: null, brand: null, image_url: null, is_packaged: firstPackSize != null, pack_size: firstPackSize, created_at: captured },
       });
       if (withSecondProduct) {
         transaction.objectStore("inventoryItems").put({
@@ -112,7 +112,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
       transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
     });
     database.close();
-  }, { user: owner, captured: now, productLabel, withSecondProduct });
+  }, { user: owner, captured: now, productLabel, withSecondProduct, firstPackSize });
   await page.reload();
 }
 
@@ -192,6 +192,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
       const toggle = box(".invoice-line-collapse");
       return {
         mediaMatchesFieldsWidth: Math.abs(media.width - product.width) <= 1 && Math.abs(media.left - product.left) <= 1 && Math.abs(media.right - product.right) <= 1,
+        mediaCompactHeight: media.height <= 72 && media.height < media.width / 3,
         mediaAboveAllFields: media.bottom <= product.top + 1 && media.bottom <= box(".invoice-line-quantity-group").top + 1,
         indexBadgeOnImageTopRight: index.width < media.width / 3 && index.top >= media.top && index.bottom <= media.bottom
           && index.right <= media.right + 1 && media.right - index.right <= 16 && media.right - index.left < media.width / 2,
@@ -205,6 +206,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
     });
     expect(stackedCard).toEqual({
       mediaMatchesFieldsWidth: true,
+      mediaCompactHeight: true,
       mediaAboveAllFields: true,
       indexBadgeOnImageTopRight: true,
       collapseToggleOnImageTopLeft: true,
@@ -1045,4 +1047,32 @@ test("invoice draft and archive actions surface validation errors instead of out
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "فاکتور روی دستگاه بایگانی شد" })).toHaveCount(0);
   expect(downloads).toBe(0);
+});
+
+test("switching an invoice line from unit to pack scales the price and line total", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await seed(page, [], true, "کالای بسته‌ای", false, 6);
+  await page.getByRole("button", { name: "ویرایش" }).click();
+  await page.locator(".invoice-products-empty").getByRole("button", { name: "افزودن محصول" }).click();
+  await page.getByRole("option", { name: /کالای بسته‌ای/ }).click();
+  await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
+  const line = page.locator("[data-invoice-line='0']");
+  const totalText = async () => ((await line.locator(".invoice-line-total strong").textContent()) ?? "")
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٬,]/g, ",");
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  expect(await totalText()).toMatch(/^900\s/);
+
+  await page.locator("#invoice-line-0-unit").click();
+  await page.getByRole("option", { name: "بسته", exact: true }).click();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("5,400");
+  expect(await totalText()).toMatch(/^5,400\s/);
+
+  await page.getByLabel("تعداد ردیف 1").fill("2");
+  expect(await totalText()).toMatch(/^10,800\s/);
+
+  await page.locator("#invoice-line-0-unit").click();
+  await page.getByRole("option", { name: "عدد", exact: true }).click();
+  await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
+  expect(await totalText()).toMatch(/^1,800\s/);
 });

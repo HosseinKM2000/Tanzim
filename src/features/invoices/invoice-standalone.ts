@@ -72,3 +72,24 @@ export async function archiveInvoice(input: DocumentInput) {
   assertSyncAccountCurrent(account);
   return invoice;
 }
+
+export async function saveInvoiceDraft(input: DocumentInput, draftId?: number) {
+  const account = captureSyncAccountContext();
+  const invoice = await localMutationStorage.invoice(async () => {
+    assertSyncAccountCurrent(account);
+    const existing = await invoiceRepository.getAll();
+    const invoiceDate = validInvoiceIsoDate(input.invoice_date) ? input.invoice_date : todayInvoiceDate();
+    const previous = draftId == null ? undefined : await invoiceRepository.get(draftId);
+    if (previous && previous.status !== "draft") throw new Error("فقط پیش‌نویس قابل بازنویسی است.");
+    const created = standaloneInvoice({
+      ...input,
+      invoice_date: invoiceDate,
+      invoice_number: previous?.invoice_number ?? nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
+    }, "draft");
+    if (previous) created.id = previous.id;
+    await invoiceRepository.save(created);
+    return created;
+  });
+  assertSyncAccountCurrent(account);
+  return invoice;
+}

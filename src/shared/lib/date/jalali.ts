@@ -66,7 +66,7 @@ export function gregorianToJalaliInput(isoDate: string): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
   if (!match) return null;
   const jalali = toJalaali(Number(match[1]), Number(match[2]), Number(match[3]));
-  return `${jalali.jy.toString().padStart(4, "0")}/${jalali.jm.toString().padStart(2, "0")}/${jalali.jd.toString().padStart(2, "0")}`;
+  return faDigits(`${jalali.jy.toString().padStart(4, "0")}/${jalali.jm.toString().padStart(2, "0")}/${jalali.jd.toString().padStart(2, "0")}`);
 }
 
 export function formatGregorianDateOnly(isoDate: string): string {

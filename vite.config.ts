@@ -64,8 +64,10 @@ export default defineConfig({
     },
   },
   server: {
-    port: Number(process.env.TANZIM_FRONTEND_PORT || "5174"),
-    strictPort: process.env.TANZIM_FRONTEND_STRICT_PORT !== "false",
+    // Keep the browser origin stable so local auth/session storage survives restarts.
+    // Do not make this configurable: launchers, QA checks, and browser profiles rely on it.
+    port: 4173,
+    strictPort: true,
     host: true,
     watch: {
       usePolling: true,

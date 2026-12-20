@@ -1581,6 +1581,23 @@ class AppNotificationRead(Base):
     read_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
 
 
+class WebPushSubscription(Base):
+    __tablename__ = "web_push_subscriptions"
+    __table_args__ = (
+        UniqueConstraint("endpoint", name="uq_web_push_subscriptions_endpoint"),
+        UniqueConstraint("user_id", "device_fingerprint", name="uq_web_push_user_device"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    device_fingerprint: Mapped[str] = mapped_column(String(255))
+    endpoint: Mapped[str] = mapped_column(Text)
+    p256dh: Mapped[str] = mapped_column(Text)
+    auth: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now, onupdate=_now)
+
+
 class SupportTicket(Base):
     __tablename__ = "support_tickets"
     __table_args__ = (

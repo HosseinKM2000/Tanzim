@@ -24,7 +24,7 @@
           "endsPattern": ".*Local:.*"
         }
       },
-      "detail": "Starts Vite dev server on http://localhost:5174 proxying /api to 127.0.0.1:8000"
+      "detail": "Starts Vite dev server on the fixed origin http://localhost:4173 proxying /api to 127.0.0.1:8000"
     },
     {
       "label": "Start FastAPI Backend (8000)",

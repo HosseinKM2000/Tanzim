@@ -24,6 +24,22 @@ describe("product image upload", () => {
     expect(input.accept).toContain("image/webp");
   });
 
+  it("resets the picker value so selecting the same file again still reports a change", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const view = renderUpload({ onChange });
+    const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(["image"], "same.webp", { type: "image/webp" });
+
+    await user.upload(input, file);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe("");
+
+    await user.upload(input, file);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenLastCalledWith(file);
+  });
+
   it("shows an existing preview and supports replacement and removal", () => {
     const onChange = vi.fn();
     const view = renderUpload({ value: "blob:preview", onChange });
@@ -33,8 +49,7 @@ describe("product image upload", () => {
     fireEvent.change(input, { target: { files: [replacement] } });
     expect(onChange).toHaveBeenCalledWith(replacement);
 
-    const buttons = screen.getAllByRole("button");
-    fireEvent.click(buttons[1]);
+    fireEvent.click(screen.getByRole("button", { name: "حذف تصویر" }));
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
@@ -43,7 +58,9 @@ describe("product image upload", () => {
     const view = renderUpload({ value: "blob:preview", disabled: true, onChange });
     const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
     expect(input).toBeDisabled();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "تغییر تصویر محصول" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "تغییر تصویر" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "حذف تصویر" })).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
   });
 });

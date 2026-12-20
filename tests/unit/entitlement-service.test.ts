@@ -16,6 +16,24 @@ function user(id: number, storeId: number): User {
   };
 }
 
+function activeEntitlement(userId: number, storeId: number) {
+  const now = new Date().toISOString();
+  return {
+    user_id: userId,
+    store_id: storeId,
+    plan: "pro",
+    label: "Pro",
+    status: "active" as const,
+    account_status: "active" as const,
+    started_at: null,
+    expires_at: "2099-01-01T00:00:00.000Z",
+    server_time: now,
+    synced_at: now,
+    capabilities: { "inventory.read": true, "inventory.write": true },
+    limits: { inventory_items: null },
+  };
+}
+
 describe("entitlement refresh partition", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -40,5 +58,28 @@ describe("entitlement refresh partition", () => {
     expect(mocks.apiFetch).toHaveBeenCalledTimes(1);
     expect(accessState.user()?.id).toBe(second.id);
     expect(accessState.entitlement()).toBeNull();
+  });
+
+  it("keeps an active cached session accessible while background verification is in flight", async () => {
+    const { accessState } = await import("@/shared/access/access-state");
+    const account = user(10, 100);
+    accessState.saveUser(account);
+    accessState.saveEntitlement(activeEntitlement(10, 100));
+    expect(accessState.canWrite()).toBe(true);
+
+    let resolveUser!: (value: User) => void;
+    mocks.apiFetch
+      .mockReturnValueOnce(new Promise<User>((resolve) => { resolveUser = resolve; }))
+      .mockResolvedValueOnce(activeEntitlement(10, 100));
+    const { entitlementService } = await import("@/shared/access/entitlement-service");
+    const verification = entitlementService.verify();
+
+    expect(accessState.evaluate().requiresOnlineVerification).toBe(false);
+    expect(accessState.evaluate().status).toBe("active");
+    expect(accessState.canWrite()).toBe(true);
+
+    resolveUser(account);
+    await expect(verification).resolves.toBe(true);
+    expect(accessState.evaluate().status).toBe("active");
   });
 });
