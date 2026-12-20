@@ -493,7 +493,7 @@ export function ProductForm({
 
   return (
     <Form
-      isDirty={form.isDirty}
+      isDirty={form.isDirty || imageProcessing}
       isSubmitting={submitting || imageProcessing}
       onSubmit={preventEventHandler(() => {
         if (submitting || imageProcessing) return;

@@ -50,7 +50,7 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
 export const imageProcessor = {
   async process(file: File, options: ImageProcessOptions): Promise<ProcessedImage> {
     const profile = IMAGE_LIMITS[options.purpose];
-    validateOriginalImage(file);
+    validateOriginalImage(file, profile);
 
     const source = await decode(file);
     try {

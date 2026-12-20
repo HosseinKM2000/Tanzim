@@ -270,3 +270,29 @@ test("submitting waits while the selected image is still processing", async ({ p
   const saved = (await readProducts(page)).find((product) => product.custom_label === "محصول عجله‌ای");
   expect(saved?.image_url).toBe(`local://${name}`);
 });
+
+test("an oversized product image is rejected without reloading the form", async ({ page }) => {
+  await seedOfflineUser(page);
+  await seedProduct(page);
+  await page.goto("/inventory/add");
+  await page.locator('input[name="custom_label"]').fill("محصول با تصویر بزرگ");
+  await page.evaluate(() => {
+    (window as typeof window & { __imageFormLifetime?: string }).__imageFormLifetime = "alive";
+  });
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "large-camera-photo.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.alloc(13 * 1024 * 1024),
+  });
+
+  await expect(page.locator("[data-sonner-toast]").filter({
+    hasText: /12|۱۲/,
+  })).toBeVisible();
+  await expect(page).toHaveURL(/\/inventory\/add$/);
+  await expect(page.locator('input[name="custom_label"]')).toHaveValue("محصول با تصویر بزرگ");
+  expect(await page.evaluate(() =>
+    (window as typeof window & { __imageFormLifetime?: string }).__imageFormLifetime,
+  )).toBe("alive");
+  expect(await opfsFiles(page)).toEqual([]);
+});
