@@ -6,6 +6,7 @@ import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-st
 const mocks = vi.hoisted(() => ({
   getAll: vi.fn(), get: vi.fn(), save: vi.fn(), remove: vi.fn(), getAllStored: vi.fn(),
   enqueue: vi.fn(), repairRejectedCatalogCreateCategory: vi.fn(), requireWrite: vi.fn(), requireInventoryCapacity: vi.fn(), removeImage: vi.fn(),
+  removeOrphans: vi.fn(), listLocalImagePaths: vi.fn(),
   getLabels: vi.fn(), user: vi.fn(),
   isTeamMode: vi.fn(), submitTeam: vi.fn(),
   stageMedia: vi.fn(), persistMedia: vi.fn(),
@@ -37,8 +38,11 @@ vi.mock("@/shared/access/access-state", () => ({
   },
 }));
 vi.mock("@/shared/lib/infrastructure/media/image.service", () => ({
-  imageService: { remove: mocks.removeImage, removeOrphans: vi.fn() },
+  imageService: { remove: mocks.removeImage, removeOrphans: mocks.removeOrphans },
   isLocalImage: (path: unknown) => typeof path === "string" && path.startsWith("local://"),
+}));
+vi.mock("@/shared/lib/drafts/form-draft-service", () => ({
+  formDraftService: { listLocalImagePaths: mocks.listLocalImagePaths },
 }));
 vi.mock("@/shared/lib/infrastructure/media/media-transfer.service", () => ({
   mediaTransferService: {
@@ -450,5 +454,28 @@ describe("local-first inventory service", () => {
     await expect(inventoryService.bulkUpdate([1], { priceIncreasePercent: 0 })).rejects.toThrow();
     await expect(inventoryService.bulkUpdate([1], { priceIncreasePercent: Number.MAX_SAFE_INTEGER + 1 })).rejects.toThrow();
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("keeps local images referenced by unsaved form drafts during orphan cleanup", async () => {
+    const saved = product({ id: 1, image_url: "local://product-saved.webp" });
+    mocks.getAllStored.mockResolvedValue([saved]);
+    mocks.listLocalImagePaths.mockResolvedValue(new Set(["local://product-draft.webp"]));
+    mocks.removeOrphans.mockResolvedValue([]);
+
+    await expect(inventoryService.cleanupImages()).resolves.toEqual([]);
+
+    expect(mocks.removeOrphans).toHaveBeenCalledOnce();
+    expect(mocks.removeOrphans).toHaveBeenCalledWith(
+      expect.arrayContaining(["local://product-saved.webp", "local://product-draft.webp"]),
+      { purpose: "product" },
+    );
+  });
+
+  it("skips orphan image cleanup when persisted drafts cannot be read", async () => {
+    mocks.getAllStored.mockResolvedValue([product({ id: 1, image_url: "local://product-saved.webp" })]);
+    mocks.listLocalImagePaths.mockResolvedValue(null);
+
+    await expect(inventoryService.cleanupImages()).resolves.toEqual([]);
+    expect(mocks.removeOrphans).not.toHaveBeenCalled();
   });
 });
