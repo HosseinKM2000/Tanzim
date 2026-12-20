@@ -7903,6 +7903,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .invoice-history-status { align-self: start; justify-self: end; padding: .3rem .5rem; font-size: .7rem; }
   .invoice-history-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; min-height: 0; padding-top: .65rem; }
   .invoice-history-actions .rt-Button { min-width: 0; min-height: 2.65rem; padding-inline: .3rem; font-size: .68rem; }
+  .invoice-history-actions .invoice-history-link { grid-column: span 2; white-space: nowrap; word-break: normal; }
   .invoice-history-actions .invoice-history-cancel { grid-column: 1 / -1; width: 100%; margin: 0; }
   .invoice-history-actions .invoice-history-cancel::before { display: none; }
   .invoice-confirm-meta > div { gap: .5rem; padding-block: .45rem; }
