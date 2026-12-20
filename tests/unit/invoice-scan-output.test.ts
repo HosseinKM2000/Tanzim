@@ -113,7 +113,9 @@ describe("invoice barcode selection and immutable output", () => {
       lines: [{ ...source.lines[0], product_id: null }],
     };
     const draft = standaloneInvoice(input, "draft");
-    expect(buildInvoiceDocument(draft).typeLabel).toContain("پیش‌نویس");
+    expect(buildInvoiceDocument(draft)).toMatchObject({ typeLabel: "فاکتور فروش", statusNote: "پیش‌نویس" });
+    const proforma = { ...source, status: "proforma" as const };
+    expect(buildInvoiceDocument(proforma)).toMatchObject({ typeLabel: "فاکتور فروش", statusNote: "پیش‌فاکتور" });
     expect(await db.invoices.count()).toBe(0);
     const archived = await archiveInvoice(input);
     expect(archived.status).toBe("archived");

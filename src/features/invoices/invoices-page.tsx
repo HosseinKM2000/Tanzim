@@ -517,9 +517,9 @@ export function InvoicesPage() {
       setErrorCode(diagnosticErrorCode(cause));
     } finally { commitInFlight.current = false; setBusy(false); }
   };
-  const runOutput = async (invoice: Invoice, action: OutputAction, receipt = false) => {
+  const runOutput = async (invoice: Invoice, action: OutputAction) => {
     setOutputBusy(invoice.id); setError(null); setErrorCode(null);
-    try { await invoiceOutput[action](invoice, receipt); }
+    try { await invoiceOutput[action](invoice); }
     catch (cause) { setError(userErrorMessage(cause, "ساخت سند انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }
     finally { setOutputBusy(null); }
   };
@@ -1028,7 +1028,7 @@ function InvoiceHistory({ invoices, canOutput, outputBusy, onOutput, onReload, o
   onQuote: (invoice: Invoice) => void;
   canOutput: boolean;
   outputBusy: number | null;
-  onOutput: (invoice: Invoice, action: OutputAction, receipt?: boolean) => Promise<void>;
+  onOutput: (invoice: Invoice, action: OutputAction) => Promise<void>;
   onReload: () => Promise<void>;
   onError: (error: unknown) => void;
 }) {
@@ -1043,11 +1043,10 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   onQuote: (invoice: Invoice) => void;
   canOutput: boolean;
   outputBusy: number | null;
-  onOutput: (invoice: Invoice, action: OutputAction, receipt?: boolean) => Promise<void>;
+  onOutput: (invoice: Invoice, action: OutputAction) => Promise<void>;
   onReload: () => Promise<void>;
   onError: (error: unknown) => void;
 }) {
-  const [receipt, setReceipt] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [deleteDraftOpen, setDeleteDraftOpen] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
@@ -1072,12 +1071,11 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
     </div>
     {(mayOutput || mayCancel || invoice.status === "draft") ? <div className="invoice-history-actions">
       {mayOutput ? <>
-        {invoice.status !== "proforma" && invoice.status !== "archived" && <SelectInput value={receipt ? "receipt" : "invoice"} onValueChange={value => setReceipt(value === "receipt")} options={[{ value: "invoice", label: "فاکتور" }, { value: "receipt", label: "رسید کالا" }]} triggerProps={{ "aria-label": "قالب سند مشتری" }} />}
-        <Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download", receipt)}><FileDown /> دریافت PDF</Button>
+        <Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download")}><FileDown /> دریافت PDF</Button>
         <Button className="invoice-history-spreadsheet" type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}><FileSpreadsheet /> اکسل</Button>
-        <Button className="invoice-history-print" type="button" variant="soft" onClick={() => void onOutput(invoice, "print", receipt)}><Printer /> چاپ</Button>
-        <Button className="invoice-history-share" type="button" variant="soft" onClick={() => void onOutput(invoice, "share", receipt)}><Share2 /> ارسال PDF</Button>
-        {invoice.status === "accepted" && <Button className="invoice-history-link" type="button" variant="soft" onClick={() => void onOutput(invoice, "link", receipt)}><FileBadge /> لینک مشتری (۷ روز)</Button>}
+        <Button className="invoice-history-print" type="button" variant="soft" onClick={() => void onOutput(invoice, "print")}><Printer /> چاپ</Button>
+        <Button className="invoice-history-share" type="button" variant="soft" onClick={() => void onOutput(invoice, "share")}><Share2 /> ارسال PDF</Button>
+        {invoice.status === "accepted" && <Button className="invoice-history-link" type="button" variant="soft" onClick={() => void onOutput(invoice, "link")}><FileBadge /> لینک مشتری (۷ روز)</Button>}
       </> : null}
       {invoice.status === "draft" && mayOutput && <Button className="invoice-history-edit" type="button" onClick={() => onQuote(invoice)}><Pencil /> ادامه ویرایش</Button>}
       {invoice.status === "draft" && <Button className="invoice-history-delete-draft" type="button" color="red" variant="soft" disabled={deletingDraft} onClick={() => setDeleteDraftOpen(true)}><Trash2 /> حذف پیش‌نویس</Button>}

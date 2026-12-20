@@ -21,4 +21,18 @@ describe("JalaliDateField", () => {
     await user.click(calendarButton);
     expect(screen.getByRole("button", { name: "میلادی" })).toBeVisible();
   });
+
+  it("keeps the parent value in Jalali digits while picking in Gregorian mode", async () => {
+    const user = userEvent.setup();
+    render(<Theme><JalaliDateField id="date" label="تاریخ" value="۱۴۰۳/۱۰/۱۲" onChange={vi.fn()} /></Theme>);
+
+    await user.click(document.getElementById("date")!);
+    await user.click(screen.getByRole("button", { name: "میلادی" }));
+    expect(document.getElementById("date")).toHaveValue("2025/01/01");
+
+    await user.click(screen.getByRole("button", { name: "1 ژانویه" }));
+    await user.click(screen.getByRole("button", { name: "بازکردن تقویم" }));
+    await user.click(screen.getByRole("button", { name: "شمسی" }));
+    expect(document.getElementById("date")).toHaveValue("۱۴۰۳/۱۰/۱۲");
+  });
 });

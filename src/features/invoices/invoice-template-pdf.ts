@@ -42,7 +42,7 @@ function header(ctx: Ctx, doc: InvoiceDocument, page: number, pages: number) {
 const col = { right: RIGHT, index: RIGHT - 86, description: RIGHT - 570, quantity: RIGHT - 705, unit: RIGHT - 925, left: LEFT };
 function table(ctx: Ctx, doc: InvoiceDocument, rows: InvoiceDocument["lines"], offset: number, top: number) {
   const head = 88, rowH = 53, bottom = top + head + ROWS * rowH; box(ctx, LEFT, top, WIDTH, bottom - top, 17, C.white, 2.2);
-  ctx.save(); ctx.fillStyle = C.header; ctx.fillRect(LEFT + 1, top + 17, WIDTH - 2, head - 17); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.roundRect(LEFT + 1, top + 1, WIDTH - 2, head, 16); ctx.clip(); ctx.fillStyle = C.header; ctx.fillRect(LEFT, top, WIDTH, head); ctx.restore();
   for (const x of [col.index, col.description, col.quantity, col.unit]) rule(ctx, x, top, x, bottom); rule(ctx, LEFT, top + head, RIGHT, top + head, 1.8);
   for (let i = 1; i < ROWS; i += 1) rule(ctx, LEFT, top + head + i * rowH, RIGHT, top + head + i * rowH, 1);
   text(ctx, "ردیف", (col.right + col.index) / 2, top + 53, { size: 21, weight: 750, align: "center" });
@@ -62,7 +62,8 @@ function table(ctx: Ctx, doc: InvoiceDocument, rows: InvoiceDocument["lines"], o
 }
 function footer(ctx: Ctx, doc: InvoiceDocument, bottom: number, final: boolean) {
   if (!final) { text(ctx, "ادامه در صفحه بعد", W / 2, bottom + 55, { size: 17, align: "center", color: C.muted }); return; }
-  const y = bottom + 63; box(ctx, LEFT, y, WIDTH, 75, 13, C.fill); ctx.save(); ctx.fillStyle = C.header; ctx.fillRect(RIGHT - 480, y + 1, 479, 73); ctx.restore();
+  const y = bottom + 63; box(ctx, LEFT, y, WIDTH, 75, 13, C.fill);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(LEFT + 1, y + 1, WIDTH - 2, 73, 12); ctx.clip(); ctx.fillStyle = C.header; ctx.fillRect(RIGHT - 480, y, 480, 75); ctx.restore();
   text(ctx, `جمع کل (${doc.currencyLabel})`, RIGHT - 28, y + 47, { size: 23, weight: 800 }); fitted(ctx, money(doc.total), RIGHT - 510, y + 48, WIDTH - 540, 27, { weight: 800 });
   const sy = y + 132, sw = 520; box(ctx, LEFT + 18, sy, sw, 132, 16); box(ctx, RIGHT - sw - 18, sy, sw, 132, 16);
   text(ctx, "امضای فروشنده:", LEFT + sw - 8, sy + 37, { size: 20, weight: 750 }); text(ctx, "امضای خریدار:", RIGHT - 42, sy + 37, { size: 20, weight: 750 });

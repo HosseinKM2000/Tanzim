@@ -5,13 +5,11 @@ import { buildInvoiceDocument, invoiceFileName } from "./invoice-document";
 import { createInvoicePdf, renderInvoicePages } from "./invoice-template-pdf";
 import type { Invoice } from "./types";
 
-function customerDocument(invoice: Invoice, receipt: boolean) {
-  const document = buildInvoiceDocument(invoice);
-  if (receipt && invoice.status !== "proforma") document.typeLabel = invoice.invoice_type === "sale" ? "رسید فروش کالا" : "رسید خرید کالا";
-  return document;
+function customerDocument(invoice: Invoice) {
+  return buildInvoiceDocument(invoice);
 }
-async function pdf(invoice: Invoice, receipt: boolean) {
-  const document = customerDocument(invoice, receipt);
+async function pdf(invoice: Invoice) {
+  const document = customerDocument(invoice);
   const file = await createInvoicePdf(document);
   assertSyncAccountCurrent(document.account);
   return { document, file };
@@ -19,7 +17,7 @@ async function pdf(invoice: Invoice, receipt: boolean) {
 
 export const invoiceOutput = {
   async spreadsheet(invoice: Invoice) {
-    const doc = customerDocument(invoice, false);
+    const doc = customerDocument(invoice);
     const [{ workbookToBytes }, { createWorkbook, addWorksheet }, { setCell }] = await Promise.all([
       import("@office-kit/xlsx/io"), import("@office-kit/xlsx/workbook"), import("@office-kit/xlsx/worksheet"),
     ]);
@@ -43,11 +41,11 @@ export const invoiceOutput = {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   },
-  async link(invoice: Invoice, receipt = false) {
-    const doc = customerDocument(invoice, receipt);
+  async link(invoice: Invoice) {
+    const doc = customerDocument(invoice);
     const result = await apiFetch<{path: string}>(`/invoices/${invoice.id}/share`, { method: "POST" });
     assertSyncAccountCurrent(doc.account);
-    const url = new URL(result.path + (receipt ? "?receipt=true" : ""), location.origin).href;
+    const url = new URL(result.path, location.origin).href;
     if (navigator.share) {
       try { await navigator.share({ title: doc.title, text: "صادرشده با تنظیم — tanzimapp.ir", url }); return; }
       catch (e) { if (e instanceof DOMException && e.name === "AbortError") return; }
@@ -55,19 +53,19 @@ export const invoiceOutput = {
     await navigator.clipboard.writeText(url);
     toast.success("لینک هفت‌روزهٔ مشتری کپی شد.");
   },
-  async download(invoice: Invoice, receipt = false) {
-    const { document, file } = await pdf(invoice, receipt);
+  async download(invoice: Invoice) {
+    const { document, file } = await pdf(invoice);
     const url = URL.createObjectURL(file); const anchor = window.document.createElement("a");
     anchor.href = url; anchor.download = invoiceFileName(document); anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
   },
-  async share(invoice: Invoice, receipt = false) {
-    const { document, file } = await pdf(invoice, receipt);
+  async share(invoice: Invoice) {
+    const { document, file } = await pdf(invoice);
     if (!navigator.share || !navigator.canShare?.({ files: [file] })) throw new Error("اشتراک‌گذاری فایل در این دستگاه پشتیبانی نمی‌شود؛ PDF را دریافت کنید.");
     try { await navigator.share({ files: [file], title: document.title }); }
     catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; }
   },
-  async print(invoice: Invoice, receipt = false) {
-    const document = customerDocument(invoice, receipt);
+  async print(invoice: Invoice) {
+    const document = customerDocument(invoice);
     const pages = await renderInvoicePages(document);
     assertSyncAccountCurrent(document.account);
     const images = pages.map((page) => `<img alt="" src="${page.toDataURL("image/png")}">`).join("");
