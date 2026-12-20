@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
   imageExists: vi.fn(),
   imageRemove: vi.fn(),
   toastError: vi.fn(),
-  draftOptions: null as { onRestore?: (payload: unknown) => void } | null,
+  imagePreviewPending: false,
+  draftOptions: null as { enabled?: boolean; onRestore?: (payload: unknown) => void } | null,
 }));
 
 vi.mock("sonner", () => ({
@@ -28,7 +29,7 @@ vi.mock("@/features/barcode/components/barcode-manager", () => ({
   BarcodeManager: () => <div data-testid="barcode-manager">BarcodeManager</div>,
 }));
 vi.mock("@/shared/lib/drafts/use-persistent-draft", () => ({
-  usePersistentDraft: (options: { onRestore?: (payload: unknown) => void }) => {
+  usePersistentDraft: (options: { enabled?: boolean; onRestore?: (payload: unknown) => void }) => {
     mocks.draftOptions = options;
     return {
       hasDraft: false,
@@ -46,7 +47,13 @@ vi.mock("@/shared/lib/infrastructure/media/image.service", () => ({
   isLocalImage: (path: unknown) => typeof path === "string" && path.startsWith("local://"),
 }));
 vi.mock("@/shared/lib/infrastructure/media/useImage", () => ({
-  useImage: (path: string | null) => path,
+  useImage: (path: string | null) =>
+    mocks.imagePreviewPending && path?.startsWith("local://") ? undefined : path,
+  useResolvedImage: (path: string | null) => ({
+    src: mocks.imagePreviewPending && path?.startsWith("local://") ? undefined : path,
+    loading: mocks.imagePreviewPending && path?.startsWith("local://"),
+    error: undefined,
+  }),
 }));
 
 function renderForm(props: React.ComponentProps<typeof ProductForm>) {
@@ -109,6 +116,7 @@ describe("ProductForm image selection", () => {
       if (typeof value === "function" && "mockReset" in value) value.mockReset();
     });
     mocks.draftOptions = null;
+    mocks.imagePreviewPending = false;
     vi.spyOn(accessState, "hasStorePermission").mockReturnValue(true);
     vi.spyOn(accessState, "canUse").mockReturnValue(true);
   });
@@ -149,6 +157,26 @@ describe("ProductForm image selection", () => {
       custom_label: "محصول عکس‌دار",
       image_url: "local://product-new.webp",
     });
+  });
+
+  it("keeps the image panel stable while the selected local image preview is loading", async () => {
+    mocks.imagePreviewPending = true;
+    mocks.imageSave.mockResolvedValue("local://product-loading.webp");
+    const view = renderForm({ mode: "edit", initial: sampleProduct, onSubmit: vi.fn() });
+
+    const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [new File(["image"], "product.webp", { type: "image/webp" })] },
+    });
+
+    await waitFor(() => expect(mocks.imageSave).toHaveBeenCalledOnce());
+    expect(screen.getByRole("button", { name: "تغییر تصویر محصول" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "انتخاب تصویر محصول" })).not.toBeInTheDocument();
+  });
+
+  it("does not enable persistent drafts while editing an existing product", () => {
+    renderForm({ mode: "edit", initial: sampleProduct, onSubmit: vi.fn() });
+    expect(mocks.draftOptions?.enabled).toBe(false);
   });
 
   it("accepts a product image dropped on the upload area", async () => {
