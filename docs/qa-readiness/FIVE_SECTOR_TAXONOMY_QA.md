@@ -17,7 +17,7 @@ unchanged.
 
 | Item | Value | Result |
 |---|---|---|
-| Frontend | `http://localhost:5173/login` | PASS: Vite responds and its served client targets port 8021 |
+| Frontend | `http://localhost:4173/login` | PASS: Vite responds and its served client targets port 8021 |
 | API | `http://127.0.0.1:8021/api` | PASS: health reports PostgreSQL connected and schema `20261120_0023` |
 | Database | `tanzim_qa_taxonomy_v2` on loopback port 55432 | PASS: dedicated container and Volume |
 | Private media | `.qa-taxonomy-runtime/media-qa-taxonomy-v2` | PASS: QA-only root |
@@ -58,7 +58,7 @@ movement ends at the product's seeded current quantity.
 | Product and invoice projection | PASS | each store returned 48 products and 20 invoices |
 | Cross-store read | PASS | automotive token reading an apparel product returned 404 |
 | Permanent QA admin login | PASS | configured system administrator authenticated on this isolated database |
-| Frontend-to-API CORS | PASS | exact `http://localhost:5173` origin accepted; no wildcard |
+| Frontend-to-API CORS | PASS | exact `http://localhost:4173` origin accepted; no wildcard |
 | Category Picker / create / search / reload visual journey | MANUAL PENDING | browser automation was not used; API and focused regression cover contracts |
 
 ## Test suites

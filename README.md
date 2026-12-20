@@ -19,7 +19,10 @@ run-dev.bat
 
 When a local QA account handoff exists, this starts the isolated QA database
 and opens the API at `http://127.0.0.1:8021` and frontend at
-`http://localhost:5174`. Use `run-dev.bat --development` to intentionally
+`http://localhost:4173`. Port `4173` is intentionally fixed so browser login
+and local application state remain on the same origin across restarts. If it is
+occupied, the launcher must fail instead of selecting another port. Use
+`run-dev.bat --development` to intentionally
 start the separate development database and API on port `8000`. Without a
 local QA handoff, the development stack starts by default. Validate
 development prerequisites without starting either process with:

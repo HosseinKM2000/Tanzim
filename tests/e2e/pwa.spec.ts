@@ -280,7 +280,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
 
 test("IndexedDB inventory survives a persistent browser-profile restart", async ({ browserName }, testInfo) => {
   expect(browserName).toBe("chromium");
-  const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173";
+  const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:4173";
   const userDataDir = testInfo.outputPath("persistent-storage-profile");
   const userId = 9101;
   rmSync(userDataDir, { recursive: true, force: true });

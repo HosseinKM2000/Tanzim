@@ -54,7 +54,7 @@ Set via environment variables or a `.env` file (see `.env.example`):
 | `SECRET_KEY` | `dev-secret-change-me` | JWT signing key — **change in production** |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | Access-token lifetime |
 | `DATABASE_URL` | required | `postgresql+psycopg://...` SQLAlchemy URL; credentials must be environment supplied |
-| `CORS_ORIGINS` | localhost 5173/5174 | Comma-separated allowed frontend origins |
+| `CORS_ORIGINS` | localhost/127.0.0.1 on fixed port 4173 | Comma-separated allowed frontend origins |
 | `SYSTEM_ADMIN_PASSWORD` | unset | One-time seed secret for the immutable system administrator; remove it after running the seed |
 
 ## Account, RBAC, and subscription controls
