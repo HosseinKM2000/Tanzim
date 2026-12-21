@@ -142,7 +142,17 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".invoice-simple-empty")).toBeVisible();
   await expect(page.locator(".invoice-simple-empty").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
-  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "اسکن بارکد با دوربین" })).toContainText("اسکن بارکد");
+  await expect(page.getByRole("button", { name: /اسکن عکس فاکتور/ })).toBeVisible();
+  const toolbarActionStyles = await page.locator(".invoice-table-actions .rt-Button").evaluateAll((buttons) => buttons.map((button) => ({
+    color: getComputedStyle(button).color,
+    background: getComputedStyle(button).backgroundColor,
+    border: getComputedStyle(button).borderColor,
+  })));
+  expect(toolbarActionStyles).toHaveLength(2);
+  expect(toolbarActionStyles[0]).not.toEqual(toolbarActionStyles[1]);
+  expect(toolbarActionStyles.every((style) => style.background !== "rgba(0, 0, 0, 0)" && style.border !== "rgba(0, 0, 0, 0)")).toBe(true);
   await page.getByRole("button", { name: "ویرایش" }).click();
   await expect(page.getByRole("button", { name: "نمایش ساده" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "اسکنر فعال" })).toBeHidden();
@@ -219,7 +229,7 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await page.getByRole("button", { name: "نمایش ساده" }).click();
   await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".invoice-line")).toHaveCount(0);
-  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toBeVisible();
   await expect(page.locator(".invoice-simple-add").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
   const simpleRow = page.locator(".invoice-simple-row[data-simple-line='0']");
   await expect(simpleRow).toBeVisible();
@@ -328,7 +338,7 @@ test("invoice editor defaults to simple view and keeps add-product available in 
   await page.setViewportSize({ width: mobile ? 390 : 1384, height: mobile ? 844 : 900 });
   await seed(page, [], true, "کالای تست", true);
   await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toBeVisible();
   await expect(page.locator(".invoice-line")).toHaveCount(0);
   const emptySimple = page.locator(".invoice-simple-empty");
   await expect(emptySimple).toBeVisible();
@@ -338,7 +348,7 @@ test("invoice editor defaults to simple view and keeps add-product available in 
   await page.getByRole("button", { name: "تأیید ۱ محصول" }).click();
   await expect(page.locator(".invoice-simple-row[data-simple-line='0']")).toContainText("کالای تست");
   await expect(page.locator(".invoice-line")).toHaveCount(0);
-  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toBeVisible();
   await expect(page.locator(".invoice-count-desktop")).toContainText("۱ قلم کالا");
   const simpleAdd = page.locator(".invoice-simple-add").getByRole("button", { name: "افزودن محصول" });
   await expect(simpleAdd).toBeVisible();
@@ -351,7 +361,7 @@ test("invoice editor defaults to simple view and keeps add-product available in 
   await expect(simpleAdd).toBeDisabled();
   await expect(page.getByRole("button", { name: "ویرایش" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".invoice-line")).toHaveCount(0);
-  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toBeVisible();
   await expect(page.locator(".invoice-count-desktop")).toContainText("۲ قلم کالا");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   expect(await page.locator(".invoice-simple-add").evaluate((element) => {
@@ -599,7 +609,7 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.getByRole("button", { name: "نمایش ساده" }).click();
   await expect(page.locator(".invoice-simple-head")).toBeVisible();
   await expect(page.locator(".invoice-simple-add").getByRole("button", { name: "افزودن محصول" })).toBeVisible();
-  await expect(page.locator(".invoice-products-toolbar")).toHaveCount(0);
+  await expect(page.locator(".invoice-products-toolbar")).toBeVisible();
   const simpleDesktop = await page.locator(".invoice-simple-row[data-simple-line='0']").evaluate((row) => {
     const boxes = Array.from(row.children).map((cell) => cell.getBoundingClientRect());
     const middle = (boxes[0].top + boxes[0].bottom) / 2;
@@ -608,10 +618,10 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
       descendingRtl: boxes.every((box, index) => index === 0 || box.right <= boxes[index - 1].right + 1),
       sameLine: boxes.every((box) => Math.abs((box.top + box.bottom) / 2 - middle) <= 3),
       fullCardHidden: document.querySelectorAll(".invoice-line").length === 0,
-      toolbarHidden: !document.querySelector(".invoice-products-toolbar"),
+      toolbarVisible: Boolean(document.querySelector(".invoice-products-toolbar")),
     };
   });
-  expect(simpleDesktop).toEqual({ columns: 4, descendingRtl: true, sameLine: true, fullCardHidden: true, toolbarHidden: true });
+  expect(simpleDesktop).toEqual({ columns: 4, descendingRtl: true, sameLine: true, fullCardHidden: true, toolbarVisible: true });
   await page.getByRole("button", { name: "ویرایش" }).click();
   const desktopLine = page.locator("[data-invoice-line='0']");
   await expect(desktopLine).toBeVisible();
@@ -719,6 +729,23 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await confirmDialog.screenshot({ path: "test-results/invoice-confirm-summary-mobile.png" });
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
+  const successDialog = page.getByRole("dialog", { name: "فاکتور ثبت شد" });
+  const successActionStyles = await successDialog.locator(".invoice-success-action").evaluateAll((buttons) => buttons.map((button) => ({
+    color: getComputedStyle(button).color,
+    background: getComputedStyle(button).backgroundColor,
+  })));
+  expect(new Set(successActionStyles.map((style) => style.color)).size).toBeGreaterThanOrEqual(4);
+  expect(successActionStyles.every((style) => style.background !== "rgba(0, 0, 0, 0)")).toBe(true);
+  const closeStyle = await successDialog.getByRole("button", { name: "بستن" }).evaluate((button) => ({
+    width: button.getBoundingClientRect().width,
+    color: getComputedStyle(button).color,
+    background: getComputedStyle(button).backgroundColor,
+    border: getComputedStyle(button).borderColor,
+  }));
+  expect(closeStyle.width).toBeGreaterThanOrEqual(136);
+  expect(closeStyle.color).toMatch(/rgb\((?:1\d\d|2\d\d),/);
+  expect(closeStyle.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(closeStyle.border).not.toBe("rgba(0, 0, 0, 0)");
   const state = await page.evaluate(async () => {
     const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });

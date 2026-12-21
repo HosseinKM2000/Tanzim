@@ -35,7 +35,7 @@ function validateLines(lines: InvoiceCommandLine[]) {
 }
 
 export const invoiceService = {
-  async post(input: { invoice_type: "purchase" | "sale"; title: string; counterparty_id?: number | null; counterparty?: string | null; invoice_date?: string | null; lines: InvoiceCommandLine[] }, options: { proforma?: boolean; quoteId?: number } = {}) {
+  async post(input: { invoice_type: "purchase" | "sale"; title: string; counterparty_id?: number | null; counterparty?: string | null; invoice_date?: string | null; invoice_number?: string | null; document_code?: string | null; lines: InvoiceCommandLine[] }, options: { proforma?: boolean; quoteId?: number } = {}) {
     const user = accessState.user();
     if (!user) throw new Error("برای ثبت فاکتور وارد حساب شوید.");
     accessState.requireCapability(`invoices.${input.invoice_type}`);
@@ -71,9 +71,11 @@ export const invoiceService = {
         assertProductQuantity(after);
         return { product, line: { product_id: product.id, product_name: line.product_name?.trim().slice(0, 200) || product.custom_label || product.catalog_product?.name || `#${product.id}`, quantity: line.quantity, unit: line.unit === "pack" ? "بسته" as const : "عدد" as const, pack_size: line.pack_size, base_quantity: base, unit_price: line.unit_price, line_total: line.quantity * line.unit_price, before_quantity: product.quantity, after_quantity: after } };
       });
-      const invoiceNumber = options.proforma ? null : nextInvoiceNumber(await invoiceRepository.getAll(), { invoice_type: input.invoice_type, invoice_date: invoiceDate });
-      const payload = { invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, invoice_date: invoiceDate, invoice_number: invoiceNumber, lines };
-      const invoice: Invoice = { id: invoiceId, invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, status: options.proforma ? "proforma" : "pending", total_amount: snapshots.reduce((sum, item) => sum + item.line.line_total, 0), invoice_date: invoiceDate, invoice_number: invoiceNumber, actor_user_id: user.id, actor_membership_id: user.membership_id ?? null, post_operation_id: operationId, posted_at: now, lines: snapshots.map((item) => item.line) };
+      const generatedNumber = nextInvoiceNumber(await invoiceRepository.getAll(), { invoice_type: input.invoice_type, invoice_date: invoiceDate });
+      const invoiceNumber = options.proforma ? null : input.invoice_number?.trim() || generatedNumber;
+      const documentCode = options.proforma ? null : input.document_code?.trim() || invoiceNumber;
+      const payload = { invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, invoice_date: invoiceDate, invoice_number: invoiceNumber, document_code: documentCode, lines };
+      const invoice: Invoice = { id: invoiceId, invoice_type: input.invoice_type, title, counterparty_id: input.counterparty_id ?? null, counterparty: input.counterparty?.trim() || null, status: options.proforma ? "proforma" : "pending", total_amount: snapshots.reduce((sum, item) => sum + item.line.line_total, 0), invoice_date: invoiceDate, invoice_number: invoiceNumber, document_code: documentCode, actor_user_id: user.id, actor_membership_id: user.membership_id ?? null, post_operation_id: operationId, posted_at: now, lines: snapshots.map((item) => item.line) };
       if (!team && !options.proforma) {
         for (const item of snapshots) {
           await inventoryRepository.save({ ...item.product, quantity: item.line.after_quantity, status: status(item.line.after_quantity, item.product.low_stock_threshold), updated_at: now });

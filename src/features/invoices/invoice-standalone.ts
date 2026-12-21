@@ -10,6 +10,7 @@ type DocumentLine = Pick<InvoiceLine, "product_id" | "product_name" | "quantity"
 type DocumentInput = Pick<Invoice, "invoice_type" | "title" | "counterparty" | "counterparty_id"> & {
   invoice_date?: string | null;
   invoice_number?: string | null;
+  document_code?: string | null;
   lines: DocumentLine[];
 };
 
@@ -64,7 +65,8 @@ export async function archiveInvoice(input: DocumentInput) {
     const created = standaloneInvoice({
       ...input,
       invoice_date: invoiceDate,
-      invoice_number: nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
+      invoice_number: input.invoice_number ?? nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
+      document_code: input.document_code ?? input.invoice_number ?? nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
     }, "archived");
     await invoiceRepository.save(created);
     return created;
@@ -84,7 +86,8 @@ export async function saveInvoiceDraft(input: DocumentInput, draftId?: number) {
     const created = standaloneInvoice({
       ...input,
       invoice_date: invoiceDate,
-      invoice_number: previous?.invoice_number ?? nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
+      invoice_number: input.invoice_number ?? previous?.invoice_number ?? nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
+      document_code: input.document_code ?? previous?.document_code ?? input.invoice_number ?? previous?.invoice_number ?? nextInvoiceNumber(existing, { invoice_type: input.invoice_type, invoice_date: invoiceDate }),
     }, "draft");
     if (previous) created.id = previous.id;
     await invoiceRepository.save(created);

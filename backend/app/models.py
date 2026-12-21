@@ -3,6 +3,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -13,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from .database import Base
 
@@ -1135,6 +1136,7 @@ class Invoice(Base):
         UniqueConstraint("store_id", "post_operation_id", name="uq_invoices_store_post_operation"),
         UniqueConstraint("store_id", "cancel_operation_id", name="uq_invoices_store_cancel_operation"),
         UniqueConstraint("id", "store_id", name="uq_invoices_id_store"),
+        UniqueConstraint("store_id", "invoice_number", name="uq_invoices_store_number"),
         CheckConstraint("invoice_type IN ('purchase', 'sale')", name="ck_invoices_type"),
         CheckConstraint("status IN ('posted', 'cancelled')", name="ck_invoices_status"),
         CheckConstraint("total_amount >= 0", name="ck_invoices_total_nonnegative"),
@@ -1153,6 +1155,9 @@ class Invoice(Base):
     counterparty: Mapped[str | None] = mapped_column(String(200), nullable=True)
     status: Mapped[str] = mapped_column(String(12), default="posted", index=True)
     total_amount: Mapped[int] = mapped_column(BigInteger)
+    invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    invoice_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    document_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     post_operation_id: Mapped[str] = mapped_column(String(64))
     cancel_operation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     posted_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
