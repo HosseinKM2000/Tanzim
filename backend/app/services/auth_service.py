@@ -276,6 +276,8 @@ def update_user(
         data.pop("phone", None)
     store_name_supplied = "store_name" in data
     store_name = data.pop("store_name", None)
+    store_currency_supplied = "store_currency_unit" in data
+    store_currency_unit = data.pop("store_currency_unit", None)
 
     if store_name_supplied:
         if not store_name:
