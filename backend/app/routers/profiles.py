@@ -199,7 +199,7 @@ def create_profile(payload: ProfileCreateIn, current_user: CurrentUser, db: DbSe
     db.flush()
 
     templates = {
-        "سرپرست": ["products.view", "products.create", "products.edit", "products.quantity.change", "products.price.change", "categories.manage", "labels.manage", "products.bulk", "barcodes.lookup", "barcodes.manage", "labels.print", "dashboard.view", "tools.import", "tools.export", "tools.catalog", "invoices.view", "invoices.post", "invoices.cancel", "counterparties.view", "counterparties.manage"],
+        "سرپرست": ["products.view", "products.create", "products.edit", "products.quantity.change", "products.price.change", "categories.manage", "labels.manage", "products.bulk", "barcodes.lookup", "barcodes.manage", "labels.print", "dashboard.view", "tools.import", "tools.export", "tools.catalog", "invoices.view", "invoices.post", "invoices.cancel", "invoices.return", "counterparties.view", "counterparties.manage"],
         "اپراتور موجودی": ["products.view", "products.create", "products.edit", "products.quantity.change", "categories.manage", "labels.manage", "barcodes.lookup", "dashboard.view"],
         "ویرایشگر قیمت": ["products.view", "products.price.change", "products.sale_price.view", "products.sale_price.change", "dashboard.view"],
         "مشاهده‌گر": ["products.view", "dashboard.view"],

@@ -44,6 +44,8 @@ export function standaloneInvoice(input: DocumentInput, status: "draft" | "archi
   const invoiceDate = validInvoiceIsoDate(input.invoice_date) ? input.invoice_date : todayInvoiceDate();
   return {
     ...input, title, id, status, lines,
+    inventory_effect: "not_applied",
+    returns: [],
     invoice_date: invoiceDate,
     invoice_number: input.invoice_number ?? null,
     total_amount: total,
