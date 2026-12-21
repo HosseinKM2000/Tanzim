@@ -32,7 +32,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, Save, ScanLine, Share2, ShoppingCart, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
+import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, RotateCcw, Save, ScanLine, Share2, ShoppingCart, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -1101,6 +1101,16 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
     const quantity = Number(returnQuantities[line.product_id]);
     return Number.isSafeInteger(quantity) && quantity > 0 ? [{ product_id: line.product_id, quantity }] : [];
   });
+  const allRemainingSelected = returnableLines.length > 0 && returnableLines.every(line => (
+    Number(returnQuantities[line.product_id]) === (line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1)
+  ));
+  const openReturnDialog = () => {
+    setReturnQuantities(Object.fromEntries(returnableLines.map(line => [
+      line.product_id,
+      String((line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1)),
+    ])));
+    setReturnOpen(true);
+  };
 
   return <article className="invoice-history-card" data-status={invoice.status}>
     <div className="invoice-history-card-main">
@@ -1120,21 +1130,25 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
       {invoice.status === "draft" && mayOutput && <Button className="invoice-history-edit" type="button" onClick={() => onQuote(invoice)}><Pencil /> ادامه ویرایش</Button>}
       {invoice.status === "draft" && <Button className="invoice-history-delete-draft" type="button" color="red" variant="soft" disabled={deletingDraft} onClick={() => setDeleteDraftOpen(true)}><Trash2 /> حذف پیش‌نویس</Button>}
       {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button className="invoice-history-apply" type="button" onClick={() => onQuote(invoice)}><Database /> بازبینی برای اعمال موجودی</Button>}
-      {mayCancel ? <Button className="invoice-history-cancel" color="red" variant="soft" onClick={() => setReturnOpen(true)}><Trash2 /> برگشت اقلام / لغو فاکتور</Button> : null}
+      {mayCancel ? <Button className="invoice-history-cancel" color="red" variant="soft" onClick={openReturnDialog}><RotateCcw /> برگشت اقلام / لغو فاکتور</Button> : null}
     </div> : null}
     <Dialog.Root open={returnOpen} onOpenChange={setReturnOpen}><Dialog.Content dir="rtl" maxWidth="560px" className="invoice-return-dialog">
       <Dialog.Title>برگشت اقلام فاکتور</Dialog.Title>
       <Dialog.Description>تعداد اقلام برگشتی را مشخص کنید. فقط پس از تأیید شما موجودی به‌روزرسانی می‌شود.</Dialog.Description>
       <div className="invoice-return-lines">{returnableLines.map(line => {
         const remaining = (line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1);
-        return <label key={line.product_id}><span><b>{line.product_name}</b><small>قابل برگشت: {number(remaining)} {line.unit}</small></span><input aria-label={`تعداد برگشتی ${line.product_name}`} type="number" inputMode="numeric" min="0" max={remaining} value={returnQuantities[line.product_id] ?? ""} onChange={event => setReturnQuantities(current => ({ ...current, [line.product_id]: event.target.value }))} /></label>;
+        return <div className="invoice-return-line" key={line.product_id}>
+          <b>{line.product_name}</b>
+          <label><span>تعداد قابل برگشت</span><input aria-label={`تعداد قابل برگشت ${line.product_name}`} type="text" readOnly value={`${number(remaining)} ${line.unit}`} /></label>
+          <label><span>تعداد برگشتی</span><input aria-label={`تعداد برگشتی ${line.product_name}`} type="number" inputMode="numeric" min="0" max={remaining} step="1" value={returnQuantities[line.product_id] ?? String(remaining)} onChange={event => setReturnQuantities(current => ({ ...current, [line.product_id]: event.target.value }))} /></label>
+        </div>;
       })}</div>
       <div className="invoice-return-impact"><TriangleAlert /><span><b>اثر دقیق روی موجودی پس از تأیید</b>{selectedReturns.length ? selectedReturns.map(selected => {
         const line = returnableLines.find(value => value.product_id === selected.product_id)!;
         const baseQuantity = selected.quantity * (line.pack_size ?? 1);
         return <small key={selected.product_id}>{line.product_name}: {invoice.invoice_type === "sale" ? "+" : "−"}{number(baseQuantity)} عدد پایه</small>;
       }) : <small>برای مشاهده اثر، تعداد حداقل یک قلم را وارد کنید.</small>}</span></div>
-      <Flex gap="2" mt="4" justify="between" wrap="wrap"><Button type="button" variant="soft" onClick={() => setReturnQuantities(Object.fromEntries(returnableLines.map(line => [line.product_id, String((line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1))])))}>انتخاب همه (لغو کامل)</Button><Flex gap="2"><Dialog.Close><Button type="button" variant="soft" color="gray">انصراف</Button></Dialog.Close><Button type="button" color="red" disabled={!selectedReturns.length || returning} loading={returning} onClick={() => { setReturning(true); void invoiceService.returnItems(invoice.id, selectedReturns).then(() => { setReturnOpen(false); setReturnQuantities({}); return onReload(); }).catch(onError).finally(() => setReturning(false)); }}>تأیید و به‌روزرسانی موجودی</Button></Flex></Flex>
+      <Flex gap="2" mt="4" justify="between" wrap="wrap"><Button type="button" variant="soft" onClick={() => setReturnQuantities(Object.fromEntries(returnableLines.map(line => [line.product_id, String((line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1))])))}><RotateCcw /> لغو کامل فاکتور</Button><Flex gap="2"><Dialog.Close><Button type="button" variant="soft" color="gray">انصراف</Button></Dialog.Close><Button type="button" color="red" disabled={!selectedReturns.length || returning} loading={returning} onClick={() => { setReturning(true); void invoiceService.returnItems(invoice.id, selectedReturns).then(() => { setReturnOpen(false); setReturnQuantities({}); return onReload(); }).catch(onError).finally(() => setReturning(false)); }}><RotateCcw /> {allRemainingSelected ? "تأیید لغو کامل" : "تأیید برگشت اقلام"}</Button></Flex></Flex>
     </Dialog.Content></Dialog.Root>
     <ConfirmDialog
       open={deleteDraftOpen}
