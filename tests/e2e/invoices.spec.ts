@@ -145,6 +145,14 @@ test("invoice editor keeps the mobile card layout without horizontal overflow", 
   await expect(page.locator(".invoice-products-toolbar")).toBeVisible();
   await expect(page.getByRole("button", { name: "اسکن بارکد با دوربین" })).toContainText("اسکن بارکد");
   await expect(page.getByRole("button", { name: /اسکن عکس فاکتور/ })).toBeVisible();
+  const toolbarActionStyles = await page.locator(".invoice-table-actions .rt-Button").evaluateAll((buttons) => buttons.map((button) => ({
+    color: getComputedStyle(button).color,
+    background: getComputedStyle(button).backgroundColor,
+    border: getComputedStyle(button).borderColor,
+  })));
+  expect(toolbarActionStyles).toHaveLength(2);
+  expect(toolbarActionStyles[0]).not.toEqual(toolbarActionStyles[1]);
+  expect(toolbarActionStyles.every((style) => style.background !== "rgba(0, 0, 0, 0)" && style.border !== "rgba(0, 0, 0, 0)")).toBe(true);
   await page.getByRole("button", { name: "ویرایش" }).click();
   await expect(page.getByRole("button", { name: "نمایش ساده" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: "اسکنر فعال" })).toBeHidden();

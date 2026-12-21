@@ -72,7 +72,7 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
     setError("");
     if (!value) { setPreview(null); setFiles([]); }
   }}>
-    <Dialog.Trigger><Button type="button" variant="soft"><ScanLine size={16} /> {label}</Button></Dialog.Trigger>
+    <Dialog.Trigger><Button type="button" variant="soft" className="invoice-receipt-scan-trigger"><ScanLine size={16} /> {label}</Button></Dialog.Trigger>
     <Dialog.Content dir="rtl" maxWidth="460px"><Dialog.Title>{label}</Dialog.Title>
       <Dialog.Description>
         عکس فاکتور {type === "sale" ? "فروش" : "خرید"} را با دوربین بگیرید یا از گالری انتخاب کنید تا هوش مصنوعی تنظیم اقلام، تعداد و قیمت‌ها را استخراج کند.
