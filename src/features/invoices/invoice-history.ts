@@ -26,6 +26,7 @@ export async function refreshInvoiceHistory() {
       // device's stable values instead of dropping them on refresh.
       invoice_date: invoice.invoice_date ?? local?.invoice_date ?? null,
       invoice_number: invoice.invoice_number ?? local?.invoice_number ?? null,
+      document_code: invoice.document_code ?? local?.document_code ?? null,
     };
   }), account.actorUserId, account.storeId);
   assertSyncAccountCurrent(account);

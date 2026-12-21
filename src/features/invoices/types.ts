@@ -27,6 +27,7 @@ export type Invoice = {
   total_amount: number | null;
   invoice_date?: string | null;
   invoice_number?: string | null;
+  document_code?: string | null;
   actor_user_id: number;
   actor_membership_id: number | null;
   post_operation_id: string;

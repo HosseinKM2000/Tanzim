@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   invoiceDateText,
   invoiceFiscalYear,
+  invoiceNumberFromSequence,
   invoicePageIdentifier,
   invoiceSerial,
   nextInvoiceNumber,
@@ -18,6 +19,11 @@ const base: Invoice = {
 };
 
 describe("invoice serials and page identifiers", () => {
+  it("accepts a user-edited sequence while preserving the generated book prefix", () => {
+    expect(invoiceNumberFromSequence("1405-ف-0001", "۴۲")).toBe("1405-ف-0042");
+    expect(() => invoiceNumberFromSequence("1405-ف-0001", "42A")).toThrow("فقط شامل رقم");
+    expect(invoiceSerial({ ...base, invoice_number: "1405-ف-0042", document_code: "SALE-42" })).toBe("SALE-42");
+  });
   it("uses the Jalali fiscal year and accepts Persian or Gregorian input dates", () => {
     expect(invoiceDateText({ invoice_date: "2025-03-21", posted_at: "2025-01-01T00:00:00Z" })).toBe("۱۴۰۴/۰۱/۰۱");
     expect(invoiceFiscalYear({ invoice_date: "2025-03-21", posted_at: "2025-01-01T00:00:00Z" })).toBe("1404");
