@@ -9,7 +9,7 @@ export function isTeamMode() {
 }
 
 export const teamCommandService = {
-  async submit(entity: string, entityId: number, action: QueueAction, payload: unknown, operationId = crypto.randomUUID()) {
+  async submit(entity: string, entityId: number, action: QueueAction, payload: unknown, operationId: string = crypto.randomUUID()) {
     const user = accessState.user();
     const policyVersion = user?.store_policy_version;
     if (user?.store_operating_mode !== "team" || !policyVersion) {
