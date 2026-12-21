@@ -457,8 +457,8 @@ test("invoice history follows the redesigned responsive card hierarchy", async (
   const mobile = testInfo.project.name.includes("mobile");
   await page.setViewportSize(mobile ? { width: 355, height: 750 } : { width: 1667, height: 869 });
   await seed(page, [
-    { id: 701, invoice_type: "purchase", title: "سیستم سپهر", counterparty: "فروشگاه سپهر", status: "posted", total_amount: 13, actor_user_id: owner.id, actor_membership_id: owner.membership_id, post_operation_id: "history-701", posted_at: now, lines: [] },
-    { id: 702, invoice_type: "sale", title: "پیکسل", counterparty: "علی رضایی", status: "posted", total_amount: 210000, actor_user_id: owner.id, actor_membership_id: owner.membership_id, post_operation_id: "history-702", posted_at: now, lines: [] },
+    { id: 701, invoice_type: "purchase", title: "سیستم سپهر", counterparty: "فروشگاه سپهر", status: "posted", total_amount: 13, actor_user_id: owner.id, actor_membership_id: owner.membership_id, post_operation_id: "history-701", posted_at: now, lines: [{ id: 1701, product_id: 501, product_name: "کالای تست", quantity: 3, unit: "عدد", pack_size: null, base_quantity: 3, unit_price: 13, line_total: 39, before_quantity: 2, after_quantity: 5, returned_base_quantity: 0 }] },
+    { id: 702, invoice_type: "sale", title: "پیکسل", counterparty: "علی رضایی", status: "posted", total_amount: 210000, actor_user_id: owner.id, actor_membership_id: owner.membership_id, post_operation_id: "history-702", posted_at: now, lines: [{ id: 1702, product_id: 501, product_name: "کالای تست", quantity: 2, unit: "عدد", pack_size: null, base_quantity: 2, unit_price: 105000, line_total: 210000, before_quantity: 5, after_quantity: 3, returned_base_quantity: 0 }] },
   ]);
   await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
   await page.reload();
@@ -474,6 +474,13 @@ test("invoice history follows the redesigned responsive card hierarchy", async (
   const returnDialog = page.getByRole("dialog", { name: "برگشت اقلام فاکتور" });
   await expect(returnDialog).toContainText("فقط پس از تأیید شما موجودی به‌روزرسانی می‌شود");
   await expect(returnDialog.getByText("اثر دقیق روی موجودی پس از تأیید")).toBeVisible();
+  const availableQuantity = returnDialog.locator(".invoice-return-line input[readonly]").first();
+  const returnQuantity = returnDialog.locator(".invoice-return-line input[type='number']").first();
+  await expect(availableQuantity).toHaveAttribute("readonly", "");
+  await expect(returnQuantity).not.toHaveValue("");
+  await expect(returnDialog.getByRole("button", { name: "تأیید لغو کامل" })).toBeVisible();
+  await returnQuantity.fill("0");
+  await expect(returnDialog.getByRole("button", { name: "تأیید برگشت اقلام" })).toBeVisible();
   await returnDialog.getByRole("button", { name: "انصراف" }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   const cards = await history.locator(".invoice-history-card").evaluateAll((items) => items.map((item) => item.getBoundingClientRect()));
