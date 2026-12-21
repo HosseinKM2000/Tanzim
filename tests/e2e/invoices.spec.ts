@@ -130,7 +130,7 @@ test("downgraded Free account keeps historical read-only evidence without paid a
   await expect(page.getByRole("tab", { name: "ایجاد و ثبت فاکتور" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "بررسی و ثبت نهایی" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "دریافت PDF" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "لغو کامل فاکتور" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "برگشت اقلام / لغو فاکتور" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -469,7 +469,12 @@ test("invoice history follows the redesigned responsive card hierarchy", async (
   await expect(history.locator(".invoice-history-card")).toHaveCount(2);
   await expect(history.getByText("تأییدشده", { exact: true })).toHaveCount(2);
   await expect(history.getByRole("button", { name: "دریافت PDF" }).first()).toBeVisible();
-  await expect(history.getByRole("button", { name: "لغو کامل فاکتور" })).toHaveCount(2);
+  await expect(history.getByRole("button", { name: "برگشت اقلام / لغو فاکتور" })).toHaveCount(2);
+  await history.getByRole("button", { name: "برگشت اقلام / لغو فاکتور" }).first().click();
+  const returnDialog = page.getByRole("dialog", { name: "برگشت اقلام فاکتور" });
+  await expect(returnDialog).toContainText("فقط پس از تأیید شما موجودی به‌روزرسانی می‌شود");
+  await expect(returnDialog.getByText("اثر دقیق روی موجودی پس از تأیید")).toBeVisible();
+  await returnDialog.getByRole("button", { name: "انصراف" }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   const cards = await history.locator(".invoice-history-card").evaluateAll((items) => items.map((item) => item.getBoundingClientRect()));
   expect(cards[1].top).toBeGreaterThanOrEqual(cards[0].bottom);

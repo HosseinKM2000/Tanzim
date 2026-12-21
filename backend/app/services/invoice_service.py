@@ -50,6 +50,7 @@ def _invoice_record(invoice: Invoice, *, include_purchase_prices: bool = True) -
             "line_total": line.line_total,
             "before_quantity": line.before_quantity,
             "after_quantity": line.after_quantity,
+            "returned_base_quantity": line.returned_base_quantity,
         }
         if invoice.invoice_type == "purchase" and not include_purchase_prices:
             value["unit_price"] = None
@@ -328,6 +329,25 @@ def cancel_invoice(
     operation_id: str,
     client_occurred_at: datetime | None,
 ) -> dict[str, Any]:
+    invoice = db.execute(select(Invoice).options(joinedload(Invoice.lines)).where(
+        Invoice.id == invoice_id, Invoice.store_id == actor.store_id
+    )).unique().scalar_one_or_none()
+    if invoice is None:
+        raise ValueError("INVOICE_NOT_FOUND")
+    return return_invoice(db, actor, invoice_id=invoice_id, operation_id=operation_id,
+        items=[{"product_id": line.product_id, "base_quantity": line.base_quantity - line.returned_base_quantity} for line in invoice.lines if line.base_quantity > line.returned_base_quantity],
+        client_occurred_at=client_occurred_at)
+
+
+def return_invoice(
+    db: Session,
+    actor: User,
+    *,
+    invoice_id: int,
+    operation_id: str,
+    items: list[dict[str, Any]],
+    client_occurred_at: datetime | None,
+) -> dict[str, Any]:
     invoice = db.execute(
         select(Invoice)
         .options(joinedload(Invoice.lines))
@@ -336,37 +356,67 @@ def cancel_invoice(
     ).unique().scalar_one_or_none()
     if invoice is None:
         raise ValueError("INVOICE_NOT_FOUND")
-    if invoice.status == "cancelled":
-        # Idempotent cancel: already cancelled on server, never reverse stock twice.
-        current_products = _locked_products(db, actor.store_id, sorted(line.product_id for line in invoice.lines))
+    requested: dict[int, int] = {}
+    for item in items:
+        product_id, quantity = item.get("product_id"), item.get("base_quantity")
+        if isinstance(product_id, bool) or not isinstance(product_id, int) or isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0 or product_id in requested:
+            raise ValueError("INVOICE_RETURN_ITEMS_INVALID")
+        requested[product_id] = quantity
+    lines_by_product = {line.product_id: line for line in invoice.lines}
+    if not requested or any(product_id not in lines_by_product for product_id in requested):
+        raise ValueError("INVOICE_RETURN_ITEMS_INVALID")
+    requested_product_ids = sorted(requested)
+    movement_ids = [_movement_operation(operation_id, product_id, "return") for product_id in requested_product_ids]
+    applied_movement_ids = set(db.scalars(select(InventoryMovement.operation_id).where(
+        InventoryMovement.store_id == actor.store_id,
+        InventoryMovement.operation_id.in_(movement_ids),
+    )))
+    if applied_movement_ids:
+        if len(applied_movement_ids) != len(movement_ids):
+            raise ValueError("INVOICE_RETURN_OPERATION_CONFLICT")
+        current_products = _locked_products(db, actor.store_id, requested_product_ids)
         return {
             "invoice": _invoice_record(invoice),
-            "products": [_product_record(current_products[pid]) for pid in sorted(current_products)],
+            "products": [_product_record(current_products[pid]) for pid in requested_product_ids],
         }
-    products = _locked_products(db, actor.store_id, sorted(line.product_id for line in invoice.lines))
-    if len(products) != len(invoice.lines):
+    if invoice.status == "cancelled":
+        # A new return cannot mutate a fully returned invoice. This also keeps
+        # legacy full-cancel retries harmless when their movement IDs predate
+        # the partial-return operation format.
+        current_products = _locked_products(db, actor.store_id, requested_product_ids)
+        return {
+            "invoice": _invoice_record(invoice),
+            "products": [_product_record(current_products[pid]) for pid in requested_product_ids],
+        }
+    for product_id, quantity in requested.items():
+        line = lines_by_product[product_id]
+        if quantity > line.base_quantity - line.returned_base_quantity:
+            raise ValueError("INVOICE_RETURN_QUANTITY_EXCEEDED")
+    products = _locked_products(db, actor.store_id, requested_product_ids)
+    if len(products) != len(requested):
         raise ValueError("INVOICE_PRODUCT_NOT_FOUND")
     if invoice.invoice_type == "purchase":
-        for line in invoice.lines:
-            if products[line.product_id].quantity < line.base_quantity:
+        for product_id, quantity in requested.items():
+            if products[product_id].quantity < quantity:
                 raise ValueError("INSUFFICIENT_REVERSAL_STOCK")
 
     context = active_store_context(db, actor)
     affected: list[dict[str, Any]] = []
-    for line in sorted(invoice.lines, key=lambda value: value.product_id):
+    for product_id in sorted(requested):
+        line = lines_by_product[product_id]
         item = products[line.product_id]
         before = item.quantity
-        delta = -line.base_quantity if invoice.invoice_type == "purchase" else line.base_quantity
+        return_quantity = requested[product_id]
+        delta = -return_quantity if invoice.invoice_type == "purchase" else return_quantity
         after = before + delta
         validate_product_quantity(after)
-        original_id = _movement_operation(invoice.post_operation_id, item.id, "post")
         db.add(InventoryMovement(
             store_id=context.store.id,
             product_id=item.id,
             actor_user_id=actor.id,
             actor_membership_id=context.membership.id,
-            operation_id=_movement_operation(operation_id, item.id, "cancel"),
-            kind="reversal",
+            operation_id=_movement_operation(operation_id, item.id, "return"),
+            kind="issue" if delta < 0 else "receive",
             delta=delta,
             correction_quantity=None,
             scan_source="manual",
@@ -375,7 +425,7 @@ def cancel_invoice(
             scan_quantity=1,
             before_quantity=before,
             after_quantity=after,
-            reverses_operation_id=original_id,
+            reverses_operation_id=None,
             invoice_id=invoice.id,
             invoice_line_id=line.id,
             client_occurred_at=client_occurred_at,
@@ -392,14 +442,16 @@ def cancel_invoice(
             quantity=abs(delta),
             before_quantity=before,
             after_quantity=after,
-            note=f"invoice-cancel:{invoice.id}",
+            note=f"invoice-return:{invoice.id}",
         ))
         _record_product_change(db, actor, item)
+        line.returned_base_quantity += return_quantity
         affected.append(_product_record(item))
-    invoice.status = "cancelled"
+    fully_returned = all(line.returned_base_quantity >= line.base_quantity for line in invoice.lines)
+    invoice.status = "cancelled" if fully_returned else "posted"
     invoice.cancel_operation_id = operation_id
-    invoice.cancelled_at = datetime.now(timezone.utc)
-    invoice.cancelled_by_user_id = actor.id
-    invoice.cancelled_by_membership_id = context.membership.id
+    invoice.cancelled_at = datetime.now(timezone.utc) if fully_returned else None
+    invoice.cancelled_by_user_id = actor.id if fully_returned else None
+    invoice.cancelled_by_membership_id = context.membership.id if fully_returned else None
     db.flush()
     return {"invoice": _invoice_record(invoice), "products": affected}

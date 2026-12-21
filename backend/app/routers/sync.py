@@ -42,7 +42,7 @@ from ..services.activity_service import record_store_activity
 from ..services.store_authorization import StorePermission, effective_permissions
 from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
-from ..services.invoice_service import cancel_invoice, post_invoice
+from ..services.invoice_service import cancel_invoice, post_invoice, return_invoice
 from ..services.inventory_projection import apply_inventory_packaging, inventory_record
 from ..services.taxonomy_service import (
     SYSTEM_DEFAULT_CATEGORY_NAME,
@@ -1387,6 +1387,14 @@ async def push_batch(
                             client_occurred_at=operation.client_occurred_at,
                         )
                         action = "invoice.posted"
+                    elif (operation.payload or {}).get("action") == "return":
+                        record = return_invoice(
+                            db, current_user, invoice_id=operation.entity_id,
+                            operation_id=operation.operation_id,
+                            items=(operation.payload or {}).get("items") or [],
+                            client_occurred_at=operation.client_occurred_at,
+                        )
+                        action = "invoice.returned"
                     else:
                         record = cancel_invoice(
                             db, current_user,

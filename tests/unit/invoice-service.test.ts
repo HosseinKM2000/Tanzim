@@ -111,6 +111,19 @@ describe("atomic local invoices", () => {
     expect(await db.syncQueue.count()).toBe(2);
   });
 
+  it("returns selected sale quantities once and completes the invoice after the remainder", async () => {
+    await authenticate();
+    const invoice = await invoiceService.post({ invoice_type: "sale", title: "فروش مرجوعی", lines: [
+      { product_id: 91, quantity: 3, unit: "unit", pack_size: null, unit_price: 500 },
+    ] });
+    await invoiceService.returnItems(invoice.id, [{ product_id: 91, quantity: 1 }]);
+    expect(await inventoryStorage.get(91)).toMatchObject({ quantity: 3 });
+    expect(await invoiceRepository.get(invoice.id)).toMatchObject({
+      status: "accepted", lines: [{ returned_base_quantity: 1 }],
+    });
+    await expect(invoiceService.returnItems(invoice.id, [{ product_id: 91, quantity: 3 }])).rejects.toThrow("بیشتر از مقدار باقی‌مانده");
+  });
+
   it("does not create a Team draft or command while offline", async () => {
     const team = { ...baseUser, store_operating_mode: "team" as const };
     await authenticate(team);
