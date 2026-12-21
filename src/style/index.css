@@ -7531,7 +7531,8 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-success-dialog .invoice-success-actions .invoice-success-action-share { color: var(--indigo-11); border-color: var(--indigo-a6); background: var(--indigo-a3); }
 .invoice-success-dialog .invoice-success-actions .invoice-success-action-link { color: var(--cyan-11); border-color: var(--cyan-a6); background: var(--cyan-a3); }
 .invoice-success-actions .invoice-success-action:hover:not(:disabled) { filter: saturate(1.08); border-color: currentColor; }
-.invoice-success-close { min-width: 8.5rem; padding-inline: 1.65rem !important; }
+.invoice-success-dialog .invoice-success-close { min-width: 8.5rem; padding-inline: 1.65rem !important; color: var(--red-11); border: 1px solid var(--red-a7); background: var(--red-a3); }
+.invoice-success-dialog .invoice-success-close:hover { border-color: var(--red-8); background: var(--red-a4); }
 .invoice-history {
   position: relative;
   display: grid;
