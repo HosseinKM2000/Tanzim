@@ -514,6 +514,7 @@ export function InvoiceReturnDialog({ open, onOpenChange, invoice, mode, canCorr
                             aria-describedby={rowError ? `invoice-return-error-${line.product_id}` : undefined}
                             value={quantities[line.product_id] ?? "0"}
                             onChange={(event) => setQuantity(line, event.target.value)}
+                            onFocus={(event) => event.currentTarget.select()}
                             onKeyDown={(event) => {
                               if (event.key === "ArrowUp") { event.preventDefault(); stepLine(line, 1); }
                               else if (event.key === "ArrowDown") { event.preventDefault(); stepLine(line, -1); }

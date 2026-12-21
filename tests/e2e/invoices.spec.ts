@@ -885,7 +885,12 @@ test("invoice partial return follows the guided flow and updates stock and histo
   await dialog.getByRole("button", { name: "انتخاب همه مقادیر باقی‌مانده" }).click();
   await expect(input501).toHaveValue("3");
   await expect(input502).toHaveValue("2");
-  await dialog.getByRole("button", { name: "کاهش مرجوعی کالای تست" }).click();
+  await input501.click();
+  expect(await input501.evaluate((input) => {
+    const field = input as HTMLInputElement;
+    return { selected: field.selectionStart === 0 && field.selectionEnd === field.value.length, cursor: getComputedStyle(field).cursor };
+  })).toEqual({ selected: true, cursor: "text" });
+  await page.keyboard.type("2");
   await expect(input501).toHaveValue("2");
   await dialog.getByRole("button", { name: "کاهش مرجوعی روغن تست" }).click();
   await dialog.getByRole("button", { name: "کاهش مرجوعی روغن تست" }).click();
@@ -899,6 +904,7 @@ test("invoice partial return follows the guided flow and updates stock and histo
     const body = element.querySelector<HTMLElement>(".invoice-return-body")!;
     const tableWrap = element.querySelector<HTMLElement>(".invoice-return-table-wrap")!;
     const controls = Array.from(element.querySelectorAll<HTMLElement>(".invoice-return-stepper button, .invoice-return-stepper input, .invoice-return-select-all, .invoice-return-next"));
+    const numberInputs = Array.from(element.querySelectorAll<HTMLElement>(".invoice-return-stepper input"));
     return {
       insideViewport: box.left >= -1 && box.right <= window.innerWidth + 1 && box.top >= -1 && box.bottom <= window.innerHeight + 1,
       dialogNoOverflow: element.scrollWidth <= element.clientWidth + 1,
@@ -908,6 +914,7 @@ test("invoice partial return follows the guided flow and updates stock and histo
       documentNoOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1,
       minHeight: Math.min(...controls.map((control) => control.getBoundingClientRect().height)),
       minWidth: Math.min(...controls.map((control) => control.getBoundingClientRect().width)),
+      inputMinWidth: Math.min(...numberInputs.map((input) => input.getBoundingClientRect().width)),
     };
   });
   expect(layout.insideViewport).toBe(true);
@@ -918,6 +925,7 @@ test("invoice partial return follows the guided flow and updates stock and histo
   expect(layout.documentNoOverflow).toBe(true);
   expect(layout.minHeight).toBeGreaterThanOrEqual(43.5);
   expect(layout.minWidth).toBeGreaterThanOrEqual(43.5);
+  expect(layout.inputMinWidth).toBeGreaterThanOrEqual(80);
   await dialog.locator(".invoice-return-body").evaluate((element) => { element.scrollTop = 0; });
   await page.screenshot({ path: `test-results/invoice-return-partial-${testInfo.project.name}.png` });
   await next.click();
