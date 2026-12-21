@@ -42,7 +42,7 @@ from ..services.activity_service import record_store_activity
 from ..services.store_authorization import StorePermission, effective_permissions
 from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
-from ..services.invoice_service import cancel_invoice, post_invoice
+from ..services.invoice_service import cancel_invoice, post_invoice, return_invoice
 from ..services.inventory_projection import apply_inventory_packaging, inventory_record
 from ..services.taxonomy_service import (
     SYSTEM_DEFAULT_CATEGORY_NAME,
@@ -231,15 +231,24 @@ def _authorize_operation(
         required = {StorePermission.BARCODE_LOOKUP.value, StorePermission.QUANTITY_CHANGE.value}
     elif operation.entity == "invoice":
         required = {StorePermission.INVOICES_VIEW.value}
+        payload = operation.payload or {}
         if operation.operation == "CREATE":
             required.add(StorePermission.INVOICES_POST.value)
-            invoice_type = (operation.payload or {}).get("invoice_type")
-        elif operation.operation == "UPDATE" and (operation.payload or {}).get("action") == "cancel":
-            required.add(StorePermission.INVOICES_CANCEL.value)
+            invoice_type = payload.get("invoice_type")
+        elif operation.operation == "UPDATE":
+            action = payload.get("action")
+            if action == "return":
+                required.add(StorePermission.INVOICES_RETURN.value)
+            elif action == "cancel":
+                required.add(StorePermission.INVOICES_CANCEL.value)
+            else:
+                raise ValueError("INVOICE_OPERATION_INVALID")
             invoice_type = db.scalar(select(Invoice.invoice_type).where(
                 Invoice.id == operation.entity_id,
                 Invoice.store_id == user.store_id,
             ))
+            if invoice_type is None:
+                raise ValueError("INVOICE_NOT_FOUND")
         else:
             raise ValueError("INVOICE_OPERATION_INVALID")
         if invoice_type == "purchase":
@@ -1376,6 +1385,7 @@ async def push_batch(
             db.commit(); results.append(result); continue
 
         if operation.entity == "invoice":
+            payload = operation.payload or {}
             try:
                 with db.begin_nested():
                     if operation.operation == "CREATE":
@@ -1383,15 +1393,27 @@ async def push_batch(
                             db, current_user,
                             invoice_id=operation.entity_id,
                             operation_id=operation.operation_id,
-                            payload=operation.payload or {},
+                            payload=payload,
                             client_occurred_at=operation.client_occurred_at,
                         )
                         action = "invoice.posted"
+                    elif payload.get("action") == "return":
+                        record = return_invoice(
+                            db, current_user, invoice_id=operation.entity_id,
+                            operation_id=operation.operation_id,
+                            items=payload.get("items"),
+                            reason=payload.get("reason"),
+                            note=payload.get("note"),
+                            client_occurred_at=operation.client_occurred_at,
+                        )
+                        action = "invoice.returned"
                     else:
                         record = cancel_invoice(
                             db, current_user,
                             invoice_id=operation.entity_id,
                             operation_id=operation.operation_id,
+                            reason=payload.get("reason"),
+                            note=payload.get("note"),
                             client_occurred_at=operation.client_occurred_at,
                         )
                         action = "invoice.cancelled"
@@ -1406,6 +1428,8 @@ async def push_batch(
                 status = "conflict" if code in {
                     "INSUFFICIENT_STOCK", "INSUFFICIENT_REVERSAL_STOCK",
                     "INVOICE_ID_EXISTS", "INVOICE_ALREADY_CANCELLED",
+                    "INVOICE_RETURN_QUANTITY_EXCEEDED", "INVOICE_RETURN_OPERATION_CONFLICT",
+                    "INVOICE_NOT_APPLIED",
                 } else "fatal_error"
                 result = SyncOperationResult(
                     operation_id=operation.operation_id,
@@ -1413,7 +1437,11 @@ async def push_batch(
                     entity_id=operation.entity_id,
                     error=code,
                 )
-                action = "invoice.posted" if operation.operation == "CREATE" else "invoice.cancelled"
+                action = (
+                    "invoice.posted" if operation.operation == "CREATE"
+                    else "invoice.returned" if payload.get("action") == "return"
+                    else "invoice.cancelled"
+                )
             record_store_activity(
                 db, current_user, action=action, target_entity="invoice",
                 target_id=operation.entity_id, operation_id=operation.operation_id,

@@ -1137,6 +1137,10 @@ class Invoice(Base):
         UniqueConstraint("store_id", "invoice_number", name="uq_invoices_store_number"),
         CheckConstraint("invoice_type IN ('purchase', 'sale')", name="ck_invoices_type"),
         CheckConstraint("status IN ('posted', 'cancelled')", name="ck_invoices_status"),
+        CheckConstraint(
+            "inventory_effect IN ('not_applied', 'applied', 'partially_reversed', 'fully_reversed')",
+            name="ck_invoices_inventory_effect",
+        ),
         CheckConstraint("total_amount >= 0", name="ck_invoices_total_nonnegative"),
         Index("ix_invoices_store_posted", "store_id", "posted_at"),
     )
@@ -1152,6 +1156,7 @@ class Invoice(Base):
     )
     counterparty: Mapped[str | None] = mapped_column(String(200), nullable=True)
     status: Mapped[str] = mapped_column(String(12), default="posted", index=True)
+    inventory_effect: Mapped[str] = mapped_column(String(24), default="applied", server_default="applied")
     total_amount: Mapped[int] = mapped_column(BigInteger)
     invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -1168,6 +1173,9 @@ class Invoice(Base):
     )
     lines: Mapped[list["InvoiceLine"]] = relationship(
         back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceLine.position"
+    )
+    returns: Mapped[list["InvoiceReturn"]] = relationship(
+        back_populates="invoice", order_by="InvoiceReturn.id"
     )
 
 
@@ -1188,6 +1196,7 @@ class InvoiceLine(Base):
         CheckConstraint("base_quantity > 0", name="ck_invoice_lines_base_quantity_positive"),
         CheckConstraint("unit_price >= 0", name="ck_invoice_lines_price_nonnegative"),
         CheckConstraint("line_total >= 0", name="ck_invoice_lines_total_nonnegative"),
+        CheckConstraint("returned_base_quantity >= 0 AND returned_base_quantity <= base_quantity", name="ck_invoice_lines_returned_quantity"),
     )
 
     id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True, autoincrement=True)
@@ -1204,7 +1213,89 @@ class InvoiceLine(Base):
     line_total: Mapped[int] = mapped_column(BigInteger)
     before_quantity: Mapped[int] = mapped_column(BigInteger)
     after_quantity: Mapped[int] = mapped_column(BigInteger)
+    returned_base_quantity: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     invoice: Mapped["Invoice"] = relationship(back_populates="lines")
+
+
+class InvoiceReturn(Base):
+    """Immutable, auditable return/reversal document for an applied invoice."""
+
+    __tablename__ = "invoice_returns"
+    __table_args__ = (
+        UniqueConstraint("store_id", "operation_id", name="uq_invoice_returns_store_operation"),
+        UniqueConstraint("store_id", "document_code", name="uq_invoice_returns_store_document"),
+        UniqueConstraint("id", "store_id", name="uq_invoice_returns_id_store"),
+        ForeignKeyConstraint(
+            ["invoice_id", "store_id"], ["invoices.id", "invoices.store_id"],
+            name="fk_invoice_returns_invoice_store", ondelete="RESTRICT",
+        ),
+        CheckConstraint("kind IN ('partial', 'full')", name="ck_invoice_returns_kind"),
+        CheckConstraint("status IN ('applied')", name="ck_invoice_returns_status"),
+        CheckConstraint("length(trim(reason)) > 0", name="ck_invoice_returns_reason_required"),
+        Index("ix_invoice_returns_store_invoice", "store_id", "invoice_id", "created_at"),
+        Index("ix_invoice_returns_actor", "store_id", "actor_user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True, autoincrement=True)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"))
+    invoice_id: Mapped[int] = mapped_column(ENTITY_ID)
+    operation_id: Mapped[str] = mapped_column(String(64))
+    request_fingerprint: Mapped[str] = mapped_column(String(64))
+    document_code: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(12))
+    status: Mapped[str] = mapped_column(String(16), default="applied")
+    reason: Mapped[str] = mapped_column(String(500))
+    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    actor_membership_id: Mapped[int] = mapped_column(ForeignKey("store_memberships.id", ondelete="RESTRICT"))
+    client_occurred_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+    invoice: Mapped["Invoice"] = relationship(back_populates="returns")
+    lines: Mapped[list["InvoiceReturnLine"]] = relationship(
+        back_populates="return_record", order_by="InvoiceReturnLine.id"
+    )
+
+
+class InvoiceReturnLine(Base):
+    __tablename__ = "invoice_return_lines"
+    __table_args__ = (
+        UniqueConstraint("return_id", "invoice_line_id", name="uq_invoice_return_lines_return_line"),
+        UniqueConstraint("id", "store_id", name="uq_invoice_return_lines_id_store"),
+        ForeignKeyConstraint(
+            ["return_id", "store_id"], ["invoice_returns.id", "invoice_returns.store_id"],
+            name="fk_invoice_return_lines_return_store", ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_line_id", "store_id"], ["invoice_lines.id", "invoice_lines.store_id"],
+            name="fk_invoice_return_lines_invoice_line_store", ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["product_id", "store_id"], ["inventory_items.id", "inventory_items.store_id"],
+            name="fk_invoice_return_lines_product_store", ondelete="RESTRICT",
+        ),
+        CheckConstraint("quantity > 0", name="ck_invoice_return_lines_quantity_positive"),
+        CheckConstraint(
+            "before_quantity >= 0 AND after_quantity >= 0",
+            name="ck_invoice_return_lines_nonnegative",
+        ),
+        CheckConstraint(
+            "delta <> 0 AND delta = after_quantity - before_quantity",
+            name="ck_invoice_return_lines_delta",
+        ),
+        Index("ix_invoice_return_lines_store", "store_id"),
+    )
+
+    id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True, autoincrement=True)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"))
+    return_id: Mapped[int] = mapped_column(ENTITY_ID)
+    invoice_line_id: Mapped[int] = mapped_column(ENTITY_ID)
+    product_id: Mapped[int] = mapped_column(ENTITY_ID)
+    product_name: Mapped[str] = mapped_column(String(200))
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    before_quantity: Mapped[int] = mapped_column(BigInteger)
+    after_quantity: Mapped[int] = mapped_column(BigInteger)
+    delta: Mapped[int] = mapped_column(BigInteger)
+    return_record: Mapped["InvoiceReturn"] = relationship(back_populates="lines")
 
 
 class SyncOperation(Base):
