@@ -721,6 +721,15 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await confirmDialog.screenshot({ path: "test-results/invoice-confirm-summary-mobile.png" });
   await page.getByRole("button", { name: "تأیید و ثبت" }).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
+  const successDialog = page.getByRole("dialog", { name: "فاکتور ثبت شد" });
+  const successActionStyles = await successDialog.locator(".invoice-success-action").evaluateAll((buttons) => buttons.map((button) => ({
+    color: getComputedStyle(button).color,
+    background: getComputedStyle(button).backgroundColor,
+  })));
+  expect(new Set(successActionStyles.map((style) => style.color)).size).toBeGreaterThanOrEqual(4);
+  expect(successActionStyles.every((style) => style.background !== "rgba(0, 0, 0, 0)")).toBe(true);
+  const closeWidth = await successDialog.getByRole("button", { name: "بستن" }).evaluate((button) => button.getBoundingClientRect().width);
+  expect(closeWidth).toBeGreaterThanOrEqual(136);
   const state = await page.evaluate(async () => {
     const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
