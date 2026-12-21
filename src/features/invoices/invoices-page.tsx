@@ -1163,6 +1163,8 @@ function InvoiceHistoryCard({ invoice, canOutput, canEdit, outputBusy, onOutput,
   const canCorrectInvoice = canEdit && typeCapable && accessState.hasStorePermission("invoices.post")
     && ["accepted", "pending", "cancelled"].includes(invoice.status)
     && ["applied", "partially_reversed", "fully_reversed"].includes(effect);
+  const showCustomerLink = invoice.status === "accepted" && mayOutput;
+  const pairLinkWithCorrect = showCustomerLink && canCorrectInvoice;
 
   return <article className="invoice-history-card" data-status={invoice.status} data-effect={effect}>
     <div className="invoice-history-card-main">
@@ -1180,13 +1182,13 @@ function InvoiceHistoryCard({ invoice, canOutput, canEdit, outputBusy, onOutput,
       </span> : null}
       {pendingCount ? <span className="invoice-history-pending"><Clock3 aria-hidden="true" />در انتظار تأیید سرور</span> : null}
     </div>
-    {(mayOutput || canManage || canCorrectInvoice || invoice.status === "draft") ? <div className="invoice-history-actions">
+    {(mayOutput || canManage || canCorrectInvoice || invoice.status === "draft") ? <div className="invoice-history-actions" data-has-link={showCustomerLink ? "true" : undefined} data-link-pair={pairLinkWithCorrect ? "true" : undefined}>
       {mayOutput ? <>
         <Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download")}><FileDown /> دریافت PDF</Button>
         <Button className="invoice-history-spreadsheet" type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}><FileSpreadsheet /> اکسل</Button>
         <Button className="invoice-history-print" type="button" variant="soft" onClick={() => void onOutput(invoice, "print")}><Printer /> چاپ</Button>
         <Button className="invoice-history-share" type="button" variant="soft" onClick={() => void onOutput(invoice, "share")}><Share2 /> ارسال PDF</Button>
-        {invoice.status === "accepted" && <Button className="invoice-history-link" type="button" variant="soft" onClick={() => void onOutput(invoice, "link")}><FileBadge /> لینک مشتری (۷ روز)</Button>}
+        {showCustomerLink && <Button className="invoice-history-link" type="button" variant="soft" onClick={() => void onOutput(invoice, "link")}><FileBadge /> لینک مشتری (۷ روز)</Button>}
       </> : null}
       {invoice.status === "draft" && mayOutput && <Button className="invoice-history-edit" type="button" onClick={() => onQuote(invoice)}><Pencil /> اصلاح فاکتور</Button>}
       {invoice.status === "draft" && <Button className="invoice-history-delete-draft" type="button" color="gray" variant="soft" disabled={deletingDraft} onClick={() => setDeleteDraftOpen(true)}><X /> حذف پیش‌نویس</Button>}

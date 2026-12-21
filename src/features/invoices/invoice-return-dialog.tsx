@@ -342,9 +342,10 @@ export function InvoiceReturnDialog({ open, onOpenChange, invoice, mode, canCorr
   };
 
   const footer = (() => {
+    const closeDialog = () => onOpenChange(false);
     if (step === "summary") {
-      return <div className="invoice-return-footer-actions">
-        <Dialog.Close><Button type="button" variant="soft" color="gray">بستن</Button></Dialog.Close>
+      return <div className="invoice-return-footer-actions is-centered">
+        <Button type="button" variant="soft" className="invoice-return-close-action" onClick={closeDialog}>بستن</Button>
       </div>;
     }
     if (step === "partial" || step === "cancel") {
@@ -371,9 +372,10 @@ export function InvoiceReturnDialog({ open, onOpenChange, invoice, mode, canCorr
       </div>;
     }
     const correctionInvoice = liveInvoice ?? invoice;
-    return <div className="invoice-return-footer-actions">
-      <Dialog.Close><Button type="button" variant="soft" color="gray">بستن</Button></Dialog.Close>
-      {mode === "correction" && canCorrect && onCorrect ? <Button type="button" variant="solid" className="invoice-return-correct-next" onClick={() => { onCorrect(correctionInvoice); onOpenChange(false); }}>
+    const canBuildCorrection = mode === "correction" && canCorrect && Boolean(onCorrect);
+    return <div className={`invoice-return-footer-actions is-result${canBuildCorrection ? " has-next" : ""}`}>
+      <Button type="button" variant="soft" className="invoice-return-close-action" onClick={closeDialog}>بستن</Button>
+      {canBuildCorrection && onCorrect ? <Button type="button" variant="solid" className="invoice-return-correct-next" onClick={() => { onCorrect(correctionInvoice); onOpenChange(false); }}>
         <FileText aria-hidden="true" /> ساخت فاکتور اصلاحی
       </Button> : null}
     </div>;
@@ -393,9 +395,7 @@ export function InvoiceReturnDialog({ open, onOpenChange, invoice, mode, canCorr
           <Dialog.Title ref={headingRef} tabIndex={-1} className="invoice-return-title">{title}</Dialog.Title>
           <Dialog.Description className="invoice-return-description">{description}</Dialog.Description>
         </div>
-        <Dialog.Close>
-          <button type="button" className="invoice-return-close" aria-label="بستن پنجره مرجوعی" disabled={busy}><X aria-hidden="true" /></button>
-        </Dialog.Close>
+        <button type="button" className="invoice-return-close" title="بستن" aria-label="بستن پنجره مرجوعی" disabled={busy} onClick={() => onOpenChange(false)}><X aria-hidden="true" /></button>
       </header>
 
       <div className="invoice-return-body" ref={bodyRef}>
@@ -500,20 +500,29 @@ export function InvoiceReturnDialog({ open, onOpenChange, invoice, mode, canCorr
                     <td data-label="قابل مرجوع">{number(remaining)} عدد پایه</td>
                     <td data-label="مرجوعی این مرحله">
                       {complete ? <span className="invoice-return-row-done">{formatLineUnits(line, 0)}</span> : <div className="invoice-return-stepper">
-                        <button type="button" aria-label={`کاهش مرجوعی ${line.product_name}`} disabled={!units || units <= 0} onClick={() => stepLine(line, -1)}><Minus aria-hidden="true" /></button>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          dir="ltr"
-                          aria-label={`مرجوعی این مرحله ${line.product_name}`}
-                          aria-invalid={Boolean(rowError) || undefined}
-                          aria-describedby={rowError ? `invoice-return-error-${line.product_id}` : undefined}
-                          value={quantities[line.product_id] ?? "0"}
-                          onChange={(event) => setQuantity(line, event.target.value)}
-                          onBlur={() => { if ((quantities[line.product_id] ?? "") === "") setQuantities((values) => ({ ...values, [line.product_id]: "0" })); }}
-                        />
-                        <button type="button" aria-label={`افزایش مرجوعی ${line.product_name}`} disabled={units >= max} onClick={() => stepLine(line, 1)}><Plus aria-hidden="true" /></button>
-                        <span className="invoice-return-stepper-unit">{lineUnitLabel(line)}</span>
+                        <button type="button" className="invoice-return-stepper-decrement" aria-label={`کاهش مرجوعی ${line.product_name}`} disabled={!units || units <= 0} onClick={() => stepLine(line, -1)}><Minus aria-hidden="true" /></button>
+                        <label className="invoice-return-stepper-value">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            autoComplete="off"
+                            enterKeyHint="done"
+                            dir="ltr"
+                            aria-label={`مرجوعی این مرحله ${line.product_name}`}
+                            aria-invalid={Boolean(rowError) || undefined}
+                            aria-describedby={rowError ? `invoice-return-error-${line.product_id}` : undefined}
+                            value={quantities[line.product_id] ?? "0"}
+                            onChange={(event) => setQuantity(line, event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "ArrowUp") { event.preventDefault(); stepLine(line, 1); }
+                              else if (event.key === "ArrowDown") { event.preventDefault(); stepLine(line, -1); }
+                            }}
+                            onBlur={() => { if ((quantities[line.product_id] ?? "") === "") setQuantities((values) => ({ ...values, [line.product_id]: "0" })); }}
+                          />
+                          <span className="invoice-return-stepper-unit">{lineUnitLabel(line)}</span>
+                        </label>
+                        <button type="button" className="invoice-return-stepper-increment" aria-label={`افزایش مرجوعی ${line.product_name}`} disabled={units >= max} onClick={() => stepLine(line, 1)}><Plus aria-hidden="true" /></button>
                       </div>}
                       {rowError ? <small className="invoice-return-field-error" id={`invoice-return-error-${line.product_id}`} role="alert">{rowError}</small> : null}
                     </td>
