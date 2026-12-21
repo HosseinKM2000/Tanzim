@@ -1,0 +1,48 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "npm: dev (8000)",
+      "type": "npm",
+      "script": "dev",
+      "options": {
+        "env": {
+          "VITE_API_URL": "/api",
+          "VITE_DEV_API_PROXY_TARGET": "http://127.0.0.1:8000"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "typescript",
+        "fileLocation": "relative",
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": ".*(vite|ready in).*",
+          "endsPattern": ".*Local:.*"
+        }
+      },
+      "detail": "Starts Vite dev server on the fixed origin http://localhost:4173 proxying /api to 127.0.0.1:8000"
+    },
+    {
+      "label": "Start FastAPI Backend (8000)",
+      "type": "shell",
+      "command": "${workspaceFolder}/backend/.venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir backend",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}/backend",
+          "PYTHONUNBUFFERED": "1"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "new"
+      }
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+.rt-SelectContent.app-select-content {
+  max-height: min(18rem, var(--radix-select-content-available-height, 18rem));
+  padding: .3rem;
+  border: 1px solid var(--gray-a6);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-panel-solid) 96%, var(--accent-a2));
+  box-shadow: 0 16px 40px -20px var(--gray-a10), 0 4px 14px -8px var(--gray-a7);
+}
+
+.app-select-content > .rt-ScrollAreaRoot,
+.app-select-content .rt-SelectViewport {
+  min-height: 0;
+  height: auto;
+}
+
+.rt-SelectTrigger.app-select-trigger {
+  min-height: 2.75rem;
+  padding-inline: .8rem .65rem;
+  color: var(--gray-12);
+  border: 1px solid var(--gray-a7);
+  border-radius: 10px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-panel-solid) 94%, var(--accent-a2)), var(--gray-a2));
+  font-weight: 700;
+  box-shadow: 0 5px 16px -14px var(--gray-a12);
+  transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease, transform .16s ease;
+}
+
+.rt-SelectTrigger.app-select-trigger:hover:not([data-disabled]) {
+  border-color: var(--accent-a7);
+  background: color-mix(in srgb, var(--color-panel-solid) 88%, var(--accent-a3));
+}
+
+.rt-SelectTrigger.app-select-trigger:focus-visible,
+.rt-SelectTrigger.app-select-trigger[data-state="open"] {
+  border-color: var(--accent-8);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-a3), 0 8px 20px -16px var(--accent-10);
+}
+
+.rt-SelectTrigger.app-select-trigger > svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--accent-10);
+}
+
+.app-select-content .rt-SelectItem {
+  min-height: 2.45rem;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.app-select-content .rt-SelectItem[data-highlighted] {
+  color: var(--accent-12);
+  background: var(--accent-a3);
+}
