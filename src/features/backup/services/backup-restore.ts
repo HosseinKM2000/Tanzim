@@ -233,9 +233,18 @@ function authorizeRecoverySubmission(item: RecoveryReviewItem) {
     return;
   }
   if (item.entity === "invoice") {
-    accessState.requireStorePermission(item.action === "CREATE" ? "invoices.post" : "invoices.cancel");
-    const type = (item.payload as { invoice_type?: unknown } | null)?.invoice_type;
-    if (item.action === "CREATE" && (type === "purchase" || type === "sale")) accessState.requireCapability(`invoices.${type}`);
+    const payload = item.payload as { invoice_type?: unknown; action?: unknown } | null;
+    if (item.action === "CREATE") {
+      accessState.requireStorePermission("invoices.post");
+      const type = payload?.invoice_type;
+      if (type === "purchase" || type === "sale") accessState.requireCapability(`invoices.${type}`);
+    } else if (item.action === "UPDATE") {
+      if (payload?.action === "return") accessState.requireStorePermission("invoices.return");
+      else if (payload?.action === "cancel") accessState.requireStorePermission("invoices.cancel");
+      else throw new Error("BACKUP_OPERATION_INVALID");
+    } else {
+      throw new Error("BACKUP_OPERATION_INVALID");
+    }
     return;
   }
   throw new Error("BACKUP_OPERATION_INVALID");

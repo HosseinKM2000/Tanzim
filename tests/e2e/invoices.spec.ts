@@ -29,7 +29,292 @@ async function storedInvoiceCount(page: Page) {
   });
 }
 
-async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, productLabel = "کالای تست", withSecondProduct = false, firstPackSize: number | null = null) {
+async function localState(page: Page) {
+  return page.evaluate(async () => {
+    const request = indexedDB.open("tanzim-db-v2");
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const read = (store: string) => new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+      const value = database.transaction(store).objectStore(store).getAll();
+      value.onsuccess = () => resolve(value.result as Array<Record<string, unknown>>);
+      value.onerror = () => reject(value.error);
+    });
+    const [products, invoices, syncQueue] = await Promise.all([read("inventoryItems"), read("invoices"), read("syncQueue")]);
+    database.close();
+    return { products, invoices, syncQueue };
+  });
+}
+
+type MockInvoiceLine = {
+  id?: number;
+  product_id: number | null;
+  product_name: string;
+  quantity: number;
+  unit: string;
+  pack_size: number | null;
+  base_quantity: number;
+  unit_price: number | null;
+  line_total: number | null;
+  before_quantity: number;
+  after_quantity: number;
+  returned_base_quantity?: number;
+};
+type MockReturnLine = {
+  id: number;
+  invoice_line_id?: number;
+  product_id: number;
+  product_name: string;
+  quantity: number;
+  before_quantity: number;
+  after_quantity: number;
+  delta: number;
+};
+type MockInvoiceReturn = {
+  id: number;
+  invoice_id: number;
+  operation_id: string;
+  document_code: string;
+  kind: "partial" | "full";
+  status: "applied";
+  reason: string;
+  note: string | null;
+  actor_user_id: number;
+  actor_membership_id: number | null;
+  client_occurred_at: string | null;
+  created_at: string | null;
+  lines: MockReturnLine[];
+};
+type MockInvoice = {
+  id: number;
+  invoice_type: "purchase" | "sale";
+  title: string;
+  counterparty?: string | null;
+  counterparty_id?: number | null;
+  status: string;
+  inventory_effect?: string;
+  total_amount: number | null;
+  invoice_date?: string | null;
+  invoice_number?: string | null;
+  document_code?: string | null;
+  actor_user_id: number;
+  actor_membership_id: number | null;
+  post_operation_id: string;
+  cancel_operation_id?: string | null;
+  posted_at: string;
+  cancelled_at?: string | null;
+  lines: MockInvoiceLine[];
+  returns?: MockInvoiceReturn[];
+};
+type MockSyncOperation = {
+  operation_id: string;
+  entity: string;
+  entity_id: number;
+  operation: string;
+  payload?: Record<string, unknown>;
+};
+type MockSyncResult = {
+  operation_id: string;
+  status: "applied" | "conflict" | "fatal_error";
+  entity_id: number;
+  record: unknown;
+  error: string | null;
+};
+
+/** Mirrors the backend projection for legacy invoices stored before explicit inventory effects existed. */
+function normalizeMockInvoice(raw: unknown): MockInvoice {
+  const source = JSON.parse(JSON.stringify(raw)) as MockInvoice;
+  const legacyCancelled = source.status === "cancelled" && !source.inventory_effect;
+  const lines = (source.lines ?? []).map((line) => ({
+    ...line,
+    returned_base_quantity: typeof line.returned_base_quantity === "number"
+      ? line.returned_base_quantity
+      : legacyCancelled ? line.base_quantity : 0,
+  }));
+  let inventoryEffect = source.inventory_effect;
+  if (!inventoryEffect) {
+    if (["draft", "archived", "proforma", "conflict", "rejected"].includes(source.status)) inventoryEffect = "not_applied";
+    else {
+      const total = lines.reduce((sum, line) => sum + line.base_quantity, 0);
+      const returned = lines.reduce((sum, line) => sum + (line.returned_base_quantity ?? 0), 0);
+      inventoryEffect = returned <= 0 ? "applied" : returned >= total ? "fully_reversed" : "partially_reversed";
+    }
+  }
+  return { ...source, inventory_effect: inventoryEffect, lines, returns: Array.isArray(source.returns) ? source.returns : [] };
+}
+
+function parseMockOperations(body: string): MockSyncOperation[] {
+  const start = body.indexOf('{"operations"');
+  const end = start >= 0 ? body.indexOf("\n--", start) : -1;
+  if (start >= 0) {
+    try {
+      const parsed = JSON.parse(body.slice(start, end > start ? end : undefined).trim()) as { operations?: MockSyncOperation[] };
+      if (Array.isArray(parsed.operations) && parsed.operations.length) return parsed.operations;
+    } catch { /* fall back to the legacy single-operation extraction */ }
+  }
+  const operationId = /"operation_id":"([^"]+)/.exec(body)?.[1] ?? "mock-operation";
+  return [{ operation_id: operationId, entity: "unknown", entity_id: 1, operation: "UPDATE", payload: {} }];
+}
+
+function applyMockOperation(states: MockInvoice[], stock: Map<number, number>, operation: MockSyncOperation): MockSyncResult {
+  const base = { operation_id: operation.operation_id, entity_id: operation.entity_id };
+  if (operation.entity !== "invoice") return { ...base, status: "applied", record: null, error: null };
+  const payload = operation.payload ?? {};
+  const invoiceIndex = states.findIndex((item) => item.id === operation.entity_id);
+  const invoice = invoiceIndex >= 0 ? states[invoiceIndex] : undefined;
+  if (operation.operation === "CREATE") {
+    if (invoice) return { ...base, status: "applied", record: { invoice, products: [], return: null }, error: null };
+    const invoiceType: "purchase" | "sale" = payload.invoice_type === "purchase" ? "purchase" : "sale";
+    const rawLines = Array.isArray(payload.lines) ? payload.lines : [];
+    const lines: MockInvoiceLine[] = rawLines.map((rawLine, index) => {
+      const line = (rawLine ?? {}) as Record<string, unknown>;
+      const productId = typeof line.product_id === "number" ? line.product_id : null;
+      const quantity = typeof line.quantity === "number" ? line.quantity : 0;
+      const packSize = typeof line.pack_size === "number" ? line.pack_size : null;
+      const unitPrice = typeof line.unit_price === "number" ? line.unit_price : 0;
+      const baseQuantity = quantity * (packSize ?? 1);
+      const before = productId != null ? stock.get(productId) ?? 0 : 0;
+      const after = before + (invoiceType === "purchase" ? baseQuantity : -baseQuantity);
+      if (productId != null) stock.set(productId, after);
+      return {
+        id: operation.entity_id * 10 + index,
+        product_id: productId,
+        product_name: typeof line.product_name === "string" && line.product_name.trim() ? line.product_name.trim() : `#${productId ?? 0}`,
+        quantity,
+        unit: line.unit === "pack" ? "بسته" : "عدد",
+        pack_size: packSize,
+        base_quantity: baseQuantity,
+        unit_price: unitPrice,
+        line_total: quantity * unitPrice,
+        before_quantity: before,
+        after_quantity: after,
+        returned_base_quantity: 0,
+      };
+    });
+    const created: MockInvoice = {
+      id: operation.entity_id,
+      invoice_type: invoiceType,
+      title: typeof payload.title === "string" ? payload.title : "",
+      counterparty_id: typeof payload.counterparty_id === "number" ? payload.counterparty_id : null,
+      counterparty: typeof payload.counterparty === "string" ? payload.counterparty : null,
+      status: "posted",
+      inventory_effect: "applied",
+      total_amount: lines.reduce((sum, line) => sum + (line.line_total ?? 0), 0),
+      invoice_date: typeof payload.invoice_date === "string" ? payload.invoice_date : null,
+      invoice_number: typeof payload.invoice_number === "string" ? payload.invoice_number : null,
+      document_code: typeof payload.document_code === "string" ? payload.document_code : null,
+      actor_user_id: owner.id,
+      actor_membership_id: owner.membership_id,
+      post_operation_id: operation.operation_id,
+      cancel_operation_id: null,
+      posted_at: now,
+      cancelled_at: null,
+      lines,
+      returns: [],
+    };
+    states.push(created);
+    return { ...base, status: "applied", record: { invoice: created, products: [], return: null }, error: null };
+  }
+  if (operation.operation !== "UPDATE") return { ...base, status: "fatal_error", record: null, error: "INVOICE_OPERATION_INVALID" };
+  const mode = payload.action === "return" ? "return" : payload.action === "cancel" ? "cancel" : null;
+  if (!mode) return { ...base, status: "fatal_error", record: null, error: "INVOICE_OPERATION_INVALID" };
+  if (!invoice) return { ...base, status: "fatal_error", record: null, error: "INVOICE_NOT_FOUND" };
+  const returns = invoice.returns ?? [];
+  const existing = returns.find((item) => item.operation_id === operation.operation_id);
+  if (existing) return { ...base, status: "applied", record: { invoice, products: [], return: existing }, error: null };
+
+  const reason = typeof payload.reason === "string" && payload.reason.trim()
+    ? payload.reason.trim()
+    : mode === "cancel" ? "لغو کامل فاکتور" : "";
+  if (!reason) return { ...base, status: "fatal_error", record: null, error: "INVOICE_RETURN_REASON_REQUIRED" };
+  const note = typeof payload.note === "string" && payload.note.trim() ? payload.note.trim() : null;
+
+  if (invoice.status === "cancelled" || invoice.inventory_effect === "fully_reversed") {
+    if (mode === "cancel") return { ...base, status: "applied", record: { invoice, products: [], return: null }, error: null };
+    return { ...base, status: "conflict", record: null, error: "INVOICE_RETURN_QUANTITY_EXCEEDED" };
+  }
+
+  const requested = new Map<number, number>();
+  if (mode === "cancel") {
+    for (const line of invoice.lines) {
+      if (line.product_id == null) continue;
+      const remaining = Math.max(0, line.base_quantity - (line.returned_base_quantity ?? 0));
+      if (remaining > 0) requested.set(line.product_id, remaining);
+    }
+  } else {
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    if (!items.length) return { ...base, status: "fatal_error", record: null, error: "INVOICE_RETURN_ITEMS_INVALID" };
+    for (const rawItem of items) {
+      const item = (rawItem ?? {}) as Record<string, unknown>;
+      const productId = item.product_id;
+      const quantity = item.base_quantity;
+      if (typeof productId !== "number" || !Number.isInteger(productId)
+        || typeof quantity !== "number" || !Number.isInteger(quantity) || quantity <= 0
+        || requested.has(productId)) {
+        return { ...base, status: "fatal_error", record: null, error: "INVOICE_RETURN_ITEMS_INVALID" };
+      }
+      requested.set(productId, quantity);
+    }
+  }
+  for (const [productId, quantity] of requested) {
+    const line = invoice.lines.find((item) => item.product_id === productId);
+    if (!line) return { ...base, status: "fatal_error", record: null, error: "INVOICE_RETURN_ITEMS_INVALID" };
+    if (quantity > line.base_quantity - (line.returned_base_quantity ?? 0)) {
+      return { ...base, status: "conflict", record: null, error: "INVOICE_RETURN_QUANTITY_EXCEEDED" };
+    }
+  }
+  const isFull = invoice.lines.every((line) => (line.returned_base_quantity ?? 0)
+    + (line.product_id != null ? requested.get(line.product_id) ?? 0 : 0) === line.base_quantity);
+  const returnLines: MockReturnLine[] = [...requested.entries()].sort((first, second) => first[0] - second[0]).map(([productId, quantity], index) => {
+    const line = invoice.lines.find((item) => item.product_id === productId)!;
+    const before = stock.get(productId) ?? 0;
+    const delta = invoice.invoice_type === "purchase" ? -quantity : quantity;
+    stock.set(productId, before + delta);
+    return {
+      id: invoice.id * 100 + returns.length * 10 + index,
+      invoice_line_id: line.id,
+      product_id: productId,
+      product_name: line.product_name,
+      quantity,
+      before_quantity: before,
+      after_quantity: before + delta,
+      delta,
+    };
+  });
+  const document: MockInvoiceReturn = {
+    id: invoice.id * 100 + returns.length + 1,
+    invoice_id: invoice.id,
+    operation_id: operation.operation_id,
+    document_code: `RTN-${invoice.id}-${returns.length + 1}`,
+    kind: isFull ? "full" : "partial",
+    status: "applied",
+    reason,
+    note,
+    actor_user_id: owner.id,
+    actor_membership_id: owner.membership_id,
+    client_occurred_at: now,
+    created_at: now,
+    lines: returnLines,
+  };
+  const updatedLines = invoice.lines.map((line) => {
+    const quantity = line.product_id != null ? requested.get(line.product_id) ?? 0 : 0;
+    return quantity ? { ...line, returned_base_quantity: (line.returned_base_quantity ?? 0) + quantity } : line;
+  });
+  const next: MockInvoice = {
+    ...invoice,
+    lines: updatedLines,
+    returns: [...returns, document],
+    inventory_effect: isFull ? "fully_reversed" : "partially_reversed",
+    status: isFull ? "cancelled" : "posted",
+    cancel_operation_id: isFull ? operation.operation_id : invoice.cancel_operation_id ?? null,
+    cancelled_at: isFull ? now : invoice.cancelled_at ?? null,
+  };
+  states[invoiceIndex] = next;
+  return { ...base, status: "applied", record: { invoice: next, products: [], return: document }, error: null };
+}
+
+async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, productLabel = "کالای تست", withSecondProduct = false, firstPackSize: number | null = null, localInvoices: unknown[] = []) {
   await page.addInitScript(({ user, captured, hasInvoiceAccess }) => {
     localStorage.setItem("access_token", JSON.stringify("invoice-layout-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(user));
@@ -42,6 +327,8 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
       limits: { inventory_items: null },
     }));
   }, { user: owner, captured: now, hasInvoiceAccess: paid });
+  const invoiceStates = serverInvoices.map(normalizeMockInvoice);
+  const mockStock = new Map<number, number>([[501, 5], [502, 4]]);
   await page.route(url => url.pathname.startsWith("/api/"), async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/health") return json(route, { status: "ok", database: "connected" });
@@ -53,7 +340,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
       capabilities: { "inventory.read": true, "inventory.write": true, "barcode.lookup": true, "sync": true, "invoices.purchase": paid, "invoices.sale": paid }, limits: { inventory_items: null },
     });
     if (path === "/api/sync/changes") return json(route, { cursor: 0, changes: [] });
-    if (path === "/api/invoices") return json(route, serverInvoices);
+    if (path === "/api/invoices") return json(route, invoiceStates);
     if (path === "/api/counterparties") return json(route, [{ id: 41, kind: "person", name: "مشتری مصنوعی", phone: "09120000041", address: null, created_at: now, updated_at: now }]);
     if (path === "/api/sync/barcodes") return json(route, { items: [{
       id: 801, store_id: owner.store_id, product_id: 501, value: "6260000501", source: "manufacturer",
@@ -61,10 +348,9 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
       created_at: now, updated_at: now,
     }] });
     if (path === "/api/sync/batch") {
-      const data = await route.request().postDataBuffer();
-      const body = data?.toString() ?? "";
-      const operationId = /"operation_id":"([^"]+)/.exec(body)?.[1] ?? "mock-operation";
-      return json(route, { results: [{ operation_id: operationId, status: "applied", entity_id: 1, record: null, error: null }], cursor: 0 });
+      const body = (await route.request().postDataBuffer())?.toString("utf8") ?? "";
+      const results = parseMockOperations(body).map((operation) => applyMockOperation(invoiceStates, mockStock, operation));
+      return json(route, { results, cursor: 0 });
     }
     return json(route, { detail: "Not Found" }, 404);
   });
@@ -74,7 +360,7 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
   await page.goto("/tools/invoices");
   await (await invoicesLoaded).finished();
   await expect.poll(() => storedInvoiceCount(page)).toBe(serverInvoices.length);
-  await page.evaluate(async ({ user, captured, productLabel, withSecondProduct, firstPackSize }) => {
+  await page.evaluate(async ({ user, captured, productLabel, withSecondProduct, firstPackSize, localInvoices }) => {
     const request = indexedDB.open("tanzim-db-v2");
     const database = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     await new Promise<void>((resolve, reject) => {
@@ -111,8 +397,19 @@ async function seed(page: Page, serverInvoices: unknown[] = [], paid = true, pro
       });
       transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
     });
+    if (localInvoices.length) {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction("invoices", "readwrite");
+        const store = transaction.objectStore("invoices");
+        for (const invoice of localInvoices) {
+          const value = invoice as { id: number };
+          store.put({ ...value, local_key: `${user.id}:${user.store_id}:${value.id}`, local_user_id: user.id, local_store_id: user.store_id });
+        }
+        transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
+      });
+    }
     database.close();
-  }, { user: owner, captured: now, productLabel, withSecondProduct, firstPackSize });
+  }, { user: owner, captured: now, productLabel, withSecondProduct, firstPackSize, localInvoices });
   await page.reload();
 }
 
@@ -130,7 +427,9 @@ test("downgraded Free account keeps historical read-only evidence without paid a
   await expect(page.getByRole("tab", { name: "ایجاد و ثبت فاکتور" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "بررسی و ثبت نهایی" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "دریافت PDF" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "برگشت اقلام / لغو فاکتور" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "مدیریت مرجوعی و لغو" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "اصلاح فاکتور" })).toHaveCount(0);
+  await expect(page.locator(".invoice-history-effect")).toHaveText("اثر موجودی: اعمال‌شده");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -469,22 +768,467 @@ test("invoice history follows the redesigned responsive card hierarchy", async (
   await expect(history.locator(".invoice-history-card")).toHaveCount(2);
   await expect(history.getByText("تأییدشده", { exact: true })).toHaveCount(2);
   await expect(history.getByRole("button", { name: "دریافت PDF" }).first()).toBeVisible();
-  await expect(history.getByRole("button", { name: "برگشت اقلام / لغو فاکتور" })).toHaveCount(2);
-  await history.getByRole("button", { name: "برگشت اقلام / لغو فاکتور" }).first().click();
-  const returnDialog = page.getByRole("dialog", { name: "برگشت اقلام فاکتور" });
-  await expect(returnDialog).toContainText("فقط پس از تأیید شما موجودی به‌روزرسانی می‌شود");
-  await expect(returnDialog.getByText("اثر دقیق روی موجودی پس از تأیید")).toBeVisible();
-  const availableQuantity = returnDialog.locator(".invoice-return-line input[readonly]").first();
-  const returnQuantity = returnDialog.locator(".invoice-return-line input[type='number']").first();
-  await expect(availableQuantity).toHaveAttribute("readonly", "");
-  await expect(returnQuantity).not.toHaveValue("");
-  await expect(returnDialog.getByRole("button", { name: "تأیید لغو کامل" })).toBeVisible();
-  await returnQuantity.fill("0");
-  await expect(returnDialog.getByRole("button", { name: "تأیید برگشت اقلام" })).toBeVisible();
-  await returnDialog.getByRole("button", { name: "انصراف" }).click();
+  await expect(history.getByRole("button", { name: "برگشت اقلام / لغو فاکتور" })).toHaveCount(0);
+  await expect(history.locator(".invoice-history-manage")).toHaveCount(2);
+  await expect(history.locator(".invoice-history-manage").first()).toContainText("مدیریت مرجوعی و لغو");
+  await expect(history.locator(".invoice-history-effect")).toHaveCount(2);
+  await expect(history.locator(".invoice-history-effect").first()).toHaveText("اثر موجودی: اعمال‌شده");
+  await expect(history.locator(".invoice-history-card").first().getByRole("button", { name: "اصلاح فاکتور" })).toBeVisible();
+  await expect(history.locator(".invoice-history-card [class*='trash']")).toHaveCount(0);
+  const sepehrCard = history.locator(".invoice-history-card", { hasText: "سیستم سپهر" });
+  await sepehrCard.locator(".invoice-history-manage").click();
+  const returnDialog = page.locator(".invoice-return-dialog");
+  await expect(page.getByRole("dialog", { name: "مدیریت مرجوعی و لغو فاکتور" })).toBeVisible();
+  await expect(returnDialog.locator(".invoice-return-title")).toBeFocused();
+  await expect(returnDialog.locator(".invoice-return-summary")).toContainText("سیستم سپهر");
+  await expect(returnDialog.locator(".invoice-return-summary .invoice-return-effect")).toHaveText("اثر موجودی: اعمال‌شده");
+  await expect(returnDialog.locator("[data-choice='return']")).toContainText("مرجوعی تعدادی از اقلام");
+  await expect(returnDialog.locator("[data-choice='cancel']")).toContainText("لغو کامل فاکتور");
+  await expect(returnDialog.locator(".invoice-return-empty")).toContainText("هنوز سند مرجوعی یا لغوی");
+  await returnDialog.locator("[data-choice='return']").click();
+  await expect(page.getByRole("dialog", { name: "مرجوعی تعدادی از اقلام" })).toBeVisible();
+  const headers = await returnDialog.locator(".invoice-return-table thead th").allTextContents();
+  expect(headers.map((text) => text.trim())).toEqual(["نام کالا", "تعداد اصلی", "قبلاً مرجوع‌شده", "قابل مرجوع", "مرجوعی این مرحله"]);
+  await expect(returnDialog.locator(".invoice-return-table tbody tr")).toHaveCount(1);
+  await expect(returnDialog.locator(".invoice-return-stepper input").first()).toHaveValue("0");
+  await expect(returnDialog.getByRole("button", { name: "ادامه و تأیید" })).toBeDisabled();
+  await expect(returnDialog.getByRole("button", { name: "انتخاب همه مقادیر باقی‌مانده" })).toBeVisible();
+  await expect(returnDialog.getByLabel("دلیل مرجوعی یا لغو")).toBeVisible();
+  await returnDialog.getByRole("button", { name: "بازگشت" }).click();
+  await returnDialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "مدیریت مرجوعی و لغو فاکتور" })).not.toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   const cards = await history.locator(".invoice-history-card").evaluateAll((items) => items.map((item) => item.getBoundingClientRect()));
   expect(cards[1].top).toBeGreaterThanOrEqual(cards[0].bottom);
+});
+
+test("invoice partial return follows the guided flow and updates stock and history atomically", async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name.includes("mobile");
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1384, height: 900 });
+  await seed(page, [{
+    id: 711, invoice_type: "sale", title: "فاکتور فروش تست", counterparty: "مشتری تست", status: "posted",
+    inventory_effect: "applied", total_amount: 5400, actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+    post_operation_id: "sale-711", posted_at: now,
+    lines: [
+      { id: 7111, product_id: 501, product_name: "کالای تست", quantity: 3, unit: "عدد", pack_size: null, base_quantity: 3, unit_price: 900, line_total: 2700, before_quantity: 8, after_quantity: 5, returned_base_quantity: 0 },
+      { id: 7112, product_id: 502, product_name: "روغن تست", quantity: 2, unit: "عدد", pack_size: null, base_quantity: 2, unit_price: 1350, line_total: 2700, before_quantity: 6, after_quantity: 4, returned_base_quantity: 0 },
+    ],
+  }], true, "کالای تست", true);
+  await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
+  await page.reload();
+  await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
+  const card = page.locator(".invoice-history-card", { hasText: "فاکتور فروش تست" });
+  await expect(card).toBeVisible();
+  await expect(card.locator(".invoice-history-effect")).toHaveText("اثر موجودی: اعمال‌شده");
+  await card.locator(".invoice-history-manage").click();
+  const dialog = page.locator(".invoice-return-dialog");
+  await expect(page.getByRole("dialog", { name: "مدیریت مرجوعی و لغو فاکتور" })).toBeVisible();
+  await dialog.locator("[data-choice='return']").click();
+  await expect(page.getByRole("dialog", { name: "مرجوعی تعدادی از اقلام" })).toBeVisible();
+  const line501 = dialog.locator(".invoice-return-table tbody tr[data-product-id='501']");
+  const line502 = dialog.locator(".invoice-return-table tbody tr[data-product-id='502']");
+  const input501 = dialog.getByLabel("مرجوعی این مرحله کالای تست");
+  const input502 = dialog.getByLabel("مرجوعی این مرحله روغن تست");
+  const next = dialog.locator(".invoice-return-next");
+  await expect(line501).toBeVisible();
+  await expect(line502).toBeVisible();
+  await expect(input501).toHaveValue("0");
+  await expect(input502).toHaveValue("0");
+  await expect(next).toBeDisabled();
+  await input501.fill("9");
+  await expect(line501).toHaveAttribute("data-invalid", "true");
+  await expect(line501.getByRole("alert")).toHaveText("حداکثر ۳ عدد قابل مرجوع است.");
+  await expect(next).toBeDisabled();
+  await input501.fill("0");
+  await expect(line501.locator(".invoice-return-field-error")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "انتخاب همه مقادیر باقی‌مانده" }).click();
+  await expect(input501).toHaveValue("3");
+  await expect(input502).toHaveValue("2");
+  await dialog.getByRole("button", { name: "کاهش مرجوعی کالای تست" }).click();
+  await expect(input501).toHaveValue("2");
+  await dialog.getByRole("button", { name: "کاهش مرجوعی روغن تست" }).click();
+  await dialog.getByRole("button", { name: "کاهش مرجوعی روغن تست" }).click();
+  await expect(input502).toHaveValue("0");
+  await expect(next).toBeDisabled();
+  await dialog.getByLabel("دلیل مرجوعی یا لغو").fill("کالای معیوب");
+  await dialog.getByLabel("یادداشت مرجوعی").fill("هماهنگی با مشتری");
+  await expect(next).toBeEnabled();
+  const layout = await dialog.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const body = element.querySelector<HTMLElement>(".invoice-return-body")!;
+    const tableWrap = element.querySelector<HTMLElement>(".invoice-return-table-wrap")!;
+    const controls = Array.from(element.querySelectorAll<HTMLElement>(".invoice-return-stepper button, .invoice-return-stepper input, .invoice-return-select-all, .invoice-return-next"));
+    return {
+      insideViewport: box.left >= -1 && box.right <= window.innerWidth + 1 && box.top >= -1 && box.bottom <= window.innerHeight + 1,
+      dialogNoOverflow: element.scrollWidth <= element.clientWidth + 1,
+      bodyNoOverflow: body.scrollWidth <= body.clientWidth + 1,
+      tableNoOverflow: tableWrap.scrollWidth <= tableWrap.clientWidth + 1,
+      tableNoVerticalClip: tableWrap.scrollHeight <= tableWrap.clientHeight + 1,
+      documentNoOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1,
+      minHeight: Math.min(...controls.map((control) => control.getBoundingClientRect().height)),
+      minWidth: Math.min(...controls.map((control) => control.getBoundingClientRect().width)),
+    };
+  });
+  expect(layout.insideViewport).toBe(true);
+  expect(layout.dialogNoOverflow).toBe(true);
+  expect(layout.bodyNoOverflow).toBe(true);
+  expect(layout.tableNoOverflow).toBe(true);
+  expect(layout.tableNoVerticalClip).toBe(true);
+  expect(layout.documentNoOverflow).toBe(true);
+  expect(layout.minHeight).toBeGreaterThanOrEqual(43.5);
+  expect(layout.minWidth).toBeGreaterThanOrEqual(43.5);
+  await dialog.locator(".invoice-return-body").evaluate((element) => { element.scrollTop = 0; });
+  await page.screenshot({ path: `test-results/invoice-return-partial-${testInfo.project.name}.png` });
+  await next.click();
+  await expect(page.getByRole("dialog", { name: "تأیید نهایی" })).toBeVisible();
+  const kind = dialog.locator(".invoice-return-confirm-kind");
+  await expect(kind).toContainText("مرجوعی جزئی");
+  await expect(kind).toContainText("جزئی");
+  await expect(kind).toContainText("افزایش موجودی");
+  const confirmRow = dialog.locator(".invoice-return-confirm-row", { hasText: "کالای تست" });
+  await expect(confirmRow).toBeVisible();
+  await expect(confirmRow).toContainText("۲ عدد پایه");
+  await expect(confirmRow).toContainText("۵ → ۷");
+  await expect(confirmRow).toContainText("افزایش موجودی (۲)");
+  const confirmCta = dialog.getByRole("button", { name: "تأیید مرجوعی ۱ قلم" });
+  await expect(confirmCta).toBeEnabled();
+  await page.screenshot({ path: `test-results/invoice-return-confirm-${testInfo.project.name}.png` });
+  await confirmCta.click();
+  const result = dialog.locator(".invoice-return-result");
+  await expect(result).toContainText("سند مرجوعی با موفقیت ثبت شد", { timeout: 10000 });
+  await expect(result).toHaveAttribute("data-status", "applied");
+  await expect(result).toContainText("RTN-۷۱۱-۱");
+  await expect(result).toContainText("نوع: مرجوعی جزئی · وضعیت: ثبت‌شده");
+  await dialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(card.locator(".invoice-history-effect")).toHaveText("اثر موجودی: مرجوعی جزئی");
+  await expect(card.locator(".invoice-history-returns")).toContainText("۱ سند مرجوعی");
+  await expect(card.locator(".invoice-history-returns")).not.toContainText("در انتظار");
+  await expect(card.locator(".invoice-history-pending")).toHaveCount(0);
+  const state = await localState(page);
+  expect(state.products.find((item) => item.id === 501)).toMatchObject({ quantity: 7 });
+  expect(state.products.find((item) => item.id === 502)).toMatchObject({ quantity: 4 });
+  expect(state.invoices).toHaveLength(1);
+  const stored = state.invoices[0] as { status: string; inventory_effect: string; lines: Array<{ product_id: number; returned_base_quantity?: number; base_quantity: number }>; returns: Array<Record<string, unknown>> };
+  expect(stored).toMatchObject({ status: "accepted", inventory_effect: "partially_reversed" });
+  expect(stored.lines.find((line) => line.product_id === 501)).toMatchObject({ returned_base_quantity: 2, base_quantity: 3 });
+  expect(stored.lines.find((line) => line.product_id === 502)).toMatchObject({ returned_base_quantity: 0, base_quantity: 2 });
+  expect(stored.returns).toHaveLength(1);
+  expect(stored.returns[0]).toMatchObject({
+    kind: "partial", status: "applied", reason: "کالای معیوب", note: "هماهنگی با مشتری", document_code: "RTN-711-1",
+    actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+    lines: [expect.objectContaining({ product_id: 501, product_name: "کالای تست", quantity: 2, before_quantity: 5, after_quantity: 7, delta: 2 })],
+  });
+  expect(state.syncQueue).toHaveLength(0);
+
+  await card.locator(".invoice-history-manage").click();
+  await expect(dialog).toBeVisible();
+  const historyItems = dialog.locator(".invoice-return-history-item");
+  await expect(historyItems).toHaveCount(1);
+  await expect(historyItems.first()).toContainText("RTN-۷۱۱-۱");
+  await expect(historyItems.first()).toContainText("مرجوعی جزئی");
+  await expect(historyItems.first()).toContainText("ثبت‌شده");
+  await expect(historyItems.first()).toContainText("کالای معیوب");
+  await expect(historyItems.first()).toContainText("هماهنگی با مشتری");
+  await expect(dialog.locator(".invoice-return-summary-meta > div", { hasText: "قابل مرجوع" }).locator("dd")).toHaveText("۲ قلم");
+  await dialog.locator("[data-choice='return']").click();
+  await expect(page.getByRole("dialog", { name: "مرجوعی تعدادی از اقلام" })).toBeVisible();
+  await expect(line501.locator("td[data-label='قبلاً مرجوع‌شده']")).toHaveText("۲ عدد پایه");
+  await expect(line501.locator("td[data-label='قابل مرجوع']")).toHaveText("۱ عدد پایه");
+  const plus501 = dialog.getByRole("button", { name: "افزایش مرجوعی کالای تست" });
+  await expect(input501).toHaveValue("0");
+  await plus501.click();
+  await expect(input501).toHaveValue("1");
+  await expect(plus501).toBeDisabled();
+  await dialog.getByRole("button", { name: "بازگشت" }).click();
+  await dialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test("full cancellation, local void and correction preview follow immutable return documents", async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name.includes("mobile");
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1384, height: 900 });
+  const priorReturn = {
+    id: 71201, invoice_id: 712, operation_id: "return-712-1", document_code: "RTN-712-1",
+    kind: "partial", status: "applied", reason: "مرجوعی قبلی", note: null,
+    actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+    client_occurred_at: now, created_at: now,
+    lines: [{ id: 712011, invoice_line_id: 7121, product_id: 501, product_name: "کالای تست", quantity: 3, before_quantity: 2, after_quantity: 5, delta: 3 }],
+  };
+  await seed(page, [{
+    id: 712, invoice_type: "sale", title: "فاکتور نیمه‌مرجوع", counterparty: "مشتری تست", status: "posted",
+    inventory_effect: "partially_reversed", total_amount: 5700, actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+    post_operation_id: "sale-712", posted_at: now,
+    lines: [
+      { id: 7121, product_id: 501, product_name: "کالای تست", quantity: 3, unit: "عدد", pack_size: null, base_quantity: 3, unit_price: 900, line_total: 2700, before_quantity: 2, after_quantity: 5, returned_base_quantity: 3 },
+      { id: 7122, product_id: 502, product_name: "روغن تست", quantity: 2, unit: "عدد", pack_size: null, base_quantity: 2, unit_price: 1500, line_total: 3000, before_quantity: 5, after_quantity: 3, returned_base_quantity: 1 },
+    ],
+    returns: [priorReturn],
+  }], true, "کالای تست", true, null, [{
+    id: 713, invoice_type: "sale", title: "فاکتور بایگانی محلی", counterparty: null, status: "archived",
+    inventory_effect: "not_applied", total_amount: 900, actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+    post_operation_id: "local-713", posted_at: new Date(Date.now() - 60000).toISOString(),
+    invoice_date: "2026-12-21", invoice_number: "1405-ف-0713", document_code: "1405-ف-0713",
+    lines: [{ id: 7131, product_id: 501, product_name: "کالای تست", quantity: 1, unit: "عدد", pack_size: null, base_quantity: 1, unit_price: 900, line_total: 900, before_quantity: 5, after_quantity: 5, returned_base_quantity: 0 }],
+    returns: [],
+  }]);
+  await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
+  await page.reload();
+  await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
+  const card712 = page.locator(".invoice-history-card", { hasText: "فاکتور نیمه‌مرجوع" });
+  const card713 = page.locator(".invoice-history-card", { hasText: "فاکتور بایگانی محلی" });
+  await expect(card712).toBeVisible();
+  await expect(card713).toBeVisible();
+  await expect(card712.locator(".invoice-history-effect")).toHaveText("اثر موجودی: مرجوعی جزئی");
+  await expect(card712.locator(".invoice-history-returns")).toContainText("۱ سند مرجوعی");
+  await expect(card713.locator(".invoice-history-effect")).toHaveText("اثر موجودی: اعمال‌نشده");
+  await expect(card713.locator(".invoice-history-correct")).toHaveCount(0);
+  await expect(card712.locator(".invoice-history-correct")).toContainText("اصلاح فاکتور");
+  await card712.locator(".invoice-history-correct").click();
+  const correctionDialog = page.getByRole("dialog", { name: "اصلاح فاکتور با سند مرجوعی" });
+  await expect(correctionDialog).toBeVisible();
+  await expect(correctionDialog.locator(".invoice-return-alert-info")).toContainText("فاکتور اصلی تغییر نمی‌کند");
+  await expect(correctionDialog).toContainText("فاکتور اعمال‌شده تغییرناپذیر است");
+  await correctionDialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(correctionDialog).not.toBeVisible();
+
+  await card712.locator(".invoice-history-manage").click();
+  const dialog = page.locator(".invoice-return-dialog");
+  await expect(page.getByRole("dialog", { name: "مدیریت مرجوعی و لغو فاکتور" })).toBeVisible();
+  await expect(dialog.locator(".invoice-return-history-item")).toHaveCount(1);
+  await expect(dialog.locator(".invoice-return-history-item").first()).toContainText("RTN-۷۱۲-۱");
+  await expect(dialog.locator(".invoice-return-history-item").first()).toContainText("مرجوعی قبلی");
+  await expect(dialog.locator(".invoice-return-summary-meta > div", { hasText: "اسناد ثبت‌شده" }).locator("dd")).toHaveText("۱ سند");
+  await dialog.locator("[data-choice='return']").click();
+  await expect(page.getByRole("dialog", { name: "مرجوعی تعدادی از اقلام" })).toBeVisible();
+  const row501 = dialog.locator(".invoice-return-table tbody tr[data-product-id='501']");
+  const row502 = dialog.locator(".invoice-return-table tbody tr[data-product-id='502']");
+  await expect(row501).toHaveAttribute("data-complete", "true");
+  await expect(row501).toContainText("کامل مرجوع شده");
+  await expect(row501.locator("input, button")).toHaveCount(0);
+  await expect(row501.locator(".invoice-return-row-done")).toHaveText("۰ عدد");
+  const input502 = dialog.getByLabel("مرجوعی این مرحله روغن تست");
+  await expect(row502).not.toHaveAttribute("data-complete", "true");
+  await expect(input502).toHaveValue("0");
+  await dialog.getByRole("button", { name: "انتخاب همه مقادیر باقی‌مانده" }).click();
+  await expect(input502).toHaveValue("1");
+  await dialog.getByRole("button", { name: "بازگشت" }).click();
+  await expect(page.getByRole("dialog", { name: "مدیریت مرجوعی و لغو فاکتور" })).toBeVisible();
+  await dialog.locator("[data-choice='cancel']").click();
+  await expect(page.getByRole("dialog", { name: "لغو کامل فاکتور" })).toBeVisible();
+  const cancelSummary = dialog.locator(".invoice-return-cancel-summary");
+  await expect(cancelSummary).toContainText("روغن تست");
+  await expect(cancelSummary).toContainText("۱ عدد پایه · افزایش موجودی");
+  await expect(cancelSummary).not.toContainText("کالای تست");
+  const next = dialog.locator(".invoice-return-next");
+  await expect(next).toBeDisabled();
+  await dialog.getByLabel("دلیل مرجوعی یا لغو").fill("ثبت اشتباه فاکتور");
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(page.getByRole("dialog", { name: "تأیید نهایی" })).toBeVisible();
+  const kind = dialog.locator(".invoice-return-confirm-kind");
+  await expect(kind).toContainText("لغو کامل فاکتور");
+  await expect(kind).toContainText("کامل");
+  await expect(kind).toContainText("افزایش موجودی");
+  const confirmRows = dialog.locator(".invoice-return-confirm-row");
+  await expect(confirmRows).toHaveCount(1);
+  const confirm502 = confirmRows.first();
+  await expect(confirm502).toContainText("روغن تست");
+  await expect(confirm502).toContainText("۱ عدد پایه");
+  await expect(confirm502).toContainText("۴ → ۵");
+  await expect(confirm502).toContainText("افزایش موجودی (۱)");
+  await expect(dialog.locator(".invoice-return-alert-warning")).toContainText("این عملیات همه مقادیر باقی‌مانده را برمی‌گرداند");
+  const cta = dialog.getByRole("button", { name: "تأیید لغو کامل فاکتور" });
+  await expect(cta).toBeEnabled();
+  await cta.click();
+  const result = dialog.locator(".invoice-return-result");
+  await expect(result).toContainText("سند مرجوعی با موفقیت ثبت شد", { timeout: 10000 });
+  await expect(result).toHaveAttribute("data-status", "applied");
+  await expect(result).toContainText("RTN-۷۱۲-۲");
+  await expect(result).toContainText("نوع: لغو کامل · وضعیت: ثبت‌شده");
+  await expect(dialog.locator(".invoice-return-summary-meta > div", { hasText: "اقلام برگشتی" }).locator("dd")).toHaveText("روغن تست × ۱");
+  await expect(dialog.locator(".invoice-return-summary-meta > div", { hasText: "اثر جدید موجودی فاکتور" }).locator("dd")).toHaveText("اثر موجودی: کاملاً برگشت‌خورده");
+  await dialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(card712.locator(".invoice-history-effect")).toHaveText("اثر موجودی: کاملاً برگشت‌خورده");
+  await expect(card712.locator(".invoice-history-returns")).toContainText("۲ سند مرجوعی");
+  await expect(card712.locator(".invoice-history-returns")).not.toContainText("در انتظار");
+  await expect(card712.locator(".invoice-history-correct")).toContainText("ساخت فاکتور اصلاحی");
+  let state = await localState(page);
+  expect(state.products.find((item) => item.id === 501)).toMatchObject({ quantity: 5 });
+  expect(state.products.find((item) => item.id === 502)).toMatchObject({ quantity: 5 });
+  expect(state.syncQueue).toHaveLength(0);
+  const invoice712 = state.invoices.find((item) => item.id === 712) as { status: string; inventory_effect: string; lines: Array<{ product_id: number; returned_base_quantity?: number; base_quantity: number }>; returns: Array<Record<string, unknown>> };
+  expect(invoice712).toMatchObject({ status: "cancelled", inventory_effect: "fully_reversed" });
+  expect(invoice712.lines.find((line) => line.product_id === 501)).toMatchObject({ returned_base_quantity: 3, base_quantity: 3 });
+  expect(invoice712.lines.find((line) => line.product_id === 502)).toMatchObject({ returned_base_quantity: 2, base_quantity: 2 });
+  expect(invoice712.returns).toHaveLength(2);
+  expect(invoice712.returns.map((item) => `${item.document_code}:${item.kind}:${item.status}`)).toEqual(["RTN-712-1:partial:applied", "RTN-712-2:full:applied"]);
+  expect(invoice712.returns[1]).toMatchObject({
+    reason: "ثبت اشتباه فاکتور", note: null, actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+    lines: [expect.objectContaining({ product_id: 502, product_name: "روغن تست", quantity: 1, before_quantity: 4, after_quantity: 5, delta: 1 })],
+  });
+
+  await card712.locator(".invoice-history-manage").click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".invoice-return-note-done")).toContainText("همه اقلام این فاکتور مرجوع شده‌اند و مقدار باقی‌مانده‌ای وجود ندارد.");
+  await expect(dialog.locator("[data-choice]")).toHaveCount(0);
+  await expect(dialog.locator(".invoice-return-history-item")).toHaveCount(2);
+  await expect(dialog.locator(".invoice-return-history-item").nth(1)).toContainText("RTN-۷۱۲-۲");
+  await expect(dialog.locator(".invoice-return-history-item").nth(1)).toContainText("لغو کامل");
+  await dialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+
+  await card713.locator(".invoice-history-manage").click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".invoice-return-summary .invoice-return-effect")).toHaveText("اثر موجودی: اعمال‌نشده");
+  await expect(dialog.locator(".invoice-return-note")).toContainText("این فاکتور هرگز روی موجودی اعمال نشده است");
+  await expect(dialog.locator("[data-choice]")).toHaveCount(1);
+  await expect(dialog.locator("[data-choice='return']")).toHaveCount(0);
+  await dialog.locator("[data-choice='cancel']").click();
+  await expect(page.getByRole("dialog", { name: "لغو کامل فاکتور" })).toBeVisible();
+  await expect(dialog.locator(".invoice-return-note")).toContainText("موجودی هیچ کالایی تغییر نمی‌کند");
+  await expect(dialog.locator(".invoice-return-cancel-summary")).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await dialog.getByLabel("دلیل مرجوعی یا لغو").fill("انصراف محلی");
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(page.getByRole("dialog", { name: "تأیید نهایی" })).toBeVisible();
+  await expect(kind).toContainText("لغو محلی کامل فاکتور");
+  await expect(kind).toContainText("بدون تغییر موجودی");
+  await expect(confirmRows).toHaveCount(1);
+  const localRow = confirmRows.first();
+  await expect(localRow).toContainText("کالای تست");
+  await expect(localRow).toContainText("بدون تغییر موجودی");
+  await expect(localRow).not.toContainText("→");
+  const localCta = dialog.getByRole("button", { name: "تأیید لغو محلی فاکتور" });
+  await expect(localCta).toBeEnabled();
+  await localCta.click();
+  await expect(result).toContainText("فاکتور به‌صورت محلی لغو شد");
+  await expect(result).toHaveAttribute("data-status", "applied");
+  await expect(result).toContainText("VOID-۷۱۳-۱");
+  await expect(result).toContainText("نوع: باطل‌سازی محلی · وضعیت: ثبت‌شده");
+  await expect(dialog.locator(".invoice-return-summary-meta > div", { hasText: "اثر جدید موجودی فاکتور" }).locator("dd")).toHaveText("اثر موجودی: اعمال‌نشده");
+  await expect(dialog.locator(".invoice-return-summary-meta > div", { hasText: "روش ثبت" }).locator("dd")).toHaveText("لغو محلی بدون اثر موجودی");
+  await dialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(card713.locator(".invoice-history-effect")).toHaveText("اثر موجودی: اعمال‌نشده");
+  await expect(card713.locator(".invoice-history-returns")).toContainText("۱ سند مرجوعی");
+  await expect(card713.locator(".invoice-history-returns")).not.toContainText("در انتظار");
+  state = await localState(page);
+  expect(state.products.find((item) => item.id === 501)).toMatchObject({ quantity: 5 });
+  expect(state.products.find((item) => item.id === 502)).toMatchObject({ quantity: 5 });
+  expect(state.syncQueue).toHaveLength(0);
+  const invoice713 = state.invoices.find((item) => item.id === 713) as { status: string; inventory_effect: string; returns: Array<Record<string, unknown>> };
+  expect(invoice713).toMatchObject({ status: "cancelled", inventory_effect: "not_applied" });
+  expect(invoice713.returns).toHaveLength(1);
+  expect(invoice713.returns[0]).toMatchObject({
+    kind: "void", status: "applied", document_code: "VOID-713-1", reason: "انصراف محلی",
+    actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+  });
+  await card712.locator(".invoice-history-correct").click();
+  await expect(page.getByLabel("عنوان فاکتور")).toHaveValue("فاکتور نیمه‌مرجوع - اصلاحی");
+  await expect(page.getByRole("tab", { name: "ایجاد و ثبت فاکتور" })).toHaveAttribute("aria-selected", "true");
+  const afterCorrection = await localState(page);
+  expect(afterCorrection.invoices).toHaveLength(2);
+  expect(afterCorrection.invoices.find((item) => item.id === 712)).toMatchObject({ status: "cancelled", inventory_effect: "fully_reversed" });
+  expect((afterCorrection.invoices.find((item) => item.id === 712) as { returns: unknown[] }).returns).toHaveLength(2);
+  expect(afterCorrection.syncQueue).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test("offline partial return queues locally and reconciles after reconnecting", async ({ page, context }, testInfo) => {
+  const mobile = testInfo.project.name.includes("mobile");
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1384, height: 900 });
+  await seed(page, [{
+    id: 714, invoice_type: "sale", title: "فاکتور آفلاین", counterparty: "مشتری آفلاین", status: "posted",
+    inventory_effect: "applied", total_amount: 1800, actor_user_id: owner.id, actor_membership_id: owner.membership_id,
+    post_operation_id: "sale-714", posted_at: now,
+    lines: [
+      { id: 7141, product_id: 501, product_name: "کالای تست", quantity: 2, unit: "عدد", pack_size: null, base_quantity: 2, unit_price: 900, line_total: 1800, before_quantity: 7, after_quantity: 5, returned_base_quantity: 0 },
+    ],
+  }]);
+  let offline = false;
+  await page.route((url) => url.pathname === "/api/health", async (route) => {
+    if (offline) return route.abort("internetdisconnected");
+    return route.fallback();
+  });
+  await page.evaluate(() => localStorage.setItem("inventory-appearance", "dark"));
+  await page.reload();
+  await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
+  const card = page.locator(".invoice-history-card", { hasText: "فاکتور آفلاین" });
+  await expect(card).toBeVisible();
+  offline = true;
+  await context.setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+  await card.locator(".invoice-history-manage").click();
+  const dialog = page.locator(".invoice-return-dialog");
+  await expect(page.getByRole("dialog", { name: "مدیریت مرجوعی و لغو فاکتور" })).toBeVisible();
+  await dialog.locator("[data-choice='return']").click();
+  await expect(page.getByRole("dialog", { name: "مرجوعی تعدادی از اقلام" })).toBeVisible();
+  const input501 = dialog.getByLabel("مرجوعی این مرحله کالای تست");
+  await expect(input501).toHaveValue("0");
+  await dialog.getByRole("button", { name: "افزایش مرجوعی کالای تست" }).click();
+  await expect(input501).toHaveValue("1");
+  await dialog.getByLabel("دلیل مرجوعی یا لغو").fill("مرجوعی آفلاین");
+  const next = dialog.locator(".invoice-return-next");
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(page.getByRole("dialog", { name: "تأیید نهایی" })).toBeVisible();
+  const confirmRow = dialog.locator(".invoice-return-confirm-row").first();
+  await expect(confirmRow).toContainText("کالای تست");
+  await expect(confirmRow).toContainText("۵ → ۶");
+  await expect(confirmRow).toContainText("افزایش موجودی (۱)");
+  await expect(dialog.locator(".invoice-return-confirm-kind")).toContainText("مرجوعی جزئی");
+  const offlineAlert = dialog.locator(".invoice-return-alert-info", { hasText: "اتصال اینترنت برقرار نیست" });
+  await expect(offlineAlert).toContainText("سند در صف همگام‌سازی این دستگاه ذخیره می‌شود");
+  const cta = dialog.getByRole("button", { name: "تأیید مرجوعی ۱ قلم" });
+  await expect(cta).toBeEnabled();
+  await cta.click();
+  const result = dialog.locator(".invoice-return-result");
+  await expect(result).toContainText("سند ثبت شد و در صف همگام‌سازی است");
+  await expect(result).toHaveAttribute("data-status", "pending");
+  await expect(result).toContainText("RTN-۷۱۴-۱");
+  await expect(result).toContainText("نوع: مرجوعی جزئی · وضعیت: در انتظار همگام‌سازی");
+  await expect(dialog.locator(".invoice-return-alert-info", { hasText: "سند در انتظار همگام‌سازی است" })).toContainText("اتصال اینترنت برقرار نیست");
+  await expect(dialog.locator(".invoice-return-summary-meta > div", { hasText: "روش ثبت" }).locator("dd")).toHaveText("ذخیره محلی و ارسال خودکار پس از اتصال");
+  await dialog.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(card.locator(".invoice-history-effect")).toHaveText("اثر موجودی: مرجوعی جزئی");
+  await expect(card.locator(".invoice-history-pending")).toContainText("در انتظار تأیید سرور");
+  await expect(card.locator(".invoice-history-returns")).toHaveAttribute("data-pending", "true");
+  await expect(card.locator(".invoice-history-returns")).toContainText("در انتظار همگام‌سازی");
+  let state = await localState(page);
+  expect(state.products.find((item) => item.id === 501)).toMatchObject({ quantity: 6 });
+  expect(state.syncQueue).toHaveLength(1);
+  expect(state.syncQueue[0]).toMatchObject({
+    entity: "invoice", entityId: 714, action: "UPDATE",
+    payload: { action: "return", items: [{ product_id: 501, base_quantity: 1 }], reason: "مرجوعی آفلاین", note: null },
+  });
+  const pendingInvoice = state.invoices[0] as { status: string; inventory_effect: string; returns: Array<Record<string, unknown>> };
+  expect(pendingInvoice).toMatchObject({ status: "accepted", inventory_effect: "partially_reversed" });
+  expect(pendingInvoice.returns).toHaveLength(1);
+  expect(pendingInvoice.returns[0]).toMatchObject({ status: "pending", kind: "partial", document_code: "RTN-714-1", reason: "مرجوعی آفلاین" });
+  offline = false;
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(card.locator(".invoice-history-pending")).toHaveCount(0, { timeout: 15000 });
+  await expect(card.locator(".invoice-history-effect")).toHaveText("اثر موجودی: مرجوعی جزئی");
+  await expect(card.locator(".invoice-history-returns")).toContainText("۱ سند مرجوعی");
+  await expect(card.locator(".invoice-history-returns")).not.toContainText("در انتظار");
+  await expect(card.locator(".invoice-history-returns")).not.toHaveAttribute("data-pending", "true");
+  await expect.poll(async () => (await localState(page)).syncQueue.length, { timeout: 15000 }).toBe(0);
+  state = await localState(page);
+  expect(state.products.find((item) => item.id === 501)).toMatchObject({ quantity: 6 });
+  const syncedInvoice = state.invoices[0] as { status: string; inventory_effect: string; lines: Array<{ product_id: number; returned_base_quantity?: number; base_quantity: number }>; returns: Array<Record<string, unknown>> };
+  expect(syncedInvoice).toMatchObject({ status: "accepted", inventory_effect: "partially_reversed" });
+  expect(syncedInvoice.lines[0]).toMatchObject({ product_id: 501, returned_base_quantity: 1, base_quantity: 2 });
+  expect(syncedInvoice.returns).toHaveLength(1);
+  expect(syncedInvoice.returns[0]).toMatchObject({
+    status: "applied", kind: "partial", document_code: "RTN-714-1", reason: "مرجوعی آفلاین",
+    lines: [expect.objectContaining({ product_id: 501, quantity: 1, before_quantity: 5, after_quantity: 6, delta: 1 })],
+  });
 });
 
 test("invoice form posts one atomic command and remains responsive", async ({ page }) => {

@@ -9,12 +9,12 @@ from ..config import settings
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from ..deps import CurrentProductReader, DbSession, require_capability
-from ..models import Invoice, Store
+from ..models import Invoice, InvoiceReturn, Store
 from ..services.jalali_date import format_jalali_datetime
-from ..services.invoice_service import invoice_record
+from ..services.invoice_service import invoice_record, invoice_return_record
 from ..services.ocr_service import (
     OCR_MAX_PAGES,
     decode_invoice_image,
@@ -44,7 +44,10 @@ def list_invoices(current_user: CurrentProductReader, db: DbSession) -> list[dic
     permissions = _read_context(db, current_user)
     rows = db.execute(
         select(Invoice)
-        .options(joinedload(Invoice.lines))
+        .options(
+            selectinload(Invoice.lines),
+            selectinload(Invoice.returns).selectinload(InvoiceReturn.lines),
+        )
         .where(Invoice.store_id == current_user.store_id)
         .order_by(Invoice.posted_at.desc(), Invoice.id.desc())
     ).unique().scalars().all()
@@ -57,7 +60,10 @@ def get_invoice(invoice_id: int, current_user: CurrentProductReader, db: DbSessi
     permissions = _read_context(db, current_user)
     row = db.execute(
         select(Invoice)
-        .options(joinedload(Invoice.lines))
+        .options(
+            selectinload(Invoice.lines),
+            selectinload(Invoice.returns).selectinload(InvoiceReturn.lines),
+        )
         .where(Invoice.id == invoice_id, Invoice.store_id == current_user.store_id)
     ).unique().scalar_one_or_none()
     if row is None:
@@ -66,6 +72,28 @@ def get_invoice(invoice_id: int, current_user: CurrentProductReader, db: DbSessi
         row,
         include_purchase_prices=StorePermission.PURCHASE_PRICE_VIEW.value in permissions,
     )
+
+
+@router.get("/{invoice_id}/returns")
+def list_invoice_returns(
+    invoice_id: int, current_user: CurrentProductReader, db: DbSession
+) -> list[dict]:
+    _read_context(db, current_user)
+    exists = db.scalar(select(Invoice.id).where(
+        Invoice.id == invoice_id, Invoice.store_id == current_user.store_id
+    ))
+    if exists is None:
+        raise HTTPException(404, detail="INVOICE_NOT_FOUND")
+    rows = db.execute(
+        select(InvoiceReturn)
+        .options(selectinload(InvoiceReturn.lines))
+        .where(
+            InvoiceReturn.store_id == current_user.store_id,
+            InvoiceReturn.invoice_id == invoice_id,
+        )
+        .order_by(InvoiceReturn.created_at, InvoiceReturn.id)
+    ).unique().scalars().all()
+    return [invoice_return_record(row) for row in rows]
 
 
 class InvoiceOcrRequest(BaseModel):

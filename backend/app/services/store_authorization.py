@@ -36,6 +36,7 @@ class StorePermission(str, Enum):
     INVOICES_VIEW = "invoices.view"
     INVOICES_POST = "invoices.post"
     INVOICES_CANCEL = "invoices.cancel"
+    INVOICES_RETURN = "invoices.return"
     COUNTERPARTIES_VIEW = "counterparties.view"
     COUNTERPARTIES_MANAGE = "counterparties.manage"
 
@@ -63,6 +64,7 @@ PERMISSION_DEPENDENCIES: dict[str, frozenset[str]] = {
     StorePermission.INVOICES_VIEW.value: frozenset({StorePermission.PRODUCTS_VIEW.value}),
     StorePermission.INVOICES_POST.value: frozenset({StorePermission.INVOICES_VIEW.value, StorePermission.QUANTITY_CHANGE.value}),
     StorePermission.INVOICES_CANCEL.value: frozenset({StorePermission.INVOICES_VIEW.value, StorePermission.QUANTITY_CHANGE.value}),
+    StorePermission.INVOICES_RETURN.value: frozenset({StorePermission.INVOICES_VIEW.value, StorePermission.QUANTITY_CHANGE.value}),
     StorePermission.COUNTERPARTIES_VIEW.value: frozenset({StorePermission.PRODUCTS_VIEW.value}),
     StorePermission.COUNTERPARTIES_MANAGE.value: frozenset({StorePermission.COUNTERPARTIES_VIEW.value}),
 }

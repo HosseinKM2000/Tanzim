@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, event, func, inspect, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -65,7 +66,7 @@ EXPECTED_TABLES = {
     "store_mode_transitions",
     "store_plan_grants",
     "media_assets",
-    "invoices", "invoice_lines", "counterparties",
+    "invoices", "invoice_lines", "invoice_returns", "invoice_return_lines", "counterparties",
     "reference_sectors", "reference_categories", "barcode_reservations",
     "catalog_families", "catalog_product_families", "reference_media_assets",
     "catalog_product_media", "catalog_releases", "catalog_release_pointers",
@@ -440,7 +441,11 @@ def test_migration_reaches_head_with_all_expected_tables(migrated_empty_database
     assert MIGRATION_EVIDENCE["mode_rollback"] == ("20261101_0009", True)
     assert EXPECTED_TABLES <= set(inspect(engine).get_table_names())
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "20261205_0028"
+        backend_dir = Path(__file__).resolve().parents[1]
+        alembic_config = Config(str(backend_dir / "alembic.ini"))
+        alembic_config.set_main_option("script_location", str(backend_dir / "alembic"))
+        expected_head = ScriptDirectory.from_config(alembic_config).get_current_head()
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == expected_head
         payment_columns = {column["name"]: column for column in inspect(engine).get_columns("subscription_payments")}
         assert payment_columns["term_days"]["nullable"] is True
         assert {"consent_version", "consent_accepted_at"} <= {c["name"] for c in inspect(engine).get_columns("users")}
@@ -483,7 +488,9 @@ def test_migration_reaches_head_with_all_expected_tables(migrated_empty_database
         assert tuple(MIGRATION_EVIDENCE["legacy_solo_mode"]) == ("solo", 1, 9201)
         assert tuple(MIGRATION_EVIDENCE["remediated_missing_owner_mode"]) == ("solo", 1, 9401)
         legacy_plan = MIGRATION_EVIDENCE["legacy_plan"]
-        assert legacy_plan[0:2] == ("legacy_only", 1)
+        # The starter plan starts at revision 1 and is bumped once by 0031
+        # (import_rows_per_file), independent of the invoice migrations.
+        assert legacy_plan[0:2] == ("legacy_only", 2)
         assert json.loads(legacy_plan[2])["invoices.sale"] is False
         assert json.loads(legacy_plan[3])["active_personnel"] == 0
         starter_assignment = MIGRATION_EVIDENCE["starter_assignment"]

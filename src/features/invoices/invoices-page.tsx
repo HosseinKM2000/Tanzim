@@ -24,6 +24,7 @@ import { formatJalaliDate, formatJalaliDateOnly, formatJalaliDateTime, parseJala
 import { JalaliDateField } from "@/shared/ui/date/jalali-date-field";
 import { FieldMessage } from "@/shared/ui/form/field/field-message";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
+import { syncStatusStore } from "@/shared/lib/infrastructure/sync/sync-status";
 import { diagnosticErrorCode, userErrorMessage } from "@/shared/lib/presentation/user-error";
 import { Button } from "@/shared/ui/button/button";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
@@ -32,7 +33,7 @@ import { SelectInput } from "@/shared/ui/form/input/select-input";
 import { CheckIcon, CubeIcon, FileTextIcon, MinusIcon, PlusIcon, ReaderIcon, Share2Icon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Dialog, Flex, Heading, IconButton, Tabs, Text } from "@radix-ui/themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, RotateCcw, Save, ScanLine, Share2, ShoppingCart, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
+import { Boxes, CalendarDays, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, Coins, Database, FileBadge, FileDown, FileSpreadsheet, Hash, ImageIcon, Info, Layers3, List, ListChecks, Package, Pencil, Printer, RotateCcw, Save, ScanLine, Share2, ShoppingCart, TriangleAlert, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -51,6 +52,8 @@ import { convertPriceForUnit, productPackSize } from "./invoice-line-pricing";
 import { parseInvoicePrice, validateInvoiceDraft, type InvoiceIssueKey, type InvoiceLineField, type InvoiceValidationMode } from "./invoice-validation";
 import { invoiceRepository } from "./invoice-repository";
 import { invoiceService } from "./invoice-service";
+import { InvoiceReturnDialog, type InvoiceReturnDialogMode } from "./invoice-return-dialog";
+import { inventoryEffectLabel, invoiceInventoryEffect, invoiceReturns } from "./invoice-return-projection";
 import { archiveInvoice, saveInvoiceDraft, standaloneInvoice } from "./invoice-standalone";
 import type { Invoice, InvoiceCommandLine } from "./types";
 import "./invoice-tabs.css";
@@ -290,6 +293,21 @@ export function InvoicesPage() {
         setInvoices(storedInvoices);
       });
     return () => { active = false; };
+  }, [access.requiresOnlineVerification]);
+
+  // Reload the local projection whenever a background sync settles so cards
+  // and the return dialog immediately reflect an applied or rolled back return.
+  useEffect(() => {
+    const initial = syncStatusStore.get();
+    let lastSignature = `${initial.state}:${initial.lastSyncedAt ?? ""}:${initial.pending}`;
+    return syncStatusStore.subscribe(() => {
+      const status = syncStatusStore.get();
+      const signature = `${status.state}:${status.lastSyncedAt ?? ""}:${status.pending}`;
+      if (signature === lastSignature) return;
+      lastSignature = signature;
+      if (status.state === "syncing" || status.state === "idle") return;
+      void load().catch(() => undefined);
+    });
   }, [access.requiresOnlineVerification]);
 
   const categories = useQuery({ queryKey: ["receipt-categories", accessState.user()?.id, accessState.user()?.store_id],
@@ -593,6 +611,29 @@ export function InvoicesPage() {
       scannedName: row.product_name, quantity: String(row.quantity),
       price: displayPrice(row.unit_price), unit: row.unit === "بسته" ? "pack" : "unit" })));
     resetValidationFeedback();
+  };
+  const openCorrectionInvoice = (source: Invoice) => {
+    setTab("create");
+    tabListRef.current?.scrollIntoView({ block: "start" });
+    setQuoteId(undefined);
+    setSelectedType(source.invoice_type);
+    setTitle(`${source.title} - اصلاحی`.slice(0, 200));
+    setInvoiceDate(currentInvoiceDate());
+    setInvoiceSequenceOverride("");
+    setDocumentCodeOverride("");
+    setCounterparty(source.counterparty ?? "");
+    setCounterpartyId(source.counterparty_id ?? null);
+    setCollapsedLines({});
+    setLines(source.lines.map(row => ({
+      productId: row.product_id == null ? "" : String(row.product_id),
+      scannedName: row.product_name,
+      quantity: String(row.quantity),
+      price: displayPrice(row.unit_price),
+      unit: row.unit === "بسته" ? "pack" : "unit",
+    })));
+    resetValidationFeedback();
+    setSuccessInvoice(null);
+    setError(null); setErrorCode(null);
   };
 
   const navigate = useNavigate();
@@ -966,7 +1007,7 @@ export function InvoicesPage() {
                   </div>
                   <span className="invoice-line-rule" aria-hidden="true" />
                   <span className="invoice-line-divider" aria-hidden="true" />
-                  <IconButton type="button" color="red" variant="soft" className="invoice-line-delete" aria-label={`حذف ردیف ${index + 1}`} onClick={() => removeLine(index)}><Trash2 aria-hidden="true" /></IconButton>
+                  <IconButton type="button" color="red" variant="soft" className="invoice-line-delete" aria-label={`حذف ردیف ${index + 1}`} onClick={() => removeLine(index)}><X aria-hidden="true" /></IconButton>
                 </div>
                 </>}
               </article>;
@@ -1023,7 +1064,7 @@ export function InvoicesPage() {
 
       <Tabs.Content value="history">
         {errorNotice}
-        <InvoiceHistory onQuote={openQuote} invoices={invoices} canOutput={!access.requiresOnlineVerification && accessState.hasStorePermission("invoices.view")} outputBusy={outputBusy} onOutput={runOutput} onReload={load} onError={(cause) => { setError(userErrorMessage(cause, "لغو فاکتور انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }}/>
+        <InvoiceHistory onQuote={openQuote} onCorrect={openCorrectionInvoice} canEdit={canEdit && !access.requiresOnlineVerification} invoices={invoices} canOutput={!access.requiresOnlineVerification && accessState.hasStorePermission("invoices.view")} outputBusy={outputBusy} onOutput={runOutput} onReload={load} onError={(cause) => { setError(userErrorMessage(cause, "لغو فاکتور انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }}/>
       </Tabs.Content>
     </Tabs.Root>
     <ConfirmDialog open={reviewOpen} onOpenChange={setReviewOpen} title="تأیید ثبت فاکتور" description={type === "purchase" ? "با تأیید نهایی، اقلام خرید به موجودی اضافه می‌شود." : "با تأیید نهایی، اقلام فروش از موجودی کم می‌شود."} confirmLabel="تأیید و ثبت" variant="warning" loading={busy} disabled={!stockReady} details={<div className="invoice-confirm-summary">
@@ -1055,34 +1096,48 @@ export function InvoicesPage() {
     <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center" className="invoice-success-actions"><Button variant="soft" className="invoice-success-action invoice-success-action-pdf" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" className="invoice-success-action invoice-success-action-print" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" className="invoice-success-action invoice-success-action-sheet" onClick={() => void runOutput(successInvoice, "spreadsheet")}>اکسل</Button><Button variant="soft" className="invoice-success-action invoice-success-action-share" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" className="invoice-success-action invoice-success-action-link" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="red" className="invoice-success-close">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>
   </Box>;
 }
-
-function InvoiceHistory({ invoices, canOutput, outputBusy, onOutput, onReload, onError, onQuote }: {
+function InvoiceHistory({ invoices, canOutput, canEdit, outputBusy, onOutput, onReload, onError, onQuote, onCorrect }: {
   invoices: Invoice[];
+  canEdit: boolean;
   onQuote: (invoice: Invoice) => void;
+  onCorrect: (invoice: Invoice) => void;
   canOutput: boolean;
   outputBusy: number | null;
   onOutput: (invoice: Invoice, action: OutputAction) => Promise<void>;
   onReload: () => Promise<void>;
   onError: (error: unknown) => void;
 }) {
+  const [dialog, setDialog] = useState<{ invoiceId: number; mode: InvoiceReturnDialogMode; session: number } | null>(null);
+  const activeInvoice = dialog ? invoices.find((item) => item.id === dialog.invoiceId) ?? null : null;
+  const openManager = (invoice: Invoice, mode: InvoiceReturnDialogMode) => setDialog((current) => ({ invoiceId: invoice.id, mode, session: (current?.session ?? 0) + 1 }));
   return <section className="invoice-history">
     <div className="invoice-history-heading"><Layers3 /><Heading as="h2" size="5">تاریخچه فاکتورها</Heading></div>
-    <div className="invoice-history-grid">{invoices.length ? invoices.map((invoice) => <InvoiceHistoryCard onQuote={onQuote} key={invoice.id} invoice={invoice} canOutput={canOutput} outputBusy={outputBusy} onOutput={onOutput} onReload={onReload} onError={onError} />) : <div className="invoice-history-empty"><FileTextIcon /><strong>هنوز فاکتوری ثبت نشده است</strong><span>فاکتورهای ثبت‌شده در این بخش نمایش داده می‌شوند.</span></div>}</div>
+    <div className="invoice-history-grid">{invoices.length ? invoices.map((invoice) => <InvoiceHistoryCard onQuote={onQuote} onCorrect={onCorrect} onManage={openManager} key={invoice.id} invoice={invoice} canEdit={canEdit} canOutput={canOutput} outputBusy={outputBusy} onOutput={onOutput} onReload={onReload} onError={onError} />) : <div className="invoice-history-empty"><FileTextIcon /><strong>هنوز فاکتوری ثبت نشده است</strong><span>فاکتورهای ثبت‌شده در این بخش نمایش داده می‌شوند.</span></div>}</div>
+    {dialog && activeInvoice ? <InvoiceReturnDialog
+      key={`${dialog.invoiceId}:${dialog.mode}:${dialog.session}`}
+      open
+      onOpenChange={(open) => { if (!open) setDialog(null); }}
+      invoice={activeInvoice}
+      mode={dialog.mode}
+      canCorrect={canEdit}
+      onCompleted={onReload}
+      onCorrect={onCorrect}
+    /> : null}
   </section>;
 }
 
-function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload, onError, onQuote }: {
+function InvoiceHistoryCard({ invoice, canOutput, canEdit, outputBusy, onOutput, onReload, onError, onQuote, onCorrect, onManage }: {
   invoice: Invoice;
+  canEdit: boolean;
   onQuote: (invoice: Invoice) => void;
+  onCorrect: (invoice: Invoice) => void;
+  onManage: (invoice: Invoice, mode: InvoiceReturnDialogMode) => void;
   canOutput: boolean;
   outputBusy: number | null;
   onOutput: (invoice: Invoice, action: OutputAction) => Promise<void>;
   onReload: () => Promise<void>;
   onError: (error: unknown) => void;
 }) {
-  const [returnOpen, setReturnOpen] = useState(false);
-  const [returning, setReturning] = useState(false);
-  const [returnQuantities, setReturnQuantities] = useState<Record<number, string>>({});
   const [deleteDraftOpen, setDeleteDraftOpen] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
   const access = useEntitlementAccess();
@@ -1093,33 +1148,39 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
   const time = dateTime[1] ?? "—";
   const serial = toPersianDigits(invoiceSerial(invoice));
   const mayOutput = !access.requiresOnlineVerification && canOutput && canUseInvoiceOutput(invoice);
-  const mayCancel = !access.requiresOnlineVerification && accessState.hasStorePermission("invoices.cancel")
-    && accessState.canUse(`invoices.${invoice.invoice_type}`)
-    && ["accepted", "pending"].includes(invoice.status);
-  const returnableLines = invoice.lines.filter((line): line is typeof line & { product_id: number } => line.product_id != null && line.base_quantity > (line.returned_base_quantity ?? 0));
-  const selectedReturns = returnableLines.flatMap(line => {
-    const quantity = Number(returnQuantities[line.product_id]);
-    return Number.isSafeInteger(quantity) && quantity > 0 ? [{ product_id: line.product_id, quantity }] : [];
-  });
-  const allRemainingSelected = returnableLines.length > 0 && returnableLines.every(line => (
-    Number(returnQuantities[line.product_id]) === (line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1)
-  ));
-  const openReturnDialog = () => {
-    setReturnQuantities(Object.fromEntries(returnableLines.map(line => [
-      line.product_id,
-      String((line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1)),
-    ])));
-    setReturnOpen(true);
-  };
+  const effect = invoiceInventoryEffect(invoice);
+  const documents = invoiceReturns(invoice);
+  const pendingCount = documents.filter((item) => item.status === "pending").length;
+  const rejectedCount = documents.filter((item) => item.status === "rejected").length;
+  const appliedCount = documents.filter((item) => item.status === "applied").length;
+  const hasReturnPermission = accessState.hasStorePermission("invoices.return");
+  const hasCancelPermission = accessState.hasStorePermission("invoices.cancel");
+  const typeCapable = !access.requiresOnlineVerification && accessState.canUse(`invoices.${invoice.invoice_type}`) && accessState.hasStorePermission("invoices.view");
+  const localEditable = ["draft", "proforma", "archived"].includes(invoice.status);
+  const canManage = typeCapable && !["conflict", "rejected"].includes(invoice.status) && (effect === "not_applied"
+    ? (localEditable && hasCancelPermission) || (invoice.status === "cancelled" && (hasReturnPermission || hasCancelPermission))
+    : (hasReturnPermission || hasCancelPermission));
+  const canCorrectInvoice = canEdit && typeCapable && accessState.hasStorePermission("invoices.post")
+    && ["accepted", "pending", "cancelled"].includes(invoice.status)
+    && ["applied", "partially_reversed", "fully_reversed"].includes(effect);
 
-  return <article className="invoice-history-card" data-status={invoice.status}>
+  return <article className="invoice-history-card" data-status={invoice.status} data-effect={effect}>
     <div className="invoice-history-card-main">
       <div className="invoice-history-identity"><strong>{invoice.title}</strong><span><ShoppingCart />{invoice.invoice_type === "purchase" ? "خرید" : "فروش"}</span></div>
       <div className="invoice-history-meta"><span><Hash />سریال: {serial}</span><span><CalendarDays />{date}<b>{time}</b></span><span><UserRound />طرف حساب: {invoice.counterparty || "بدون طرف حساب"}</span></div>
       <div className="invoice-history-amount"><span><Coins />جمع:</span><strong>{toman(invoice.total_amount)}</strong></div>
       <div className="invoice-history-status"><StatusIcon />{status.label}</div>
     </div>
-    {(mayOutput || mayCancel || invoice.status === "draft") ? <div className="invoice-history-actions">
+    <div className="invoice-history-signals">
+      <span className="invoice-history-effect" data-effect={effect}>{inventoryEffectLabel(effect)}</span>
+      {documents.length ? <span className="invoice-history-returns" data-pending={pendingCount > 0 ? "true" : undefined}>
+        {number(appliedCount + pendingCount)} سند مرجوعی
+        {pendingCount ? ` · ${number(pendingCount)} در انتظار همگام‌سازی` : ""}
+        {rejectedCount ? ` · ${number(rejectedCount)} ردشده` : ""}
+      </span> : null}
+      {pendingCount ? <span className="invoice-history-pending"><Clock3 aria-hidden="true" />در انتظار تأیید سرور</span> : null}
+    </div>
+    {(mayOutput || canManage || canCorrectInvoice || invoice.status === "draft") ? <div className="invoice-history-actions">
       {mayOutput ? <>
         <Button className="invoice-history-download" type="button" loading={outputBusy === invoice.id} onClick={() => void onOutput(invoice, "download")}><FileDown /> دریافت PDF</Button>
         <Button className="invoice-history-spreadsheet" type="button" variant="soft" onClick={() => void onOutput(invoice, "spreadsheet")}><FileSpreadsheet /> اکسل</Button>
@@ -1127,29 +1188,12 @@ function InvoiceHistoryCard({ invoice, canOutput, outputBusy, onOutput, onReload
         <Button className="invoice-history-share" type="button" variant="soft" onClick={() => void onOutput(invoice, "share")}><Share2 /> ارسال PDF</Button>
         {invoice.status === "accepted" && <Button className="invoice-history-link" type="button" variant="soft" onClick={() => void onOutput(invoice, "link")}><FileBadge /> لینک مشتری (۷ روز)</Button>}
       </> : null}
-      {invoice.status === "draft" && mayOutput && <Button className="invoice-history-edit" type="button" onClick={() => onQuote(invoice)}><Pencil /> ادامه ویرایش</Button>}
-      {invoice.status === "draft" && <Button className="invoice-history-delete-draft" type="button" color="red" variant="soft" disabled={deletingDraft} onClick={() => setDeleteDraftOpen(true)}><Trash2 /> حذف پیش‌نویس</Button>}
+      {invoice.status === "draft" && mayOutput && <Button className="invoice-history-edit" type="button" onClick={() => onQuote(invoice)}><Pencil /> اصلاح فاکتور</Button>}
+      {invoice.status === "draft" && <Button className="invoice-history-delete-draft" type="button" color="gray" variant="soft" disabled={deletingDraft} onClick={() => setDeleteDraftOpen(true)}><X /> حذف پیش‌نویس</Button>}
       {(invoice.status === "proforma" || invoice.status === "archived") && mayOutput && accessState.hasStorePermission("invoices.post") && <Button className="invoice-history-apply" type="button" onClick={() => onQuote(invoice)}><Database /> بازبینی برای اعمال موجودی</Button>}
-      {mayCancel ? <Button className="invoice-history-cancel" color="red" variant="soft" onClick={openReturnDialog}><RotateCcw /> برگشت اقلام / لغو فاکتور</Button> : null}
+      {canCorrectInvoice ? <Button className="invoice-history-correct" type="button" variant="soft" onClick={() => { if (effect === "fully_reversed") onCorrect(invoice); else onManage(invoice, "correction"); }}><Pencil /> {effect === "fully_reversed" ? "ساخت فاکتور اصلاحی" : "اصلاح فاکتور"}</Button> : null}
+      {canManage ? <Button className="invoice-history-manage" type="button" variant="soft" color="gray" onClick={() => onManage(invoice, "manage")}><RotateCcw /> مدیریت مرجوعی و لغو</Button> : null}
     </div> : null}
-    <Dialog.Root open={returnOpen} onOpenChange={setReturnOpen}><Dialog.Content dir="rtl" maxWidth="560px" className="invoice-return-dialog">
-      <Dialog.Title>برگشت اقلام فاکتور</Dialog.Title>
-      <Dialog.Description>تعداد اقلام برگشتی را مشخص کنید. فقط پس از تأیید شما موجودی به‌روزرسانی می‌شود.</Dialog.Description>
-      <div className="invoice-return-lines">{returnableLines.map(line => {
-        const remaining = (line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1);
-        return <div className="invoice-return-line" key={line.product_id}>
-          <b>{line.product_name}</b>
-          <label><span>تعداد قابل برگشت</span><input aria-label={`تعداد قابل برگشت ${line.product_name}`} type="text" readOnly value={`${number(remaining)} ${line.unit}`} /></label>
-          <label><span>تعداد برگشتی</span><input aria-label={`تعداد برگشتی ${line.product_name}`} type="number" inputMode="numeric" min="0" max={remaining} step="1" value={returnQuantities[line.product_id] ?? String(remaining)} onChange={event => setReturnQuantities(current => ({ ...current, [line.product_id]: event.target.value }))} /></label>
-        </div>;
-      })}</div>
-      <div className="invoice-return-impact"><TriangleAlert /><span><b>اثر دقیق روی موجودی پس از تأیید</b>{selectedReturns.length ? selectedReturns.map(selected => {
-        const line = returnableLines.find(value => value.product_id === selected.product_id)!;
-        const baseQuantity = selected.quantity * (line.pack_size ?? 1);
-        return <small key={selected.product_id}>{line.product_name}: {invoice.invoice_type === "sale" ? "+" : "−"}{number(baseQuantity)} عدد پایه</small>;
-      }) : <small>برای مشاهده اثر، تعداد حداقل یک قلم را وارد کنید.</small>}</span></div>
-      <Flex gap="2" mt="4" justify="between" wrap="wrap"><Button type="button" variant="soft" onClick={() => setReturnQuantities(Object.fromEntries(returnableLines.map(line => [line.product_id, String((line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1))])))}><RotateCcw /> لغو کامل فاکتور</Button><Flex gap="2"><Dialog.Close><Button type="button" variant="soft" color="gray">انصراف</Button></Dialog.Close><Button type="button" color="red" disabled={!selectedReturns.length || returning} loading={returning} onClick={() => { setReturning(true); void invoiceService.returnItems(invoice.id, selectedReturns).then(() => { setReturnOpen(false); setReturnQuantities({}); return onReload(); }).catch(onError).finally(() => setReturning(false)); }}><RotateCcw /> {allRemainingSelected ? "تأیید لغو کامل" : "تأیید برگشت اقلام"}</Button></Flex></Flex>
-    </Dialog.Content></Dialog.Root>
     <ConfirmDialog
       open={deleteDraftOpen}
       onOpenChange={setDeleteDraftOpen}
