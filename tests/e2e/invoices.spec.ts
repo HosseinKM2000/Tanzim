@@ -775,6 +775,25 @@ test("invoice history follows the redesigned responsive card hierarchy", async (
   await expect(history.locator(".invoice-history-effect").first()).toHaveText("اثر موجودی: اعمال‌شده");
   await expect(history.locator(".invoice-history-card").first().getByRole("button", { name: "اصلاح فاکتور" })).toBeVisible();
   await expect(history.locator(".invoice-history-card [class*='trash']")).toHaveCount(0);
+  const firstHistoryCard = history.locator(".invoice-history-card").first();
+  await firstHistoryCard.scrollIntoViewIfNeeded();
+  const actionRow = await firstHistoryCard.evaluate((card) => {
+    const actions = card.querySelector<HTMLElement>(".invoice-history-actions")!;
+    const link = card.querySelector<HTMLElement>(".invoice-history-link")!;
+    const correct = card.querySelector<HTMLElement>(".invoice-history-correct")!;
+    const area = actions.getBoundingClientRect();
+    const linkBox = link.getBoundingClientRect();
+    const correctBox = correct.getBoundingClientRect();
+    return {
+      pair: actions.dataset.linkPair,
+      sameRow: Math.abs(linkBox.top - correctBox.top) <= 2 && linkBox.bottom > correctBox.top && correctBox.bottom > linkBox.top,
+      insideActions: [linkBox, correctBox].every((box) => box.left >= area.left - 1 && box.right <= area.right + 1),
+      noCardOverflow: card.scrollWidth <= card.clientWidth + 1,
+      noRowOverflow: linkBox.width >= 80 && correctBox.width >= 80,
+    };
+  });
+  expect(actionRow).toEqual({ pair: "true", sameRow: true, insideActions: true, noCardOverflow: true, noRowOverflow: true });
+  await page.screenshot({ path: `test-results/invoice-history-actions-${testInfo.project.name}.png` });
   const sepehrCard = history.locator(".invoice-history-card", { hasText: "سیستم سپهر" });
   await sepehrCard.locator(".invoice-history-manage").click();
   const returnDialog = page.locator(".invoice-return-dialog");
@@ -823,6 +842,24 @@ test("invoice partial return follows the guided flow and updates stock and histo
   await card.locator(".invoice-history-manage").click();
   const dialog = page.locator(".invoice-return-dialog");
   await expect(page.getByRole("dialog", { name: "مدیریت مرجوعی و لغو فاکتور" })).toBeVisible();
+  const closeButtonLayout = (below: number) => dialog.evaluate((element, minWidth) => {
+    const footer = element.querySelector<HTMLElement>(".invoice-return-footer-actions")!;
+    const button = element.querySelector<HTMLElement>(".invoice-return-close-action")!;
+    const footerBox = footer.getBoundingClientRect();
+    const buttonBox = button.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    const rgb = style.backgroundColor.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? [0, 0, 0];
+    return {
+      centered: Math.abs((buttonBox.left + buttonBox.right) / 2 - (footerBox.left + footerBox.right) / 2) <= 2,
+      wideEnough: buttonBox.width >= minWidth,
+      redTone: rgb[0] > rgb[1] && rgb[0] > rgb[2],
+      insideFooter: buttonBox.left >= footerBox.left - 1 && buttonBox.right <= footerBox.right + 1,
+      minTarget: buttonBox.height >= 44 && buttonBox.width >= 44,
+    };
+  }, below);
+  const mobileLayout = testInfo.project.name.includes("mobile");
+  expect(await closeButtonLayout(mobileLayout ? 300 : 180)).toEqual({ centered: true, wideEnough: true, redTone: true, insideFooter: true, minTarget: true });
+  await page.screenshot({ path: `test-results/invoice-return-summary-${testInfo.project.name}.png` });
   await dialog.locator("[data-choice='return']").click();
   await expect(page.getByRole("dialog", { name: "مرجوعی تعدادی از اقلام" })).toBeVisible();
   const line501 = dialog.locator(".invoice-return-table tbody tr[data-product-id='501']");
@@ -835,6 +872,10 @@ test("invoice partial return follows the guided flow and updates stock and histo
   await expect(input501).toHaveValue("0");
   await expect(input502).toHaveValue("0");
   await expect(next).toBeDisabled();
+  await input501.press("ArrowUp");
+  await expect(input501).toHaveValue("1");
+  await input501.press("ArrowDown");
+  await expect(input501).toHaveValue("0");
   await input501.fill("9");
   await expect(line501).toHaveAttribute("data-invalid", "true");
   await expect(line501.getByRole("alert")).toHaveText("حداکثر ۳ عدد قابل مرجوع است.");
@@ -899,6 +940,8 @@ test("invoice partial return follows the guided flow and updates stock and histo
   await expect(result).toHaveAttribute("data-status", "applied");
   await expect(result).toContainText("RTN-۷۱۱-۱");
   await expect(result).toContainText("نوع: مرجوعی جزئی · وضعیت: ثبت‌شده");
+  expect(await closeButtonLayout(mobileLayout ? 300 : 180)).toEqual({ centered: true, wideEnough: true, redTone: true, insideFooter: true, minTarget: true });
+  await page.screenshot({ path: `test-results/invoice-return-result-${testInfo.project.name}.png` });
   await dialog.getByRole("button", { name: "بستن", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(card.locator(".invoice-history-effect")).toHaveText("اثر موجودی: مرجوعی جزئی");
