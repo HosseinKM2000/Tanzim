@@ -45,7 +45,7 @@ import { lookupInvoiceBarcode } from "./invoice-barcode-selection";
 import { sanitizeScannedValue } from "@/features/barcode/domain/barcode";
 import { refreshInvoiceHistory } from "./invoice-history";
 import { invoiceOutput } from "./invoice-output";
-import { invoiceSerial, nextInvoiceNumber, todayInvoiceDate, toPersianDigits } from "./invoice-number";
+import { invoiceNumberFromSequence, invoiceSerial, nextInvoiceNumber, todayInvoiceDate, toPersianDigits } from "./invoice-number";
 import { draftLinesForCurrentUnit } from "./invoice-draft";
 import { convertPriceForUnit, productPackSize } from "./invoice-line-pricing";
 import { parseInvoicePrice, validateInvoiceDraft, type InvoiceIssueKey, type InvoiceLineField, type InvoiceValidationMode } from "./invoice-validation";
@@ -68,6 +68,8 @@ type InvoiceDraftPayload = {
   counterpartyId: number | null;
   lines: DraftLine[];
   quoteId?: number;
+  invoiceSequence?: string;
+  documentCode?: string;
   priceUnit: string;
 };
 type OutputAction = "download" | "print" | "share" | "link" | "spreadsheet";
@@ -211,6 +213,8 @@ export function InvoicesPage() {
   const [quoteId, setQuoteId] = useState<number>();
   const [title, setTitle] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(currentInvoiceDate);
+  const [invoiceSequenceOverride, setInvoiceSequenceOverride] = useState("");
+  const [documentCodeOverride, setDocumentCodeOverride] = useState("");
   const invoiceDateIso = parseJalaliDate(invoiceDate);
   const [counterparty, setCounterparty] = useState("");
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
@@ -260,6 +264,8 @@ export function InvoicesPage() {
       setCounterpartyId(payload.counterpartyId ?? null);
       setLines(draftLinesForCurrentUnit(payload.lines ?? [], payload.priceUnit));
       setQuoteId(payload.quoteId);
+      setInvoiceSequenceOverride(payload.invoiceSequence ?? "");
+      setDocumentCodeOverride(payload.documentCode ?? "");
       setCollapsedLines({});
       setAttemptedMode(null);
       setTouchedFields({});
@@ -347,7 +353,9 @@ export function InvoicesPage() {
     [invoices, type, invoiceDateIso],
   );
   const invoiceSequence = nextSerial.split("-").pop() ?? nextSerial;
-  const invoiceSerialPreview = toPersianDigits(nextSerial);
+  const effectiveInvoiceNumber = invoiceNumberFromSequence(nextSerial, invoiceSequenceOverride || invoiceSequence);
+  const effectiveDocumentCode = documentCodeOverride.trim() || effectiveInvoiceNumber;
+  const invoiceSerialPreview = toPersianDigits(effectiveDocumentCode);
   const summaryWarnings = useMemo(() => {
     const fieldOrder: readonly InvoiceLineField[] = ["product", "quantity", "unit", "price", "description"];
     return activeValidation.warnings.byLine.flatMap((warnings, index) =>
@@ -357,7 +365,7 @@ export function InvoicesPage() {
       }),
     );
   }, [activeValidation]);
-  const dirty = Boolean(title || counterparty || barcode || invoiceDate !== currentInvoiceDate() || lines.some(hasLineInput));
+  const dirty = Boolean(title || counterparty || barcode || invoiceSequenceOverride || documentCodeOverride || invoiceDate !== currentInvoiceDate() || lines.some(hasLineInput));
   const markTouched = (key: string) => setTouchedFields((current) => current[key] ? current : { ...current, [key]: true });
   const resetValidationFeedback = () => { setAttemptedMode(null); setTouchedFields({}); };
   const prepareAction = (mode: InvoiceValidationMode) => {
@@ -382,7 +390,8 @@ export function InvoicesPage() {
     return false;
   };
   const documentInput: Parameters<typeof archiveInvoice>[0] = {
-    invoice_type: type, title, invoice_date: invoiceDateIso ?? undefined, counterparty_id: counterpartyId, counterparty, lines: documentLines,
+    invoice_type: type, title, invoice_date: invoiceDateIso ?? undefined, invoice_number: effectiveInvoiceNumber,
+    document_code: effectiveDocumentCode, counterparty_id: counterpartyId, counterparty, lines: documentLines,
   };
   const stockEffectIds = new Set<number>();
   for (const line of documentLines) {
@@ -529,7 +538,7 @@ export function InvoicesPage() {
       }
       setReviewOpen(false); setSuccessInvoice(invoice); setQuoteId(undefined);
       await draft.clearDraft();
-      setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
+      setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setInvoiceSequenceOverride(""); setDocumentCodeOverride(""); setLines([]); setCollapsedLines({}); setBarcode("");
       resetValidationFeedback();
       await load();
     } catch (cause) {
@@ -552,7 +561,7 @@ export function InvoicesPage() {
 
   const resetDraft = () => {
     setQuoteId(undefined); setSelectedType(null);
-    setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode("");
+    setTitle(""); setCounterparty(""); setCounterpartyId(null); setInvoiceDate(currentInvoiceDate()); setInvoiceSequenceOverride(""); setDocumentCodeOverride(""); setLines([]); setCollapsedLines({}); setBarcode("");
     setError(null); setErrorCode(null);
     resetValidationFeedback();
     void draft.clearDraft();
@@ -565,7 +574,7 @@ export function InvoicesPage() {
       await saveInvoiceDraft(documentInput, currentDraftId);
       await draft.clearDraft();
       setQuoteId(undefined); setSelectedType(null); setTitle(""); setCounterparty(""); setCounterpartyId(null);
-      setInvoiceDate(currentInvoiceDate()); setLines([]); setCollapsedLines({}); setBarcode(""); resetValidationFeedback();
+      setInvoiceDate(currentInvoiceDate()); setInvoiceSequenceOverride(""); setDocumentCodeOverride(""); setLines([]); setCollapsedLines({}); setBarcode(""); resetValidationFeedback();
       await load(); setTab("history"); toast.success("فاکتور با وضعیت «پیش‌نویس» ذخیره شد.");
     } catch (cause) {
       setError(userErrorMessage(cause, "ذخیره پیش‌نویس انجام نشد.")); setErrorCode(diagnosticErrorCode(cause));
@@ -576,6 +585,8 @@ export function InvoicesPage() {
     tabListRef.current?.scrollIntoView({ block: "start" });
     setQuoteId(quote.id); setTitle(quote.title); setSelectedType(quote.invoice_type);
     setInvoiceDate(quote.invoice_date ? formatJalaliDateOnly(quote.invoice_date) : formatJalaliDate(quote.posted_at));
+    setInvoiceSequenceOverride(quote.invoice_number?.split("-").pop() ?? "");
+    setDocumentCodeOverride(quote.document_code ?? quote.invoice_number ?? "");
     setCounterparty(quote.counterparty ?? ""); setCounterpartyId(quote.counterparty_id ?? null);
     setCollapsedLines({});
     setLines(quote.lines.map(row => ({ productId: row.product_id == null ? "" : String(row.product_id),
@@ -603,11 +614,11 @@ export function InvoicesPage() {
 
   useEffect(() => {
     if (!canEdit || !draftReady || !dirty) return;
-    scheduleDraftSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
-  }, [canEdit, draftReady, dirty, type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, scheduleDraftSave]);
+    scheduleDraftSave({ type, title, invoiceDate, invoiceSequence: invoiceSequenceOverride, documentCode: documentCodeOverride, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
+  }, [canEdit, draftReady, dirty, type, title, invoiceDate, invoiceSequenceOverride, documentCodeOverride, counterparty, counterpartyId, lines, quoteId, scheduleDraftSave]);
 
   const startAddCounterparty = () => {
-    void draft.flushSave({ type, title, invoiceDate, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
+    void draft.flushSave({ type, title, invoiceDate, invoiceSequence: invoiceSequenceOverride, documentCode: documentCodeOverride, counterparty, counterpartyId, lines, quoteId, priceUnit: priceDisplayUnit() });
     setContextualReturn({
       entityType: "counterparty",
       returnTo: "/tools/invoices",
@@ -718,14 +729,16 @@ export function InvoicesPage() {
               />
               <small>پیش‌فرض: امروز شمسی</small>
             </div>
-            <div className="invoice-basic-field invoice-readonly-field invoice-number-field" title="این شماره هنگام ثبت به‌صورت خودکار تعیین می‌شود.">
+            <label className="invoice-basic-field invoice-number-field">
               <span className="invoice-field-label"><Hash aria-hidden="true" /> شماره فاکتور</span>
-              <span className="invoice-static-value invoice-serial-number" aria-label={`شماره فاکتور خودکار: ${toPersianDigits(nextSerial)}`}>{toPersianDigits(invoiceSequence)}</span>
-            </div>
-            <div className="invoice-basic-field invoice-readonly-field invoice-code-field" title="کد سند هنگام ثبت به‌صورت خودکار تعیین می‌شود.">
+              <input aria-label="شماره فاکتور" inputMode="numeric" dir="ltr" maxLength={12} value={toPersianDigits(invoiceSequenceOverride || invoiceSequence)} onChange={(event) => setInvoiceSequenceOverride(event.target.value.replace(/[^0-9۰-۹]/g, ""))} />
+              <small>پیش‌فرض بعد از ذخیره هر سند افزایش می‌یابد.</small>
+            </label>
+            <label className="invoice-basic-field invoice-code-field">
               <span className="invoice-field-label"><FileBadge aria-hidden="true" /> کد سند</span>
-              <span className="invoice-static-value invoice-doc-code" aria-label={`کد سند خودکار: ${invoiceSerialPreview}`}>{invoiceSerialPreview}</span>
-            </div>
+              <input aria-label="کد سند" dir="ltr" maxLength={64} value={documentCodeOverride || effectiveInvoiceNumber} onChange={(event) => setDocumentCodeOverride(event.target.value)} />
+              <small>قابل ویرایش؛ در خروجی سند نمایش داده می‌شود.</small>
+            </label>
           </Card>
 
           <Card size="3" className="invoice-panel invoice-products-panel">
@@ -737,6 +750,26 @@ export function InvoicesPage() {
                   {simpleView ? <Pencil aria-hidden="true" /> : <List aria-hidden="true" />}
                   {simpleView ? "ویرایش" : "نمایش ساده"}
                 </Button>
+              </div>
+            </div>
+            {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-scanner-status">
+              <div className="invoice-scanner-copy"><ScanLine aria-hidden="true" /><span><strong>اسکنر بارکدخوان {hardwareScannerActive ? "فعال است" : "غیرفعال است"}</strong><small>{hardwareScannerActive ? "بارکد محصول را اسکن کنید تا مستقیم به فاکتور اضافه شود." : "برای دریافت بارکد، اسکنر را فعال کنید."}</small></span></div>
+              <button type="button" className="invoice-hardware-toggle" data-active={hardwareScannerActive} aria-pressed={hardwareScannerActive} onClick={() => setHardwareScannerActive((current) => !current)}><span aria-hidden="true" />{hardwareScannerActive ? "اسکنر فعال" : "فعال‌کردن اسکنر"}</button>
+            </div> : null}
+            <div className="invoice-products-toolbar">
+              {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-product-search"><BarcodeCaptureField key={`${accessState.user()?.id}:${accessState.user()?.store_id}`} value={barcode} onValueChange={setBarcode} onScan={(value) => void findBarcode(value)} disabled={!hardwareScannerActive} cameraLabel="اسکن بارکد" placeholder="بارکد محصول را وارد یا اسکن کنید…"/></div> : null}
+              <div className="invoice-table-actions">
+                {online && canPost && <ReceiptScan type={type} onRead={scan => {
+                  if (!title) setTitle(scan.invoice_no ? `فاکتور ${type === "sale" ? "فروش" : "خرید"} ${scan.invoice_no}` : `فاکتور ${type === "sale" ? "فروش" : "خرید"} اسکن‌شده`);
+                  const scannedParty = type === "sale" ? (scan.buyer_name || scan.supplier_name) : scan.supplier_name;
+                  if (!counterparty && scannedParty) chooseCounterparty(scannedParty);
+                  setLines(current => [...current.filter(hasLineInput), ...scan.lines.map(row => ({
+                    productId: row.matched_product_id && (row.match_score ?? 0) >= 0.72 ? String(row.matched_product_id) : "",
+                    suggestedProductId: row.matched_product_id ?? undefined, scannedName: row.name_raw, categoryId: row.suggested_category_id,
+                    quantity: String(row.quantity), price: displayPrice(row.unit_price), unit: row.unit === "pack" ? "pack" as const : "unit" as const,
+                  }))]);
+                }} />}
+                <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
               </div>
             </div>
             {simpleView ? <div className="invoice-simple-view">
@@ -772,27 +805,6 @@ export function InvoicesPage() {
                 </div>
               </>}
             </div> : <>
-            {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-scanner-status">
-              <div className="invoice-scanner-copy"><ScanLine aria-hidden="true" /><span><strong>اسکنر بارکدخوان {hardwareScannerActive ? "فعال است" : "غیرفعال است"}</strong><small>{hardwareScannerActive ? "بارکد محصول را اسکن کنید تا مستقیم به فاکتور اضافه شود." : "برای دریافت بارکد، اسکنر را فعال کنید."}</small></span></div>
-              <button type="button" className="invoice-hardware-toggle" data-active={hardwareScannerActive} aria-pressed={hardwareScannerActive} onClick={() => setHardwareScannerActive((current) => !current)}><span aria-hidden="true" />{hardwareScannerActive ? "اسکنر فعال" : "فعال‌کردن اسکنر"}</button>
-            </div> : null}
-            <div className="invoice-products-toolbar">
-              {accessState.canUse("barcode.lookup") && accessState.hasStorePermission("barcodes.lookup") ? <div className="invoice-product-search"><BarcodeCaptureField key={`${accessState.user()?.id}:${accessState.user()?.store_id}`} value={barcode} onValueChange={setBarcode} onScan={(value) => void findBarcode(value)} disabled={!hardwareScannerActive} placeholder="بارکد محصول را وارد یا اسکن کنید…"/></div> : null}
-              <div className="invoice-table-actions">
-                {online && canPost && <ReceiptScan type={type} onRead={scan => {
-                  if (!title) setTitle(scan.invoice_no ? `فاکتور ${type === "sale" ? "فروش" : "خرید"} ${scan.invoice_no}` : `فاکتور ${type === "sale" ? "فروش" : "خرید"} اسکن‌شده`);
-                  const scannedParty = type === "sale" ? (scan.buyer_name || scan.supplier_name) : scan.supplier_name;
-                  if (!counterparty && scannedParty) chooseCounterparty(scannedParty);
-                  setLines(current => [...current.filter(hasLineInput),
-                    ...scan.lines.map(row => ({
-                      productId: row.matched_product_id && (row.match_score ?? 0) >= 0.72 ? String(row.matched_product_id) : "",
-                      suggestedProductId: row.matched_product_id ?? undefined,
-                      scannedName: row.name_raw, categoryId: row.suggested_category_id, quantity: String(row.quantity), price: displayPrice(row.unit_price),
-                      unit: row.unit === "pack" ? "pack" as const : "unit" as const }))]);
-                }} />}
-                <BulkProductPicker products={products} excludedIds={lines.map((line) => line.productId).filter(Boolean)} onConfirm={addSelectedProducts} triggerLabel="افزودن محصول" />
-              </div>
-            </div>
             <div className="invoice-lines-header" aria-hidden="true"><span>ردیف</span><span>محصول</span><span>تعداد</span><span>واحد</span><span>قیمت هر واحد ({priceUnitLabel()})</span><span>جمع ردیف ({priceUnitLabel()})</span><span /></div>
             {lines.length === 0 ? <div className="invoice-products-empty">
               <Boxes aria-hidden="true" />

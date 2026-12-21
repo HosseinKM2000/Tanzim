@@ -7811,7 +7811,7 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
   .invoice-products-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
   .invoice-product-search { max-width: none; }
   .invoice-product-search .product-barcode-camera-button { display: inline-flex; min-width: 5.8rem; justify-content: center; gap: .35rem; color: var(--accent-11); border: 1px solid var(--accent-a8); }
-  .invoice-product-search .product-barcode-camera-button::after { content: "اسکن"; font-size: .76rem; font-weight: 780; }
+  .invoice-product-search .product-barcode-camera-button span { font-size: .76rem; font-weight: 780; }
   .invoice-table-actions { display: flex; margin-block: .6rem; }
   .invoice-table-actions .rt-Button { min-height: 2.85rem; }
   .invoice-lines-header,

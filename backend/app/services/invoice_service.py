@@ -63,6 +63,9 @@ def _invoice_record(invoice: Invoice, *, include_purchase_prices: bool = True) -
         "counterparty": invoice.counterparty,
         "status": invoice.status,
         "total_amount": invoice.total_amount if include_purchase_prices or invoice.invoice_type == "sale" else None,
+        "invoice_date": invoice.invoice_date,
+        "invoice_number": invoice.invoice_number,
+        "document_code": invoice.document_code,
         "actor_user_id": invoice.actor_user_id,
         "actor_membership_id": invoice.actor_membership_id,
         "post_operation_id": invoice.post_operation_id,
@@ -194,6 +197,28 @@ def post_invoice(
     if counterparty is not None and (not isinstance(counterparty, str) or len(counterparty.strip()) > 200):
         raise ValueError("INVOICE_COUNTERPARTY_INVALID")
     lines = _validated_lines(payload)
+    invoice_date = payload.get("invoice_date")
+    invoice_number = payload.get("invoice_number")
+    document_code = payload.get("document_code")
+    if invoice_date is None:
+        parsed_invoice_date = (client_occurred_at or datetime.now(timezone.utc)).date()
+    elif not isinstance(invoice_date, str) or len(invoice_date) != 10:
+        raise ValueError("INVOICE_DATE_INVALID")
+    else:
+        try:
+            parsed_invoice_date = datetime.strptime(invoice_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("INVOICE_DATE_INVALID") from None
+    if invoice_number is None:
+        invoice_number = f"legacy-{invoice_id}"
+    if document_code is None:
+        document_code = invoice_number
+    if not isinstance(invoice_number, str) or not invoice_number.strip() or len(invoice_number.strip()) > 64:
+        raise ValueError("INVOICE_NUMBER_INVALID")
+    if not isinstance(document_code, str) or not document_code.strip() or len(document_code.strip()) > 64:
+        raise ValueError("INVOICE_DOCUMENT_CODE_INVALID")
+    if db.scalar(select(Invoice.id).where(Invoice.store_id == actor.store_id, Invoice.invoice_number == invoice_number.strip())) is not None:
+        raise ValueError("INVOICE_NUMBER_EXISTS")
     products = _locked_products(db, actor.store_id, [int(line["product_id"]) for line in lines])
     if len(products) != len(lines):
         raise ValueError("INVOICE_PRODUCT_NOT_FOUND")
@@ -214,6 +239,9 @@ def post_invoice(
         counterparty=counterparty.strip() if isinstance(counterparty, str) and counterparty.strip() else None,
         status="posted",
         total_amount=sum(int(line["quantity"]) * int(line["unit_price"]) for line in lines),
+        invoice_date=parsed_invoice_date,
+        invoice_number=invoice_number.strip(),
+        document_code=document_code.strip(),
         post_operation_id=operation_id,
         posted_at=now,
     )

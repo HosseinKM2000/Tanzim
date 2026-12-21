@@ -68,6 +68,13 @@ export function nextInvoiceNumber(
   return `${prefix}${String(maximum + 1).padStart(4, "0")}`;
 }
 
+export function invoiceNumberFromSequence(generated: string, sequence: string) {
+  const normalized = sequence.replace(/[\u06f0-\u06f9]/g, digit => String("\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9".indexOf(digit))).trim();
+  if (!/^\d{1,12}$/.test(normalized)) throw new Error("شماره فاکتور باید فقط شامل رقم باشد.");
+  const prefix = generated.slice(0, generated.lastIndexOf("-") + 1);
+  return `${prefix}${normalized.padStart(4, "0")}`;
+}
+
 /**
  * Resolves a serial that is unique for old and new invoices alike. Stored
  * serials are never rewritten, so cancelled invoices keep their number.
@@ -76,6 +83,8 @@ export function nextInvoiceNumber(
  * sequential numeric range used by new invoices.
  */
 export function invoiceSerial(invoice: Invoice) {
+  const documentCode = invoice.document_code?.trim();
+  if (documentCode) return documentCode;
   const stored = invoice.invoice_number?.trim();
   if (stored) return stored;
   const year = invoiceFiscalYear(invoice);

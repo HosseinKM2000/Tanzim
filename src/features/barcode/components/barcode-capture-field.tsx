@@ -13,10 +13,11 @@ type Props = {
   disabled?: boolean;
   placeholder?: string;
   tone?: "create" | "edit";
+  cameraLabel?: string;
   onScan?(value: string, source: "hardware" | "camera"): void;
 };
 
-export function BarcodeCaptureField({ value, onValueChange, disabled = false, placeholder = "اسکن یا ورود دستی", tone = "create", onScan }: Props) {
+export function BarcodeCaptureField({ value, onValueChange, disabled = false, placeholder = "اسکن یا ورود دستی", tone = "create", cameraLabel, onScan }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const sessionRef = useRef<CameraSession | null>(null);
   const cameraRequestRef = useRef(0);
@@ -97,9 +98,11 @@ export function BarcodeCaptureField({ value, onValueChange, disabled = false, pl
           title="اسکن با دوربین"
           disabled={disabled}
           className="product-barcode-camera-button"
+          data-label={cameraLabel || undefined}
           onClick={() => setCameraOpen(true)}
         >
           <CameraIcon width="19" height="19" />
+          {cameraLabel ? <span>{cameraLabel}</span> : null}
         </Button>
       </Flex>
 
