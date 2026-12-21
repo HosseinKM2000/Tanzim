@@ -12,6 +12,7 @@ export type InvoiceLine = {
   line_total: number | null;
   before_quantity: number;
   after_quantity: number;
+  returned_base_quantity?: number;
 };
 
 export type Invoice = {
@@ -36,6 +37,7 @@ export type Invoice = {
   cancelled_at?: string | null;
   lines: InvoiceLine[];
   cancel_effects?: Array<{ product_id: number; before: number; after: number }>;
+  return_previous_lines?: InvoiceLine[];
 };
 
 export type InvoiceCommandLine = {

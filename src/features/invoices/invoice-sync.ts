@@ -36,7 +36,7 @@ async function push(items: SyncQueueItem[]): Promise<SyncHandlerResult[]> {
       }
       await invoiceRepository.save(item.action === "CREATE"
         ? { ...local, status: result.status === "conflict" ? "conflict" : "rejected" }
-        : { ...local, status: "accepted", cancel_operation_id: null, cancel_effects: undefined });
+        : { ...local, lines: local.return_previous_lines ?? local.lines, status: "accepted", cancel_operation_id: null, cancel_effects: undefined, return_previous_lines: undefined });
     }
     output.push({ itemId: item.id, status: result.status, error: result.error });
   }

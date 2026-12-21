@@ -93,7 +93,7 @@ export const invoiceService = {
     return (await invoiceRepository.get(invoiceId)) ?? result.invoice;
   },
 
-  async cancel(invoiceId: number) {
+  async returnItems(invoiceId: number, requested: Array<{ product_id: number; quantity: number }>) {
     const user = accessState.user();
     if (!user) throw new Error("وارد حساب شوید.");
     const account = captureSyncAccountContext();
@@ -106,29 +106,54 @@ export const invoiceService = {
       if (!invoice) throw new Error("فاکتور در دسترس نیست.");
       accessState.requireCapability(`invoices.${invoice.invoice_type}`);
       accessState.requireStorePermission("invoices.cancel");
-      if (!["accepted", "pending"].includes(invoice.status)) throw new Error("این فاکتور قبلاً لغو شده یا قابل لغو نیست.");
+      if (!["accepted", "pending"].includes(invoice.status)) throw new Error("این فاکتور قبلاً لغو شده یا قابل برگشت نیست.");
+      const requestedByProduct = new Map(requested.map(item => [item.product_id, item.quantity]));
+      if (!requested.length || requestedByProduct.size !== requested.length) throw new Error("حداقل یک قلم معتبر برای برگشت انتخاب کنید.");
       const effects: Array<{ product: Awaited<ReturnType<typeof inventoryRepository.get>> & {}; before: number; after: number }> = [];
+      const nextLines = invoice.lines.map(line => ({ ...line }));
       for (const line of invoice.lines) {
+        const quantity = line.product_id == null ? undefined : requestedByProduct.get(line.product_id);
+        if (quantity == null) continue;
         if (line.product_id == null) throw new Error("محصول فاکتور در دسترس نیست.");
+        if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error("تعداد برگشتی باید عدد صحیح مثبت باشد.");
+        const returnBase = quantity * (line.pack_size ?? 1);
+        const remainingBase = line.base_quantity - (line.returned_base_quantity ?? 0);
+        if (returnBase > remainingBase) throw new Error("تعداد برگشتی بیشتر از مقدار باقی‌مانده فاکتور است.");
         const product = await inventoryRepository.get(line.product_id);
         if (!product) throw new Error("محصول فاکتور در دسترس نیست.");
-        const after = product.quantity + (invoice.invoice_type === "purchase" ? -line.base_quantity : line.base_quantity);
+        const after = product.quantity + (invoice.invoice_type === "purchase" ? -returnBase : returnBase);
         if (after < 0) throw new Error("موجودی برای برگشت فاکتور خرید کافی نیست.");
         assertProductQuantity(after);
         effects.push({ product, before: product.quantity, after });
+        const nextLine = nextLines.find(item => item.product_id === line.product_id)!;
+        nextLine.returned_base_quantity = (line.returned_base_quantity ?? 0) + returnBase;
       }
-      const payload = { action: "cancel", effects: effects.map((value) => ({ product_id: value.product.id, before: value.before, after: value.after })) };
+      if (effects.length !== requested.length) throw new Error("قلم انتخاب‌شده در فاکتور وجود ندارد.");
+      const fullyReturned = nextLines.every(line => (line.returned_base_quantity ?? 0) >= line.base_quantity);
+      const payload = { action: "return", items: requested.map(item => {
+        const line = invoice.lines.find(value => value.product_id === item.product_id)!;
+        return { product_id: item.product_id, base_quantity: item.quantity * (line.pack_size ?? 1) };
+      }), effects: effects.map((value) => ({ product_id: value.product.id, before: value.before, after: value.after })) };
       if (!team) {
         const now = new Date().toISOString();
         for (const effect of effects) {
           await inventoryRepository.save({ ...effect.product, quantity: effect.after, status: status(effect.after, effect.product.low_stock_threshold), updated_at: now });
         }
       }
-      await invoiceRepository.save({ ...invoice, status: team || accessState.canUse("sync") ? "cancel_pending" : "cancelled", cancel_operation_id: operationId, cancel_effects: payload.effects });
+      await invoiceRepository.save({ ...invoice, lines: nextLines, status: team || accessState.canUse("sync") ? "cancel_pending" : fullyReturned ? "cancelled" : "accepted", cancel_operation_id: operationId, cancel_effects: payload.effects, return_previous_lines: invoice.lines });
       await queueService.enqueue(INVOICE_ENTITY, invoiceId, "UPDATE", payload, { operationId, forceNew: true,
         ...(team ? { executionMode: "team", policyVersion: user.store_policy_version ?? undefined } as const : {}) });
       return payload;
     });
     if (team) await teamCommandService.submit(INVOICE_ENTITY, invoiceId, "UPDATE", payload, operationId);
+  },
+
+  async cancel(invoiceId: number) {
+    const invoice = await invoiceRepository.get(invoiceId);
+    if (!invoice) throw new Error("فاکتور در دسترس نیست.");
+    return this.returnItems(invoiceId, invoice.lines.filter(line => line.product_id != null).map(line => ({
+      product_id: line.product_id!,
+      quantity: (line.base_quantity - (line.returned_base_quantity ?? 0)) / (line.pack_size ?? 1),
+    })));
   },
 };

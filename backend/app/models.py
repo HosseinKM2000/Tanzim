@@ -1188,6 +1188,7 @@ class InvoiceLine(Base):
         CheckConstraint("base_quantity > 0", name="ck_invoice_lines_base_quantity_positive"),
         CheckConstraint("unit_price >= 0", name="ck_invoice_lines_price_nonnegative"),
         CheckConstraint("line_total >= 0", name="ck_invoice_lines_total_nonnegative"),
+        CheckConstraint("returned_base_quantity >= 0 AND returned_base_quantity <= base_quantity", name="ck_invoice_lines_returned_quantity"),
     )
 
     id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True, autoincrement=True)
@@ -1204,6 +1205,7 @@ class InvoiceLine(Base):
     line_total: Mapped[int] = mapped_column(BigInteger)
     before_quantity: Mapped[int] = mapped_column(BigInteger)
     after_quantity: Mapped[int] = mapped_column(BigInteger)
+    returned_base_quantity: Mapped[int] = mapped_column(BigInteger, default=0)
     invoice: Mapped["Invoice"] = relationship(back_populates="lines")
 
 
