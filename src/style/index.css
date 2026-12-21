@@ -7522,11 +7522,11 @@ html[data-keyboard-open="true"] .app-bottom-navigation {
 .invoice-success-summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: .8rem; border: 1px solid var(--amber-a6); border-radius: 12px; background: var(--amber-a2); }
 .invoice-success-summary b { color: var(--green-11); }
 .invoice-success-actions .invoice-success-action { border: 1px solid transparent; font-weight: 720; box-shadow: none; }
-.invoice-success-actions .invoice-success-action-pdf { color: var(--violet-11); border-color: var(--violet-a6); background: var(--violet-a3); }
-.invoice-success-actions .invoice-success-action-print { color: var(--blue-11); border-color: var(--blue-a6); background: var(--blue-a3); }
-.invoice-success-actions .invoice-success-action-sheet { color: var(--green-11); border-color: var(--green-a6); background: var(--green-a3); }
-.invoice-success-actions .invoice-success-action-share { color: var(--indigo-11); border-color: var(--indigo-a6); background: var(--indigo-a3); }
-.invoice-success-actions .invoice-success-action-link { color: var(--cyan-11); border-color: var(--cyan-a6); background: var(--cyan-a3); }
+.invoice-success-dialog .invoice-success-actions .invoice-success-action-pdf { color: var(--violet-11); border-color: var(--violet-a6); background: var(--violet-a3); }
+.invoice-success-dialog .invoice-success-actions .invoice-success-action-print { color: var(--blue-11); border-color: var(--blue-a6); background: var(--blue-a3); }
+.invoice-success-dialog .invoice-success-actions .invoice-success-action-sheet { color: var(--green-11); border-color: var(--green-a6); background: var(--green-a3); }
+.invoice-success-dialog .invoice-success-actions .invoice-success-action-share { color: var(--indigo-11); border-color: var(--indigo-a6); background: var(--indigo-a3); }
+.invoice-success-dialog .invoice-success-actions .invoice-success-action-link { color: var(--cyan-11); border-color: var(--cyan-a6); background: var(--cyan-a3); }
 .invoice-success-actions .invoice-success-action:hover:not(:disabled) { filter: saturate(1.08); border-color: currentColor; }
 .invoice-success-close { min-width: 8.5rem; padding-inline: 1.65rem !important; }
 .invoice-history {
