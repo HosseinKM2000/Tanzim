@@ -1,6 +1,6 @@
 # Product identification architecture
 
-Status: foundation, policy API, SKU lifecycle, offline sync, backup v7, product search/projection, owner-only settings UI, and atomic initial-SKU product commands implemented; product-form presentation remains deferred.
+Status: foundation, policy API, SKU lifecycle, offline sync, backup v7, product search/projection, owner-only settings UI, atomic initial-SKU product commands, and policy-aware create-form presentation implemented; SKU replacement and automatic allocation remain deferred.
 
 ## Invariants
 
@@ -32,6 +32,8 @@ Product projections expose the active SKU as optional `primary_sku`. Online sear
 The owner-only product-identification settings page edits the server policy with optimistic version checks. It preserves legacy defaults, performs no backfill, and does not allocate sequential values on a device. Selecting a non-legacy mode is an explicit store-owner action; existing SKU and barcode records are never rewritten by a policy update.
 
 An optional initial SKU is embedded in the product-create command rather than queued as an independent dependent command. Solo mode commits the local product, SKU projection, barcode projections, media job, and product outbox command in one Dexie transaction. Team/server acceptance creates the product and SKU in one database savepoint, so an invalid or reserved SKU rolls back the product as well. Standalone SKU commands remain ordered after product commands for recovery and later lifecycle operations.
+
+The create form exposes a manual initial-SKU field only when the store policy is `manual`, `hybrid`, or `automatic` with explicit manual override. The last server-confirmed policy is cached in actor-and-store-scoped sync metadata; offline devices use that cache, and devices without a valid cache fall back to `legacy`. Automatic mode never invents a device-local sequence and instead leaves the SKU pending for the future allocator.
 
 ## Rollout contract
 

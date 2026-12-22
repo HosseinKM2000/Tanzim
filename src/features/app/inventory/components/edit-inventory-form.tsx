@@ -80,7 +80,7 @@ const EditProductForm = ({ id }: EditProductFormProps) => {
             ? userErrorMessage(updateProduct.error, "ویرایش محصول انجام نشد.")
             : null
         }
-        onSubmit={(input, _pendingBarcodes, clearDraft) => {
+        onSubmit={(input, _pendingBarcodes, _pendingSku, clearDraft) => {
           const changes = changedProductFields(product, input);
           if (changes.category_id !== undefined && changes.category_id !== product.category_id) {
             const account = captureSyncAccountContext();

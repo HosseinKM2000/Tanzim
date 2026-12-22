@@ -35,6 +35,9 @@ import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
 import { canonicalToDisplay, displayToCanonical, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
+import { getIdentificationSettingsForProductForm } from "@/features/product-identification/identification-settings.api";
+import type { PendingProductSkuInput } from "../services/inventory-service";
+import { useQuery } from "@tanstack/react-query";
 import {
   clearContextualReturn,
   getContextualReturn,
@@ -73,7 +76,7 @@ type ProductFormProps = {
 
   errorMessage?: string | null;
 
-  onSubmit?(product: Product, pendingBarcodes: PendingBarcodeInput[], clearDraft?: () => Promise<void>): void;
+  onSubmit?(product: Product, pendingBarcodes: PendingBarcodeInput[], pendingSku: PendingProductSkuInput | null, clearDraft?: () => Promise<void>): void;
 
   onDelete?(): void;
 };
@@ -90,6 +93,12 @@ export function ProductForm({
 }: ProductFormProps) {
   const { data: categories = [] } = useCategories();
   const { data: labels = [] } = useLabels();
+  const identificationPolicy = useQuery({
+    queryKey: ["store-identification-settings", "product-form"],
+    queryFn: getIdentificationSettingsForProductForm,
+    enabled: mode === "create",
+    staleTime: 60_000,
+  });
   const readOnly = mode === "view";
   const [displaySalePrice, setDisplaySalePrice] = useState(() =>
     initial?.sale_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.sale_price)) : initial && !initial.price_missing ? formatGroupedIntegerText(canonicalToDisplay(initial.price)) : "",
@@ -101,6 +110,7 @@ export function ProductForm({
   const [purchasePriceError, setPurchasePriceError] = useState<string | null>(null);
   const priceUnit = priceDisplayUnit();
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcodeInput[]>([]);
+  const [pendingSkuValue, setPendingSkuValue] = useState("");
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
   const [pendingBarcodeMeaning, setPendingBarcodeMeaning] = useState<BarcodeMeaning>("unit");
   const [pendingBarcodeScanQuantity, setPendingBarcodeScanQuantity] = useState("1");
@@ -112,6 +122,12 @@ export function ProductForm({
   );
   const actionAnchorRef = useRef<HTMLDivElement>(null);
   const clearDraftRef = useRef<() => Promise<void>>(async () => {});
+  const skuMode = identificationPolicy.data?.sku_mode ?? "legacy";
+  const manualSkuAllowed = mode === "create" && (
+    skuMode === "manual"
+    || skuMode === "hybrid"
+    || (skuMode === "automatic" && identificationPolicy.data?.allow_manual_override === true)
+  );
 
   // Images selected in the form are staged in OPFS. Replaced staged files can
   // be removed immediately; the image referenced by the persisted product is
@@ -205,7 +221,9 @@ export function ProductForm({
         note: trimmedNote,
         catalog_product: catalogProduct,
         image_url: values.image_url ?? null,
-      }, pendingBarcodes, clearDraftRef.current);
+      }, pendingBarcodes, manualSkuAllowed && pendingSkuValue.trim()
+        ? { value: pendingSkuValue, source: "manual" }
+        : null, clearDraftRef.current);
     },
   });
 
@@ -214,6 +232,7 @@ export function ProductForm({
     displaySalePrice: string;
     displayPurchasePrice: string;
     pendingBarcodes: PendingBarcodeInput[];
+    pendingSkuValue?: string;
     activeTab?: ProductFormTab;
   };
 
@@ -230,7 +249,8 @@ export function ProductForm({
           payload.displaySalePrice ||
           payload.displayPurchasePrice ||
           payload.values.quantity > 0 ||
-          payload.pendingBarcodes.length > 0,
+          payload.pendingBarcodes.length > 0 ||
+          Boolean(payload.pendingSkuValue?.trim()),
       ),
     onRestore: (payload) => {
       const contextual = getContextualReturn();
@@ -254,6 +274,7 @@ export function ProductForm({
       setDisplaySalePrice(payload.displaySalePrice);
       setDisplayPurchasePrice(payload.displayPurchasePrice);
       setPendingBarcodes(payload.pendingBarcodes ?? []);
+      setPendingSkuValue(payload.pendingSkuValue ?? "");
       const restoredTab = contextual?.activeTab as ProductFormTab | undefined;
       const targetTab = restoredTab ?? payload.activeTab;
       if (targetTab && formTabs.some((tab) => tab.id === targetTab)) {
@@ -328,6 +349,7 @@ export function ProductForm({
       displaySalePrice,
       displayPurchasePrice,
       pendingBarcodes,
+      pendingSkuValue,
       activeTab,
     });
     if (typeof window !== "undefined") {
@@ -344,15 +366,16 @@ export function ProductForm({
   };
 
   useEffect(() => {
-    if (mode === "view" || !form.isDirty) return;
+    if (mode === "view" || (!form.isDirty && pendingBarcodes.length === 0 && !pendingSkuValue.trim())) return;
     draft.scheduleSave({
       values: form.values,
       displaySalePrice,
       displayPurchasePrice,
       pendingBarcodes,
+      pendingSkuValue,
       activeTab,
     });
-  }, [mode, form.isDirty, form.values, displaySalePrice, displayPurchasePrice, pendingBarcodes, activeTab, draft.scheduleSave]);
+  }, [mode, form.isDirty, form.values, displaySalePrice, displayPurchasePrice, pendingBarcodes, pendingSkuValue, activeTab, draft.scheduleSave]);
 
   const imagePath =
     form.values.image_url ??
@@ -690,6 +713,37 @@ export function ProductForm({
             mt="5"
             className="product-form-tab-panel"
           >
+            {mode === "create" && manualSkuAllowed ? (
+              <Card size="3" className="rounded-3xl md:col-span-3">
+                <Flex direction="column" gap="3">
+                  <Box>
+                    <Text as="div" size="5" weight="bold">کد محصول (SKU)</Text>
+                    <Text as="div" size="2" color="gray" mt="1">اختیاری؛ این کد داخل مجموعه یکتا است و همراه محصول به‌صورت اتمیک ثبت می‌شود.</Text>
+                  </Box>
+                  <FormField id="initial_sku" label="SKU اولیه" description="حروف کوچک و فاصله‌ها برای جست‌وجو یکسان‌سازی می‌شوند، اما مقدار واردشده در سابقه حفظ خواهد شد.">
+                    <TextInput
+                      id="initial_sku"
+                      dir="ltr"
+                      maxLength={160}
+                      value={pendingSkuValue}
+                      placeholder="مثلاً PRD-000123"
+                      disabled={readOnly || submitting}
+                      onChange={(event) => setPendingSkuValue(event.target.value)}
+                    />
+                  </FormField>
+                </Flex>
+              </Card>
+            ) : null}
+            {mode === "create" && skuMode === "automatic" && !manualSkuAllowed ? (
+              <Callout.Root color="blue" className="md:col-span-3">
+                <Callout.Text>SKU این محصول پس از فعال‌شدن تخصیص امن شماره‌های خودکار تعیین می‌شود؛ این دستگاه شماره ترتیبی مستقل تولید نمی‌کند.</Callout.Text>
+              </Callout.Root>
+            ) : null}
+            {mode === "create" && identificationPolicy.isError ? (
+              <Callout.Root color="amber" className="md:col-span-3">
+                <Callout.Text>سیاست SKU در دسترس نیست؛ محصول بدون SKU اولیه ثبت می‌شود و اطلاعات فعلی تغییر نمی‌کند.</Callout.Text>
+              </Callout.Root>
+            ) : null}
             {initial ? <BarcodeManager product={initial} readOnly={readOnly} tone="edit" /> : (
               <Card size="3" className="product-barcode-card rounded-3xl md:col-span-3">
                 <Flex align="center" gap="3" className="product-barcode-header">

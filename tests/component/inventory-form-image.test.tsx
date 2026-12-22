@@ -28,6 +28,13 @@ vi.mock("@/features/setting/mutations/use-labels", () => ({
 vi.mock("@/features/barcode/components/barcode-manager", () => ({
   BarcodeManager: () => <div data-testid="barcode-manager">BarcodeManager</div>,
 }));
+vi.mock("@/features/product-identification/identification-settings.api", () => ({
+  getIdentificationSettingsForProductForm: async () => ({
+    store_id: 1, sku_mode: "legacy", barcode_mode: "legacy", sku_prefix: null, sku_suffix: null,
+    sku_separator: "-", sequence_width: 6, sku_template: null, allow_manual_override: false,
+    default_internal_symbology: "datamatrix", sku_normalization_version: 1, version: 0,
+  }),
+}));
 vi.mock("@/shared/lib/drafts/use-persistent-draft", () => ({
   usePersistentDraft: (options: { enabled?: boolean; onRestore?: (payload: unknown) => void }) => {
     mocks.draftOptions = options;
