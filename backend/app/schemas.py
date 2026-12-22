@@ -1,5 +1,6 @@
 from datetime import datetime
 import re
+import unicodedata
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictInt, field_validator, model_validator
@@ -917,6 +918,52 @@ class BarcodeOut(BaseModel):
 
 class BarcodeSnapshot(BaseModel):
     items: list[BarcodeOut]
+
+
+class IdentificationSettingsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    store_id: int
+    sku_mode: Literal["legacy", "manual", "automatic", "imported", "external", "hybrid"]
+    barcode_mode: Literal["legacy", "existing", "internal", "hybrid", "external"]
+    sku_prefix: str | None = None
+    sku_suffix: str | None = None
+    sku_separator: str = "-"
+    sequence_width: int = 6
+    sku_template: str | None = None
+    allow_manual_override: bool = False
+    default_internal_symbology: Literal["datamatrix", "code128"] = "datamatrix"
+    sku_normalization_version: int = 1
+    version: int
+
+
+class IdentificationSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=0)
+    sku_mode: Literal["legacy", "manual", "automatic", "imported", "external", "hybrid"]
+    barcode_mode: Literal["legacy", "existing", "internal", "hybrid", "external"]
+    sku_prefix: str | None = Field(default=None, max_length=32)
+    sku_suffix: str | None = Field(default=None, max_length=32)
+    sku_separator: str = Field(default="-", min_length=1, max_length=4)
+    sequence_width: int = Field(default=6, ge=1, le=18)
+    sku_template: str | None = Field(default=None, max_length=160)
+    allow_manual_override: bool = False
+    default_internal_symbology: Literal["datamatrix", "code128"] = "datamatrix"
+
+    @field_validator("sku_prefix", "sku_suffix", "sku_template")
+    @classmethod
+    def reject_control_characters(cls, value: str | None) -> str | None:
+        if value is not None and any(unicodedata.category(character) in {"Cc", "Cs"} for character in value):
+            raise ValueError("SKU_SETTING_CONTROL_CHARACTER_INVALID")
+        return value
+
+    @field_validator("sku_separator")
+    @classmethod
+    def validate_separator(cls, value: str) -> str:
+        if any(unicodedata.category(character) in {"Cc", "Cs", "Zl", "Zp"} for character in value):
+            raise ValueError("SKU_SEPARATOR_INVALID")
+        return value
 
 
 class InventoryMovementOut(BaseModel):

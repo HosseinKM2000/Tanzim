@@ -1,6 +1,6 @@
 # Product identification architecture
 
-Status: accepted foundation; activation APIs and UI are intentionally deferred.
+Status: foundation and owner-only policy API implemented; product writes, sync projection and UI activation remain deferred.
 
 ## Invariants
 
@@ -18,6 +18,8 @@ Status: accepted foundation; activation APIs and UI are intentionally deferred.
 `store_identification_settings` owns per-store policy. Absence of a row is semantically identical to legacy defaults.
 
 `product_skus` owns SKU history. `raw_value` preserves user/import input and `canonical_value` is the lookup and uniqueness key. SKU normalization will be versioned and implemented in the domain service before writes are enabled.
+
+SKU normalization v1 applies Unicode NFKC, trims outer whitespace, collapses non-control Unicode whitespace to one ASCII space, and uppercases cased characters. It never parses the value as a number, so leading zeroes survive. Tabs, line breaks, NUL and surrogate/control characters are rejected rather than hidden inside an identity.
 
 The existing `product_barcodes` and `barcode_reservations` remain the barcode registry. A parallel generic identifier table is intentionally not introduced.
 
