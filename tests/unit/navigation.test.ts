@@ -62,6 +62,7 @@ describe("navigation metadata", () => {
       "/setting/appearance",
       "/setting/security",
       "/setting/industry",
+      "/setting/products",
       "/setting/personnel",
       "/setting/roles",
       "/setting/sync",
