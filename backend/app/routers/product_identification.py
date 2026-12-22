@@ -1,16 +1,28 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query, Response, status
+from sqlalchemy import select
 
-from ..deps import CurrentUser, DbSession
-from ..schemas import IdentificationSettingsOut, IdentificationSettingsUpdate
+from ..deps import CurrentProductReader, CurrentUser, CurrentWritableUser, DbSession
+from ..models import InventoryItem, ProductSku
+from ..schemas import (
+    IdentificationSettingsOut,
+    IdentificationSettingsUpdate,
+    ProductSkuCreate,
+    ProductSkuOut,
+    ProductSkuResolutionOut,
+    ProductSkuRetire,
+)
 from ..services.activity_service import record_store_activity
 from ..services.product_identification_service import (
     SKU_NORMALIZATION_VERSION,
     get_identification_settings,
+    normalize_sku,
+    register_sku,
+    retire_sku,
     update_identification_settings,
 )
-from ..services.store_service import owner_store_context
+from ..services.store_service import active_store_context, owner_store_context
 
 
 router = APIRouter(prefix="/store/product-identification", tags=["product identification"])
@@ -52,3 +64,104 @@ def update_settings(payload: IdentificationSettingsUpdate, current_user: Current
     db.commit()
     db.refresh(updated)
     return _output(updated)
+
+
+@router.get("/products/{product_id}/skus", response_model=list[ProductSkuOut])
+def list_product_skus(product_id: int, current_user: CurrentProductReader, db: DbSession):
+    context = active_store_context(db, current_user)
+    product = db.scalar(select(InventoryItem.id).where(
+        InventoryItem.id == product_id,
+        InventoryItem.store_id == context.store.id,
+        InventoryItem.deleted_at.is_(None),
+    ))
+    if product is None:
+        raise HTTPException(status_code=404, detail="PRODUCT_NOT_FOUND")
+    return list(db.scalars(select(ProductSku).where(
+        ProductSku.store_id == context.store.id,
+        ProductSku.product_id == product_id,
+    ).order_by(ProductSku.created_at.desc(), ProductSku.id.desc())))
+
+
+@router.post("/products/{product_id}/skus", response_model=ProductSkuOut, status_code=status.HTTP_201_CREATED)
+def create_product_sku(
+    product_id: int,
+    payload: ProductSkuCreate,
+    response: Response,
+    current_user: CurrentWritableUser,
+    db: DbSession,
+):
+    context = active_store_context(db, current_user)
+    sku, created = register_sku(
+        db,
+        store_id=context.store.id,
+        membership_id=context.membership.id,
+        sku_id=payload.id,
+        product_id=product_id,
+        value=payload.value,
+        source=payload.source,
+        external_system=payload.external_system,
+        external_reference=payload.external_reference,
+    )
+    if created:
+        record_store_activity(
+            db,
+            current_user,
+            action="product_sku.created",
+            target_entity="product_sku",
+            target_id=sku.id,
+            after=ProductSkuOut.model_validate(sku).model_dump(mode="json"),
+        )
+    else:
+        response.status_code = status.HTTP_200_OK
+    db.commit()
+    db.refresh(sku)
+    return sku
+
+
+@router.get("/skus/resolve", response_model=ProductSkuResolutionOut)
+def resolve_product_sku(
+    current_user: CurrentProductReader,
+    db: DbSession,
+    value: str = Query(min_length=1, max_length=256),
+):
+    context = active_store_context(db, current_user)
+    try:
+        _, canonical = normalize_sku(value)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    sku = db.scalar(select(ProductSku).where(
+        ProductSku.store_id == context.store.id,
+        ProductSku.canonical_value == canonical,
+    ))
+    if sku is None:
+        return ProductSkuResolutionOut(status="unknown", canonical_value=canonical)
+    resolution = "found" if sku.status == "active" else "retired"
+    return ProductSkuResolutionOut(status=resolution, canonical_value=canonical, sku=sku)
+
+
+@router.post("/skus/{sku_id}/retire", response_model=ProductSkuOut)
+def retire_product_sku(
+    sku_id: int,
+    payload: ProductSkuRetire,
+    current_user: CurrentWritableUser,
+    db: DbSession,
+):
+    context = active_store_context(db, current_user)
+    sku = retire_sku(
+        db,
+        store_id=context.store.id,
+        membership_id=context.membership.id,
+        sku_id=sku_id,
+        expected_version=payload.expected_version,
+    )
+    record_store_activity(
+        db,
+        current_user,
+        action="product_sku.retired",
+        target_entity="product_sku",
+        target_id=sku.id,
+        after=ProductSkuOut.model_validate(sku).model_dump(mode="json"),
+    )
+    db.commit()
+    db.refresh(sku)
+    return sku

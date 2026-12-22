@@ -71,6 +71,14 @@ def upgrade() -> None:
     op.create_index("ix_product_skus_inventory_item_id", "product_skus", ["inventory_item_id"])
     op.create_index("ix_product_skus_store_status_canonical", "product_skus", ["store_id", "status", "canonical_value"])
     op.create_index("ix_product_skus_store_product_status", "product_skus", ["store_id", "inventory_item_id", "status"])
+    op.create_index(
+        "uq_product_skus_store_product_active",
+        "product_skus",
+        ["store_id", "inventory_item_id"],
+        unique=True,
+        postgresql_where=sa.text("status = 'active'"),
+        sqlite_where=sa.text("status = 'active'"),
+    )
 
 
 def downgrade() -> None:

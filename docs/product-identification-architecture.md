@@ -1,6 +1,6 @@
 # Product identification architecture
 
-Status: foundation and owner-only policy API implemented; product writes, sync projection and UI activation remain deferred.
+Status: foundation, owner-only policy API and server SKU lifecycle implemented; product-form integration, sync projection and UI activation remain deferred.
 
 ## Invariants
 
@@ -22,6 +22,8 @@ Status: foundation and owner-only policy API implemented; product writes, sync p
 SKU normalization v1 applies Unicode NFKC, trims outer whitespace, collapses non-control Unicode whitespace to one ASCII space, and uppercases cased characters. It never parses the value as a number, so leading zeroes survive. Tabs, line breaks, NUL and surrogate/control characters are rejected rather than hidden inside an identity.
 
 The existing `product_barcodes` and `barcode_reservations` remain the barcode registry. A parallel generic identifier table is intentionally not introduced.
+
+The server lifecycle permits one active SKU per store product. Both SKU value uniqueness and the one-active-SKU rule are database constraints, not check-then-insert conventions. Registration accepts collision-safe JSON integer IDs so the later offline outbox can replay the same command idempotently. Retirement preserves the row and reserves its canonical value permanently.
 
 ## Rollout contract
 

@@ -6,7 +6,7 @@ from sqlalchemy import CheckConstraint, UniqueConstraint
 
 from app.database import Base, engine
 from app.main import app
-from app.models import ProductSku, StoreIdentificationSettings
+from app.models import CatalogProduct, Industry, InventoryItem, ProductSku, Store, StoreIdentificationSettings, User
 from app.services.product_identification_service import normalize_sku
 from app.services.subscription_service import seed_default_plans
 from app.database import SessionLocal
@@ -42,6 +42,8 @@ def test_sku_identity_is_store_scoped_and_history_preserving() -> None:
     assert table.c.canonical_value.type.length == 160
     assert table.c.status.server_default.arg == "active"
     assert "uq_product_skus_store_canonical" in _constraint_names(ProductSku, UniqueConstraint)
+    active_index = next(index for index in table.indexes if index.name == "uq_product_skus_store_product_active")
+    assert active_index.unique is True
     assert {
         "ck_product_skus_source",
         "ck_product_skus_status",
@@ -120,3 +122,89 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         stale = client.patch("/api/store/product-identification", headers=headers, json=payload)
         assert stale.status_code == 409, stale.text
         assert stale.json()["detail"] == "IDENTIFICATION_SETTINGS_VERSION_CONFLICT"
+
+        product_id = 1_850_000_000_000 + int(token[:8], 16)
+        with SessionLocal() as db:
+            user = db.get(User, signup.json()["user"]["id"])
+            store = db.get(Store, user.store_memberships[0].store_id)
+            industry = Industry(name=f"Identification {token[:12]}")
+            db.add(industry)
+            db.flush()
+            user.industry_id = industry.id
+            user.plan = "pro"
+            store.industry_id = industry.id
+            store.plan = "pro"
+            catalog = CatalogProduct(
+                industry_id=industry.id,
+                name=f"SKU Product {token[:12]}",
+                is_active=True,
+                is_shared=False,
+                is_packaged=False,
+            )
+            db.add(catalog)
+            db.flush()
+            db.add(InventoryItem(
+                id=product_id,
+                store_id=store.id,
+                user_id=user.id,
+                catalog_product_id=catalog.id,
+                quantity=1,
+                price=100,
+                sale_price=100,
+                is_catalog_backed=False,
+                custom_label="SKU Product",
+            ))
+            db.commit()
+
+        sku_id = 1_860_000_000_000 + int(token[8:16], 16)
+        created = client.post(
+            f"/api/store/product-identification/products/{product_id}/skus",
+            headers=headers,
+            json={"id": sku_id, "value": " 00ab-01 ", "source": "manual"},
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["raw_value"] == " 00ab-01 "
+        assert created.json()["canonical_value"] == "00AB-01"
+        assert created.json()["version"] == 1
+
+        replay = client.post(
+            f"/api/store/product-identification/products/{product_id}/skus",
+            headers=headers,
+            json={"id": sku_id, "value": "00AB-01", "source": "manual"},
+        )
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["id"] == sku_id
+
+        resolved = client.get(
+            "/api/store/product-identification/skus/resolve",
+            headers=headers,
+            params={"value": "00ab-01"},
+        )
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["status"] == "found"
+        assert resolved.json()["sku"]["product_id"] == product_id
+
+        retired = client.post(
+            f"/api/store/product-identification/skus/{sku_id}/retire",
+            headers=headers,
+            json={"expected_version": 1},
+        )
+        assert retired.status_code == 200, retired.text
+        assert retired.json()["status"] == "retired"
+        assert retired.json()["version"] == 2
+
+        retired_resolution = client.get(
+            "/api/store/product-identification/skus/resolve",
+            headers=headers,
+            params={"value": "00AB-01"},
+        )
+        assert retired_resolution.status_code == 200, retired_resolution.text
+        assert retired_resolution.json()["status"] == "retired"
+
+        recycled = client.post(
+            f"/api/store/product-identification/products/{product_id}/skus",
+            headers=headers,
+            json={"id": sku_id + 1, "value": "00AB-01", "source": "manual"},
+        )
+        assert recycled.status_code == 409, recycled.text
+        assert recycled.json()["detail"] == "SKU_VALUE_RESERVED"

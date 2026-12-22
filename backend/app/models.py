@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import date, datetime, timezone
@@ -1104,6 +1105,14 @@ class ProductSku(Base):
         CheckConstraint("length(canonical_value) > 0", name="ck_product_skus_canonical_not_empty"),
         Index("ix_product_skus_store_status_canonical", "store_id", "status", "canonical_value"),
         Index("ix_product_skus_store_product_status", "store_id", "inventory_item_id", "status"),
+        Index(
+            "uq_product_skus_store_product_active",
+            "store_id",
+            "inventory_item_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True)

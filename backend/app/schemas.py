@@ -966,6 +966,56 @@ class IdentificationSettingsUpdate(BaseModel):
         return value
 
 
+class ProductSkuOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    store_id: int
+    product_id: int
+    raw_value: str
+    canonical_value: str
+    source: Literal["manual", "generated", "imported", "external", "legacy"]
+    status: Literal["active", "retired", "pending_allocation"]
+    is_primary: bool
+    external_system: str | None = None
+    external_reference: str | None = None
+    replaced_by_sku_id: int | None = None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    retired_at: datetime | None = None
+
+
+class ProductSkuCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: StrictInt = Field(gt=0, le=9_007_199_254_740_991)
+    value: str = Field(min_length=1, max_length=256)
+    source: Literal["manual", "imported", "external"]
+    external_system: str | None = Field(default=None, max_length=80)
+    external_reference: str | None = Field(default=None, max_length=160)
+
+    @model_validator(mode="after")
+    def validate_external_metadata(self):
+        if self.source == "external" and not self.external_system:
+            raise ValueError("EXTERNAL_SYSTEM_REQUIRED")
+        if self.source != "external" and (self.external_system or self.external_reference):
+            raise ValueError("EXTERNAL_METADATA_REQUIRES_EXTERNAL_SOURCE")
+        return self
+
+
+class ProductSkuRetire(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+
+
+class ProductSkuResolutionOut(BaseModel):
+    status: Literal["found", "retired", "unknown"]
+    canonical_value: str
+    sku: ProductSkuOut | None = None
+
+
 class InventoryMovementOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
