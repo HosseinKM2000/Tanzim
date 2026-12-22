@@ -86,6 +86,7 @@ export function IdentificationSettingsPage() {
           <FormField id="sequence_width" label="طول شماره"><TextInput type="number" min={1} max={18} value={draft.sequence_width} onChange={(event) => setDraftOverride({ ...draft, sequence_width: Math.max(1, Math.min(18, Number(event.target.value) || 1)) })} /></FormField>
           <FormField id="sku_suffix" label="پسوند"><TextInput value={draft.sku_suffix ?? ""} onChange={(event) => setDraftOverride({ ...draft, sku_suffix: event.target.value })} /></FormField>
         </Grid> : null}
+        {automatic && draft.next_sku_preview ? <Callout.Root color="green"><Callout.Text>پیش‌نمایش کد بعدی: <Text dir="ltr" weight="bold">{draft.next_sku_preview}</Text></Callout.Text></Callout.Root> : null}
         {draft.sku_mode === "automatic" ? <Flex align="center" gap="3"><SwitchInput id="allow_manual_override" checked={draft.allow_manual_override} onCheckedChange={(checked) => setDraftOverride({ ...draft, allow_manual_override: checked })} /><Text as="label" htmlFor="allow_manual_override" size="2">اجازه ورود دستی به مالک</Text></Flex> : null}
         <Callout.Root color="blue"><Callout.Text>SKU ترتیبی در حالت آفلاین تنها پس از فعال‌شدن تخصیص امن بلوک شماره استفاده خواهد شد. این صفحه هیچ شماره‌ای را روی دستگاه به‌صورت مستقل تولید نمی‌کند.</Callout.Text></Callout.Root>
         <Flex justify="end"><Button loading={mutation.isPending} disabled={mutation.isPending} onClick={save}>ذخیره سیاست شناسه</Button></Flex>

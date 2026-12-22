@@ -935,6 +935,7 @@ class IdentificationSettingsOut(BaseModel):
     allow_manual_override: bool = False
     default_internal_symbology: Literal["datamatrix", "code128"] = "datamatrix"
     sku_normalization_version: int = 1
+    next_sku_preview: str | None = None
     version: int
 
 

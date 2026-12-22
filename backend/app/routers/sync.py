@@ -44,7 +44,7 @@ from ..services.store_authorization import StorePermission, effective_permission
 from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
 from ..services.invoice_service import cancel_invoice, post_invoice, return_invoice
-from ..services.product_identification_service import register_sku, retire_sku
+from ..services.product_identification_service import allocate_generated_sku, register_sku, retire_sku
 from ..services.inventory_projection import apply_inventory_packaging, inventory_record
 from ..services.taxonomy_service import (
     SYSTEM_DEFAULT_CATEGORY_NAME,
@@ -1342,17 +1342,28 @@ async def _apply_product_operation(
             ):
                 raise ValueError("INITIAL_SKU_COMMAND_INVALID")
             try:
-                register_sku(
-                    db,
-                    store_id=current_user.store_id,
-                    membership_id=membership_id,
-                    sku_id=initial_sku["id"],
-                    product_id=item.id,
-                    value=initial_sku.get("value"),
-                    source=initial_sku.get("source"),
-                    external_system=initial_sku.get("external_system"),
-                    external_reference=initial_sku.get("external_reference"),
-                )
+                if initial_sku.get("source") == "generated":
+                    if set(initial_sku) - {"id", "source"}:
+                        raise ValueError("INITIAL_GENERATED_SKU_COMMAND_INVALID")
+                    allocate_generated_sku(
+                        db,
+                        store_id=current_user.store_id,
+                        membership_id=membership_id,
+                        sku_id=initial_sku["id"],
+                        product_id=item.id,
+                    )
+                else:
+                    register_sku(
+                        db,
+                        store_id=current_user.store_id,
+                        membership_id=membership_id,
+                        sku_id=initial_sku["id"],
+                        product_id=item.id,
+                        value=initial_sku.get("value"),
+                        source=initial_sku.get("source"),
+                        external_system=initial_sku.get("external_system"),
+                        external_reference=initial_sku.get("external_reference"),
+                    )
             except HTTPException as error:
                 raise ValueError(str(error.detail)) from error
         external_barcodes = payload.get("external_barcodes")

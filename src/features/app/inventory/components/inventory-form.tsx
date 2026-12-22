@@ -223,7 +223,7 @@ export function ProductForm({
         image_url: values.image_url ?? null,
       }, pendingBarcodes, manualSkuAllowed && pendingSkuValue.trim()
         ? { value: pendingSkuValue, source: "manual" }
-        : null, clearDraftRef.current);
+        : skuMode === "automatic" ? { source: "generated" } : null, clearDraftRef.current);
     },
   });
 
@@ -718,7 +718,7 @@ export function ProductForm({
                 <Flex direction="column" gap="3">
                   <Box>
                     <Text as="div" size="5" weight="bold">کد محصول (SKU)</Text>
-                    <Text as="div" size="2" color="gray" mt="1">اختیاری؛ این کد داخل مجموعه یکتا است و همراه محصول به‌صورت اتمیک ثبت می‌شود.</Text>
+                    <Text as="div" size="2" color="gray" mt="1">اختیاری؛ این کد داخل مجموعه یکتا است و همراه محصول به‌صورت اتمیک ثبت می‌شود.{skuMode === "automatic" ? " اگر خالی بماند، سرور کد خودکار امن تخصیص می‌دهد." : ""}</Text>
                   </Box>
                   <FormField id="initial_sku" label="SKU اولیه" description="حروف کوچک و فاصله‌ها برای جست‌وجو یکسان‌سازی می‌شوند، اما مقدار واردشده در سابقه حفظ خواهد شد.">
                     <TextInput
@@ -734,9 +734,9 @@ export function ProductForm({
                 </Flex>
               </Card>
             ) : null}
-            {mode === "create" && skuMode === "automatic" && !manualSkuAllowed ? (
+            {mode === "create" && skuMode === "automatic" ? (
               <Callout.Root color="blue" className="md:col-span-3">
-                <Callout.Text>SKU این محصول پس از فعال‌شدن تخصیص امن شماره‌های خودکار تعیین می‌شود؛ این دستگاه شماره ترتیبی مستقل تولید نمی‌کند.</Callout.Text>
+                <Callout.Text>SKU خودکار هنگام پذیرش Sync توسط سرور تخصیص می‌یابد؛ این دستگاه شماره ترتیبی مستقل تولید نمی‌کند.</Callout.Text>
               </Callout.Root>
             ) : null}
             {mode === "create" && identificationPolicy.isError ? (

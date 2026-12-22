@@ -112,6 +112,23 @@ describe("local-first inventory service", () => {
     expect(await db.productSkus.count()).toBe(0);
   });
 
+  it("stores an automatic SKU as pending allocation without generating a device-local sequence", async () => {
+    const record = product({ id: 96, category_id: null, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.get.mockResolvedValue(record);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await inventoryService.create(record, [], { source: "generated" });
+
+    const [sku] = await db.productSkus.toArray();
+    expect(sku).toMatchObject({ product_id: 96, source: "generated", status: "pending_allocation" });
+    expect(sku.raw_value).toBe(`PENDING:${record.id}`);
+    expect(mocks.enqueue).toHaveBeenCalledWith("product", 96, "CREATE", expect.objectContaining({
+      initial_sku: { id: sku.id, source: "generated" },
+    }));
+  });
+
   it("returns the existing local catalog adoption without consuming capacity or queuing a duplicate", async () => {
     const existing = product({ id: 42, catalog_product_id: 9, is_catalog_backed: true, quantity: 3 });
     const duplicate = product({ id: 99, catalog_product_id: 9, is_catalog_backed: true, quantity: 8 });

@@ -306,3 +306,40 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         assert result.status_code == 200, result.text
         assert [item["id"] for item in result.json()["items"]] == [product_id]
         assert result.json()["items"][0]["primary_sku"] == "SEARCH-007"
+
+        automatic_policy = {
+            **payload,
+            "expected_version": 1,
+            "sku_mode": "automatic",
+            "sku_prefix": "AUTO",
+            "sequence_width": 4,
+            "allow_manual_override": False,
+        }
+        automatic = client.patch("/api/store/product-identification", headers=headers, json=automatic_policy)
+        assert automatic.status_code == 200, automatic.text
+        assert automatic.json()["next_sku_preview"] == "AUTO-0001"
+
+        generated_ids = []
+        for offset in (0, 1):
+            generated_product_id = product_id + 10 + offset
+            generated_sku_id = sku_id + 200 + offset
+            generated_ids.append(generated_sku_id)
+            response = client.post("/api/sync/batch", headers=headers, data={
+                "operations_json": json.dumps({"operations": [{
+                    "operation_id": f"generated-product-{offset}-{token[:12]}",
+                    "entity": "product",
+                    "entity_id": generated_product_id,
+                    "operation": "CREATE",
+                    "payload": {
+                        "quantity": 1,
+                        "sale_price": 100,
+                        "custom_label": f"Generated SKU Product {offset}",
+                        "catalog_product": {"id": 0, "name": f"Generated SKU Product {offset}"},
+                        "initial_sku": {"id": generated_sku_id, "source": "generated"},
+                    },
+                }]})
+            })
+            assert response.status_code == 200, response.text
+            assert response.json()["results"][0]["status"] == "applied"
+        with SessionLocal() as db:
+            assert [db.get(ProductSku, sku_id).canonical_value for sku_id in generated_ids] == ["AUTO-0001", "AUTO-0002"]

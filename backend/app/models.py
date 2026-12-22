@@ -203,6 +203,7 @@ class StoreIdentificationSettings(Base):
             name="ck_store_identification_settings_symbology",
         ),
         CheckConstraint("sequence_width BETWEEN 1 AND 18", name="ck_store_identification_settings_width"),
+        CheckConstraint("next_sku_sequence >= 1", name="ck_store_identification_settings_next_sequence"),
     )
 
     store_id: Mapped[int] = mapped_column(
@@ -214,6 +215,7 @@ class StoreIdentificationSettings(Base):
     sku_suffix: Mapped[str | None] = mapped_column(String(32), nullable=True)
     sku_separator: Mapped[str] = mapped_column(String(4), default="-", server_default="-")
     sequence_width: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    next_sku_sequence: Mapped[int] = mapped_column(BigInteger, default=1, server_default="1")
     sku_template: Mapped[str | None] = mapped_column(String(160), nullable=True)
     allow_manual_override: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     default_internal_symbology: Mapped[str] = mapped_column(

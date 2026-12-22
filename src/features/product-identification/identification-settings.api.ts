@@ -18,10 +18,11 @@ export type IdentificationSettings = {
   allow_manual_override: boolean;
   default_internal_symbology: "datamatrix" | "code128";
   sku_normalization_version: number;
+  next_sku_preview: string | null;
   version: number;
 };
 
-export type IdentificationSettingsUpdate = Omit<IdentificationSettings, "store_id" | "sku_normalization_version" | "version"> & {
+export type IdentificationSettingsUpdate = Omit<IdentificationSettings, "store_id" | "sku_normalization_version" | "next_sku_preview" | "version"> & {
   expected_version: number;
 };
 
@@ -41,6 +42,7 @@ function legacySettings(): IdentificationSettings {
     allow_manual_override: false,
     default_internal_symbology: "datamatrix",
     sku_normalization_version: 1,
+    next_sku_preview: null,
     version: 0,
   };
 }

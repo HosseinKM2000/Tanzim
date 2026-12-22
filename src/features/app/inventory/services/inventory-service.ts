@@ -39,12 +39,14 @@ export type BulkProductIntent = {
   lowStockThreshold?: number;
 };
 
-export type PendingProductSkuInput = {
-  value: string;
-  source: Extract<ProductSkuSource, "manual" | "imported" | "external">;
-  externalSystem?: string | null;
-  externalReference?: string | null;
-};
+export type PendingProductSkuInput =
+  | { source: "generated" }
+  | {
+      value: string;
+      source: Extract<ProductSkuSource, "manual" | "imported" | "external">;
+      externalSystem?: string | null;
+      externalReference?: string | null;
+    };
 
 export const PRODUCT_ENTITY = "product";
 
@@ -335,37 +337,41 @@ class InventoryService {
     let embeddedSkuPayload: Record<string, unknown> = {};
     if (pendingSku) {
       if (pendingSku.source === "external" && !pendingSku.externalSystem) throw new Error("EXTERNAL_SYSTEM_REQUIRED");
-      if (pendingSku.source !== "external" && (pendingSku.externalSystem || pendingSku.externalReference)) {
+      if (pendingSku.source !== "external" && pendingSku.source !== "generated" && (pendingSku.externalSystem || pendingSku.externalReference)) {
         throw new Error("EXTERNAL_METADATA_REQUIRES_EXTERNAL_SOURCE");
       }
-      const { raw, canonical } = normalizeSku(pendingSku.value);
-      if ((await productSkuRepository.findCanonical(canonical)).length) throw new Error("SKU_VALUE_RESERVED");
+      const normalized = pendingSku.source === "generated"
+        ? { raw: `PENDING:${record.id}`, canonical: `PENDING:${record.id}` }
+        : normalizeSku(pendingSku.value);
+      if (pendingSku.source !== "generated" && (await productSkuRepository.findCanonical(normalized.canonical)).length) {
+        throw new Error("SKU_VALUE_RESERVED");
+      }
       const now = new Date().toISOString();
       creationSku = {
         id: createLocalEntityId(),
         product_id: record.id,
-        raw_value: raw,
-        canonical_value: canonical,
+        raw_value: normalized.raw,
+        canonical_value: normalized.canonical,
         source: pendingSku.source,
-        status: "active",
+        status: pendingSku.source === "generated" ? "pending_allocation" : "active",
         is_primary: true,
-        external_system: pendingSku.externalSystem ?? null,
-        external_reference: pendingSku.externalReference ?? null,
+        external_system: pendingSku.source === "generated" ? null : pendingSku.externalSystem ?? null,
+        external_reference: pendingSku.source === "generated" ? null : pendingSku.externalReference ?? null,
         replaced_by_sku_id: null,
         version: 1,
         created_at: now,
         updated_at: now,
         retired_at: null,
       };
-      embeddedSkuPayload = {
-        initial_sku: {
-          id: creationSku.id,
-          value: creationSku.raw_value,
-          source: creationSku.source,
-          external_system: creationSku.external_system,
-          external_reference: creationSku.external_reference,
-        },
-      };
+      embeddedSkuPayload = pendingSku.source === "generated"
+        ? { initial_sku: { id: creationSku.id, source: "generated" } }
+        : { initial_sku: {
+            id: creationSku.id,
+            value: creationSku.raw_value,
+            source: creationSku.source,
+            external_system: creationSku.external_system,
+            external_reference: creationSku.external_reference,
+          } };
     }
     const commandPayload: Record<string, unknown> = mediaJob
       ? { ...record, ...commandCategoryFields, media_transfer_id: mediaJob.transferId }
@@ -396,7 +402,9 @@ class InventoryService {
       await inventoryRepository.save(record);
       if (creationBarcodes.length) await barcodeRepository.saveMany(creationBarcodes);
       if (creationSku) {
-        if ((await productSkuRepository.findCanonical(creationSku.canonical_value)).length) throw new Error("SKU_VALUE_RESERVED");
+        if (creationSku.source !== "generated" && (await productSkuRepository.findCanonical(creationSku.canonical_value)).length) {
+          throw new Error("SKU_VALUE_RESERVED");
+        }
         await productSkuRepository.save(creationSku);
       }
       if (mediaJob) await db.mediaTransfers.put(mediaJob);

@@ -39,6 +39,7 @@ def legacy_identification_settings(store_id: int) -> StoreIdentificationSettings
         barcode_mode="legacy",
         sku_separator="-",
         sequence_width=6,
+        next_sku_sequence=1,
         allow_manual_override=False,
         default_internal_symbology="datamatrix",
         version=0,
@@ -78,6 +79,8 @@ def update_identification_settings(
 
 
 def _source_allowed(settings: StoreIdentificationSettings, source: str) -> bool:
+    if source == "generated":
+        return settings.sku_mode in {"automatic", "hybrid"}
     if source == "manual":
         return settings.sku_mode in {"manual", "hybrid"} or (
             settings.sku_mode == "automatic" and settings.allow_manual_override
@@ -102,8 +105,6 @@ def register_sku(
     external_reference: str | None = None,
 ) -> tuple[ProductSku, bool]:
     settings = get_identification_settings(db, store_id)
-    if source == "generated":
-        raise HTTPException(status_code=409, detail="SKU_GENERATION_NOT_IMPLEMENTED")
     if not _source_allowed(settings, source):
         raise HTTPException(status_code=409, detail="SKU_SOURCE_NOT_ALLOWED_BY_STORE_POLICY")
 
@@ -165,6 +166,54 @@ def register_sku(
     except IntegrityError as error:
         raise HTTPException(status_code=409, detail="SKU_REGISTRATION_CONFLICT") from error
     return sku, True
+
+
+def format_generated_sku(settings: StoreIdentificationSettings, sequence: int) -> str:
+    number = str(sequence).zfill(settings.sequence_width)
+    parts = [part for part in (settings.sku_prefix, number, settings.sku_suffix) if part]
+    value = settings.sku_separator.join(parts)
+    try:
+        normalize_sku(value)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail="SKU_GENERATION_FORMAT_INVALID") from error
+    return value
+
+
+def allocate_generated_sku(
+    db: Session,
+    *,
+    store_id: int,
+    membership_id: int,
+    sku_id: int,
+    product_id: int,
+) -> tuple[ProductSku, bool]:
+    existing = db.get(ProductSku, sku_id)
+    if existing is not None:
+        if existing.store_id == store_id and existing.product_id == product_id and existing.source == "generated":
+            return existing, False
+        raise HTTPException(status_code=409, detail="SKU_ID_CONFLICT")
+    settings = db.scalar(
+        select(StoreIdentificationSettings)
+        .where(StoreIdentificationSettings.store_id == store_id)
+        .with_for_update()
+    )
+    if settings is None or settings.sku_mode not in {"automatic", "hybrid"}:
+        raise HTTPException(status_code=409, detail="SKU_SOURCE_NOT_ALLOWED_BY_STORE_POLICY")
+    value = format_generated_sku(settings, settings.next_sku_sequence)
+    sku, created = register_sku(
+        db,
+        store_id=store_id,
+        membership_id=membership_id,
+        sku_id=sku_id,
+        product_id=product_id,
+        value=value,
+        source="generated",
+    )
+    if created:
+        settings.next_sku_sequence += 1
+        settings.updated_at = datetime.now(timezone.utc)
+        db.flush()
+    return sku, created
 
 
 def retire_sku(

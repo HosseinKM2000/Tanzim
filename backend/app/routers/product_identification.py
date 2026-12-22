@@ -16,6 +16,7 @@ from ..schemas import (
 from ..services.activity_service import record_store_activity
 from ..services.product_identification_service import (
     SKU_NORMALIZATION_VERSION,
+    format_generated_sku,
     get_identification_settings,
     normalize_sku,
     register_sku,
@@ -29,8 +30,14 @@ router = APIRouter(prefix="/store/product-identification", tags=["product identi
 
 
 def _output(settings) -> IdentificationSettingsOut:
+    preview = None
+    if settings.sku_mode in {"automatic", "hybrid"}:
+        try:
+            preview = format_generated_sku(settings, settings.next_sku_sequence)
+        except HTTPException:
+            preview = None
     return IdentificationSettingsOut.model_validate(settings).model_copy(
-        update={"sku_normalization_version": SKU_NORMALIZATION_VERSION}
+        update={"sku_normalization_version": SKU_NORMALIZATION_VERSION, "next_sku_preview": preview}
     )
 
 
