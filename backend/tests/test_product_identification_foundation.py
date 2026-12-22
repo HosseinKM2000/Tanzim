@@ -169,6 +169,51 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         assert created.json()["canonical_value"] == "00AB-01"
         assert created.json()["version"] == 1
 
+        combined_product_id = product_id + 1
+        combined_sku_id = sku_id + 100
+        combined = client.post("/api/sync/batch", headers=headers, data={
+            "operations_json": json.dumps({"operations": [{
+                "operation_id": f"product-with-sku-{token[:12]}",
+                "entity": "product",
+                "entity_id": combined_product_id,
+                "operation": "CREATE",
+                "payload": {
+                    "quantity": 1,
+                    "sale_price": 100,
+                    "custom_label": "Atomic SKU Product",
+                    "catalog_product": {"id": 0, "name": "Atomic SKU Product"},
+                    "initial_sku": {"id": combined_sku_id, "value": "ATOMIC-001", "source": "manual"},
+                },
+            }]})
+        })
+        assert combined.status_code == 200, combined.text
+        assert combined.json()["results"][0]["status"] == "applied"
+        with SessionLocal() as db:
+            assert db.get(InventoryItem, combined_product_id) is not None
+            assert db.get(ProductSku, combined_sku_id).canonical_value == "ATOMIC-001"
+
+        rejected_product_id = product_id + 2
+        rejected = client.post("/api/sync/batch", headers=headers, data={
+            "operations_json": json.dumps({"operations": [{
+                "operation_id": f"product-with-conflicting-sku-{token[:12]}",
+                "entity": "product",
+                "entity_id": rejected_product_id,
+                "operation": "CREATE",
+                "payload": {
+                    "quantity": 1,
+                    "sale_price": 100,
+                    "custom_label": "Rejected SKU Product",
+                    "catalog_product": {"id": 0, "name": "Rejected SKU Product"},
+                    "initial_sku": {"id": combined_sku_id + 1, "value": "00AB-01", "source": "manual"},
+                },
+            }]})
+        })
+        assert rejected.status_code == 200, rejected.text
+        assert rejected.json()["results"][0]["status"] == "fatal_error"
+        assert rejected.json()["results"][0]["error"] == "SKU_VALUE_RESERVED"
+        with SessionLocal() as db:
+            assert db.get(InventoryItem, rejected_product_id) is None
+
         replay = client.post(
             f"/api/store/product-identification/products/{product_id}/skus",
             headers=headers,

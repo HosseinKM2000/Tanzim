@@ -17,6 +17,8 @@ import { isProductEligible } from "../domain/product-eligibility";
 import { barcodeLookupCandidates, generateInternalBarcode, inferSymbology, INTERNAL_BARCODE_SYMBOLOGY, validateBarcode } from "@/features/barcode/domain/barcode";
 import { barcodeRepository } from "@/features/barcode/services/barcode-repository";
 import { productSkuRepository } from "@/features/product-identification/product-sku.repository";
+import { normalizeSku } from "@/features/product-identification/product-sku.service";
+import type { ProductSku, ProductSkuSource } from "@/features/product-identification/types";
 import type { PendingBarcodeInput, ProductBarcode } from "@/features/barcode/types";
 import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-storage";
 import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-entity-id";
@@ -35,6 +37,13 @@ export type BulkProductIntent = {
   priceIncreasePercent?: number;
   lowStockAlert?: boolean;
   lowStockThreshold?: number;
+};
+
+export type PendingProductSkuInput = {
+  value: string;
+  source: Extract<ProductSkuSource, "manual" | "imported" | "external">;
+  externalSystem?: string | null;
+  externalReference?: string | null;
 };
 
 export const PRODUCT_ENTITY = "product";
@@ -284,7 +293,11 @@ class InventoryService {
     return product ? sanitize(product) : undefined;
   }
 
-  async create(product: Product, pendingBarcodes: PendingBarcodeInput[] = []): Promise<Product> {
+  async create(
+    product: Product,
+    pendingBarcodes: PendingBarcodeInput[] = [],
+    pendingSku?: PendingProductSkuInput | null,
+  ): Promise<Product> {
     accessState.requireWrite();
     accessState.requireStorePermission?.("products.create");
     if (product.purchase_price != null) accessState.requireStorePermission?.("products.purchase_price.change");
@@ -318,10 +331,47 @@ class InventoryService {
     const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
     const { barcodes: creationBarcodes, commandFields: embeddedBarcodePayload } =
       await prepareCreationBarcodes(record, pendingBarcodes, occupiedValues);
+    let creationSku: ProductSku | null = null;
+    let embeddedSkuPayload: Record<string, unknown> = {};
+    if (pendingSku) {
+      if (pendingSku.source === "external" && !pendingSku.externalSystem) throw new Error("EXTERNAL_SYSTEM_REQUIRED");
+      if (pendingSku.source !== "external" && (pendingSku.externalSystem || pendingSku.externalReference)) {
+        throw new Error("EXTERNAL_METADATA_REQUIRES_EXTERNAL_SOURCE");
+      }
+      const { raw, canonical } = normalizeSku(pendingSku.value);
+      if ((await productSkuRepository.findCanonical(canonical)).length) throw new Error("SKU_VALUE_RESERVED");
+      const now = new Date().toISOString();
+      creationSku = {
+        id: createLocalEntityId(),
+        product_id: record.id,
+        raw_value: raw,
+        canonical_value: canonical,
+        source: pendingSku.source,
+        status: "active",
+        is_primary: true,
+        external_system: pendingSku.externalSystem ?? null,
+        external_reference: pendingSku.externalReference ?? null,
+        replaced_by_sku_id: null,
+        version: 1,
+        created_at: now,
+        updated_at: now,
+        retired_at: null,
+      };
+      embeddedSkuPayload = {
+        initial_sku: {
+          id: creationSku.id,
+          value: creationSku.raw_value,
+          source: creationSku.source,
+          external_system: creationSku.external_system,
+          external_reference: creationSku.external_reference,
+        },
+      };
+    }
     const commandPayload: Record<string, unknown> = mediaJob
       ? { ...record, ...commandCategoryFields, media_transfer_id: mediaJob.transferId }
       : { ...record, ...commandCategoryFields };
     Object.assign(commandPayload, embeddedBarcodePayload);
+    Object.assign(commandPayload, embeddedSkuPayload);
     if (mediaJob) delete commandPayload.image_url;
 
     if (isTeamMode()) {
@@ -337,7 +387,7 @@ class InventoryService {
       return confirmed;
     }
 
-    return localMutationStorage.inventoryWithBarcodes(async () => {
+    return localMutationStorage.inventoryWithIdentifiers(async () => {
       const current = await inventoryRepository.getAll();
       accessState.requireInventoryCapacity(current.length);
       if (record.is_catalog_backed) {
@@ -345,6 +395,10 @@ class InventoryService {
       }
       await inventoryRepository.save(record);
       if (creationBarcodes.length) await barcodeRepository.saveMany(creationBarcodes);
+      if (creationSku) {
+        if ((await productSkuRepository.findCanonical(creationSku.canonical_value)).length) throw new Error("SKU_VALUE_RESERVED");
+        await productSkuRepository.save(creationSku);
+      }
       if (mediaJob) await db.mediaTransfers.put(mediaJob);
 
       const saved = await inventoryRepository.get(record.id);

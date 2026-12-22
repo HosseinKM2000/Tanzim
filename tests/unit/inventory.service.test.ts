@@ -83,6 +83,35 @@ describe("local-first inventory service", () => {
     }));
   });
 
+  it("commits an initial SKU with its Solo product and embeds it in the atomic product command", async () => {
+    const record = product({ id: 94, category_id: null, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.get.mockResolvedValue(record);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await inventoryService.create(record, [], { value: " 00ab-94 ", source: "manual" });
+
+    const [sku] = await db.productSkus.toArray();
+    expect(sku).toMatchObject({ product_id: 94, raw_value: " 00ab-94 ", canonical_value: "00AB-94", source: "manual" });
+    expect(mocks.enqueue).toHaveBeenCalledOnce();
+    expect(mocks.enqueue).toHaveBeenCalledWith("product", 94, "CREATE", expect.objectContaining({
+      initial_sku: expect.objectContaining({ id: sku.id, value: " 00ab-94 ", source: "manual" }),
+    }));
+  });
+
+  it("rolls back the initial SKU when the product outbox command cannot be persisted", async () => {
+    const record = product({ id: 95, category_id: null, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.get.mockResolvedValue(record);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockRejectedValue(new Error("OUTBOX_WRITE_FAILED"));
+
+    await expect(inventoryService.create(record, [], { value: "SKU-95", source: "manual" }))
+      .rejects.toThrow("OUTBOX_WRITE_FAILED");
+    expect(await db.productSkus.count()).toBe(0);
+  });
+
   it("returns the existing local catalog adoption without consuming capacity or queuing a duplicate", async () => {
     const existing = product({ id: 42, catalog_product_id: 9, is_catalog_backed: true, quantity: 3 });
     const duplicate = product({ id: 99, catalog_product_id: 9, is_catalog_backed: true, quantity: 8 });

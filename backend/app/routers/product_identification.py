@@ -36,7 +36,7 @@ def _output(settings) -> IdentificationSettingsOut:
 
 @router.get("", response_model=IdentificationSettingsOut)
 def read_settings(current_user: CurrentUser, db: DbSession):
-    context = owner_store_context(db, current_user)
+    context = active_store_context(db, current_user)
     return _output(get_identification_settings(db, context.store.id))
 
 

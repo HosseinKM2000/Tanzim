@@ -1329,6 +1329,32 @@ async def _apply_product_operation(
     item.version = 1 if created else (item.version or 1) + 1
     db.flush()
     if created:
+        initial_sku = payload.get("initial_sku")
+        if initial_sku is not None:
+            membership_id = getattr(current_user, "membership_id", None)
+            if (
+                not isinstance(initial_sku, dict)
+                or isinstance(initial_sku.get("id"), bool)
+                or not isinstance(initial_sku.get("id"), int)
+                or initial_sku["id"] <= 0
+                or initial_sku["id"] > 9_007_199_254_740_991
+                or not isinstance(membership_id, int)
+            ):
+                raise ValueError("INITIAL_SKU_COMMAND_INVALID")
+            try:
+                register_sku(
+                    db,
+                    store_id=current_user.store_id,
+                    membership_id=membership_id,
+                    sku_id=initial_sku["id"],
+                    product_id=item.id,
+                    value=initial_sku.get("value"),
+                    source=initial_sku.get("source"),
+                    external_system=initial_sku.get("external_system"),
+                    external_reference=initial_sku.get("external_reference"),
+                )
+            except HTTPException as error:
+                raise ValueError(str(error.detail)) from error
         external_barcodes = payload.get("external_barcodes")
         internal_barcode = payload.get("internal_barcode")
         if external_barcodes is not None and internal_barcode is not None:
@@ -1382,6 +1408,8 @@ async def _apply_product_operation(
                 issue_internal_barcode(db, store, item, category)
         elif internal_barcode is not None:
             raise ValueError("TAXONOMY_ADOPTION_REQUIRED")
+    elif "initial_sku" in payload:
+        raise ValueError("INITIAL_SKU_CREATE_ONLY")
     store.has_historical_inventory_usage = True
     db.refresh(item)
     record = _serialize(item)

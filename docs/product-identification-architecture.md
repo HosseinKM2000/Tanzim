@@ -1,6 +1,6 @@
 # Product identification architecture
 
-Status: foundation, policy API, SKU lifecycle, offline sync, backup v7, product search/projection, and owner-only settings UI implemented; product-form mutation remains deferred.
+Status: foundation, policy API, SKU lifecycle, offline sync, backup v7, product search/projection, owner-only settings UI, and atomic initial-SKU product commands implemented; product-form presentation remains deferred.
 
 ## Invariants
 
@@ -30,6 +30,8 @@ Offline SKU records are partitioned by authenticated actor and store in Dexie v1
 Product projections expose the active SKU as optional `primary_sku`. Online search uses an indexed SKU subquery and offline search uses the actor-and-store Dexie partition. Product cards display the SKU only when present, so legacy products remain unchanged.
 
 The owner-only product-identification settings page edits the server policy with optimistic version checks. It preserves legacy defaults, performs no backfill, and does not allocate sequential values on a device. Selecting a non-legacy mode is an explicit store-owner action; existing SKU and barcode records are never rewritten by a policy update.
+
+An optional initial SKU is embedded in the product-create command rather than queued as an independent dependent command. Solo mode commits the local product, SKU projection, barcode projections, media job, and product outbox command in one Dexie transaction. Team/server acceptance creates the product and SKU in one database savepoint, so an invalid or reserved SKU rolls back the product as well. Standalone SKU commands remain ordered after product commands for recovery and later lifecycle operations.
 
 ## Rollout contract
 
