@@ -179,6 +179,53 @@ class Store(Base):
     roles: Mapped[list["StoreRole"]] = relationship(
         back_populates="store", cascade="all, delete-orphan"
     )
+    identification_settings: Mapped["StoreIdentificationSettings | None"] = relationship(
+        back_populates="store", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class StoreIdentificationSettings(Base):
+    """Store-owned identification policy with non-disruptive legacy defaults."""
+
+    __tablename__ = "store_identification_settings"
+    __table_args__ = (
+        CheckConstraint(
+            "sku_mode IN ('legacy','manual','automatic','imported','external','hybrid')",
+            name="ck_store_identification_settings_sku_mode",
+        ),
+        CheckConstraint(
+            "barcode_mode IN ('legacy','existing','internal','hybrid','external')",
+            name="ck_store_identification_settings_barcode_mode",
+        ),
+        CheckConstraint(
+            "default_internal_symbology IN ('datamatrix','code128')",
+            name="ck_store_identification_settings_symbology",
+        ),
+        CheckConstraint("sequence_width BETWEEN 1 AND 18", name="ck_store_identification_settings_width"),
+    )
+
+    store_id: Mapped[int] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"), primary_key=True
+    )
+    sku_mode: Mapped[str] = mapped_column(String(20), default="legacy", server_default="legacy")
+    barcode_mode: Mapped[str] = mapped_column(String(20), default="legacy", server_default="legacy")
+    sku_prefix: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sku_suffix: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sku_separator: Mapped[str] = mapped_column(String(4), default="-", server_default="-")
+    sequence_width: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    sku_template: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    allow_manual_override: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    default_internal_symbology: Mapped[str] = mapped_column(
+        String(20), default="datamatrix", server_default="datamatrix"
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    updated_by_membership_id: Mapped[int | None] = mapped_column(
+        ForeignKey("store_memberships.id", ondelete="RESTRICT"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now, onupdate=_now)
+
+    store: Mapped["Store"] = relationship(back_populates="identification_settings")
 
 
 class StoreModeTransition(Base):
@@ -951,6 +998,11 @@ class InventoryItem(Base):
         cascade="all, delete-orphan",
         foreign_keys="ProductBarcode.product_id",
     )
+    skus: Mapped[list["ProductSku"]] = relationship(
+        back_populates="inventory_item",
+        cascade="all, delete-orphan",
+        foreign_keys="ProductSku.product_id",
+    )
 
     @property
     def label_ids(self) -> list[int]:
@@ -1024,6 +1076,64 @@ class ProductBarcode(Base):
 
     inventory_item: Mapped["InventoryItem"] = relationship(
         back_populates="barcodes", foreign_keys=[product_id]
+    )
+
+
+class ProductSku(Base):
+    """A business-managed SKU, separate from product identity and barcodes."""
+
+    __tablename__ = "product_skus"
+    __table_args__ = (
+        UniqueConstraint("store_id", "canonical_value", name="uq_product_skus_store_canonical"),
+        UniqueConstraint("id", "store_id", name="uq_product_skus_id_store"),
+        ForeignKeyConstraint(
+            ["inventory_item_id", "store_id"],
+            ["inventory_items.id", "inventory_items.store_id"],
+            name="fk_product_skus_inventory_store",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "source IN ('manual','generated','imported','external','legacy')",
+            name="ck_product_skus_source",
+        ),
+        CheckConstraint(
+            "status IN ('active','retired','pending_allocation')",
+            name="ck_product_skus_status",
+        ),
+        CheckConstraint("length(raw_value) > 0", name="ck_product_skus_raw_not_empty"),
+        CheckConstraint("length(canonical_value) > 0", name="ck_product_skus_canonical_not_empty"),
+        Index("ix_product_skus_store_status_canonical", "store_id", "status", "canonical_value"),
+        Index("ix_product_skus_store_product_status", "store_id", "inventory_item_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[int] = mapped_column(
+        "inventory_item_id", ForeignKey("inventory_items.id", ondelete="CASCADE"), index=True
+    )
+    raw_value: Mapped[str] = mapped_column(String(160))
+    canonical_value: Mapped[str] = mapped_column(String(160))
+    source: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(24), default="active", server_default="active")
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    external_system: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    external_reference: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    replaced_by_sku_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_skus.id", ondelete="RESTRICT"), nullable=True
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    created_by_membership_id: Mapped[int | None] = mapped_column(
+        ForeignKey("store_memberships.id", ondelete="RESTRICT"), nullable=True
+    )
+    retired_by_membership_id: Mapped[int | None] = mapped_column(
+        ForeignKey("store_memberships.id", ondelete="RESTRICT"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now, onupdate=_now)
+    retired_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
+
+    inventory_item: Mapped["InventoryItem"] = relationship(
+        back_populates="skus", foreign_keys=[product_id]
     )
 
 

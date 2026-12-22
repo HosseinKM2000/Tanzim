@@ -1,0 +1,35 @@
+# Product identification architecture
+
+Status: accepted foundation; activation APIs and UI are intentionally deferred.
+
+## Invariants
+
+- `InventoryItem.id` remains the stable product identity.
+- Store ownership is resolved from the authenticated active membership; clients never choose `store_id`.
+- SKU, barcode, GTIN and database identity are separate concepts.
+- Existing `product_barcodes.value` remains backward compatible and authoritative for current barcode workflows.
+- Internal `TZ1-*` Data Matrix values remain collision-safe offline identifiers and are never represented as GTINs.
+- Existing stores default to `legacy` SKU and barcode modes, so deploying this migration changes no behavior.
+- Retired SKU values are not silently recycled. Uniqueness includes historical rows within a store.
+- Conflicts are explicit; sync must never rewrite an SKU or barcode to manufacture uniqueness.
+
+## Foundation entities
+
+`store_identification_settings` owns per-store policy. Absence of a row is semantically identical to legacy defaults.
+
+`product_skus` owns SKU history. `raw_value` preserves user/import input and `canonical_value` is the lookup and uniqueness key. SKU normalization will be versioned and implemented in the domain service before writes are enabled.
+
+The existing `product_barcodes` and `barcode_reservations` remain the barcode registry. A parallel generic identifier table is intentionally not introduced.
+
+## Rollout contract
+
+1. Expand schema only.
+2. Add normalization, services, authorization and sync contracts with tests.
+3. Add Dexie projections and outbox handlers.
+4. Expose settings and product workflows behind a store-scoped feature flag.
+5. Backfill only after a dry-run report; never reinterpret existing barcode values as SKU or GTIN.
+6. Keep old clients and wire fields supported through the compatibility window.
+
+## Sequential SKU rule
+
+Sequential SKU allocation is server-authoritative. Offline allocation requires a server-reserved, store-and-device-scoped block. Without a valid block the product may be created with stable identity, while the SKU remains pending allocation. Independent per-device counters are forbidden.
