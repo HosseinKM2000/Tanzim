@@ -58,9 +58,10 @@ function renderOne(item: LabelItem, profile: LabelProfile, toSVG: SvgRenderer, s
   const salePrice = item.product.sale_price ?? (item.product.price_missing ? null : item.product.price);
   const price = profile.showPrice && salePrice != null ? `<div class="price">${formatMoney(salePrice)}</div>` : "";
   const store = profile.showStoreName && storeName ? `<div class="store">${escapeHtml(storeName)}</div>` : "";
+  const sku = item.product.primary_sku ? `<div class="sku" dir="ltr">SKU: ${escapeHtml(item.product.primary_sku)}</div>` : "";
   const barcodeClass = isMatrix ? "barcode barcode--matrix" : "barcode barcode--linear";
   const valueClass = item.barcode.value.length > 32 ? "value value--long" : "value";
-  return `<article class="label" dir="rtl" data-symbology="${item.barcode.symbology}">${store}<div class="name">${escapeHtml(productName)}</div><div class="${barcodeClass}" dir="ltr">${svg}</div><div class="${valueClass}" dir="ltr">${escapeHtml(item.barcode.value)}</div>${packageText}${price}</article>`;
+  return `<article class="label" dir="rtl" data-symbology="${item.barcode.symbology}">${store}<div class="name">${escapeHtml(productName)}</div>${sku}<div class="${barcodeClass}" dir="ltr">${svg}</div><div class="${valueClass}" dir="ltr">${escapeHtml(item.barcode.value)}</div>${packageText}${price}</article>`;
 }
 
 export async function renderLabelDocument(items: LabelItem[], profile: LabelProfile, storeName?: string) {
@@ -74,7 +75,7 @@ export async function renderLabelDocument(items: LabelItem[], profile: LabelProf
 *{box-sizing:border-box}html,body{margin:0;padding:0;font-family:Vazirmatn,Tahoma,Arial,sans-serif;color:#17151f}
 .sheet{display:grid;grid-template-columns:repeat(${profile.columns},${profile.widthMm}mm);gap:${profile.verticalGapMm}mm ${profile.horizontalGapMm}mm;align-content:start;justify-content:${profile.kind === "a4" ? "center" : "start"}}
 .label{width:${profile.widthMm}mm;height:${profile.heightMm}mm;padding:${profile.marginMm}mm;overflow:hidden;break-inside:avoid;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.name{font-size:10pt;font-weight:700;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.store,.meta{font-size:7pt}.price{font-size:8pt;font-weight:700}.value{font:7pt ui-monospace,Consolas,monospace;letter-spacing:.05em;white-space:nowrap}.value--long{font-size:4.25pt;letter-spacing:0}.barcode{width:100%;min-height:7mm;display:flex;align-items:center;justify-content:center}.barcode--linear svg{display:block;width:100%;height:auto;max-height:${Math.max(8, profile.heightMm * 0.38)}mm}.barcode--matrix svg{display:block;width:auto;height:${Math.max(12, Math.min(18, profile.heightMm * 0.55))}mm;max-width:100%}
+.name{font-size:10pt;font-weight:700;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.store,.meta,.sku{font-size:7pt}.sku{font-family:ui-monospace,Consolas,monospace}.price{font-size:8pt;font-weight:700}.value{font:7pt ui-monospace,Consolas,monospace;letter-spacing:.05em;white-space:nowrap}.value--long{font-size:4.25pt;letter-spacing:0}.barcode{width:100%;min-height:7mm;display:flex;align-items:center;justify-content:center}.barcode--linear svg{display:block;width:100%;height:auto;max-height:${Math.max(8, profile.heightMm * 0.38)}mm}.barcode--matrix svg{display:block;width:auto;height:${Math.max(12, Math.min(18, profile.heightMm * 0.55))}mm;max-width:100%}
 @media screen{body{background:#eee;padding:12px}.label{background:white;outline:1px dashed #aaa}.sheet{justify-content:center}}
 @media print{body{background:white}.label{outline:none}}
 </style></head><body><main class="sheet">${labels}</main></body></html>`;

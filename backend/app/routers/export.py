@@ -29,7 +29,7 @@ def export_inventory_json(
     require_store_permission(db, current_user, StorePermission.EXPORT_USE)
     require_tool(db, current_user, "export")
     items = db.scalars(
-        select(InventoryItem).options(joinedload(InventoryItem.catalog_product)).where(
+        select(InventoryItem).options(joinedload(InventoryItem.catalog_product), selectinload(InventoryItem.skus)).where(
             InventoryItem.store_id == current_user.store_id,
             InventoryItem.deleted_at.is_(None),
         ).order_by(InventoryItem.created_at.desc(), InventoryItem.id.desc())
@@ -50,7 +50,7 @@ def export_inventory_csv(
     require_store_permission(db, current_user, StorePermission.EXPORT_USE)
     require_tool(db, current_user, "export")
     items = db.scalars(
-        select(InventoryItem).options(selectinload(InventoryItem.barcodes)).where(
+        select(InventoryItem).options(selectinload(InventoryItem.barcodes), selectinload(InventoryItem.skus)).where(
             InventoryItem.store_id == current_user.store_id,
             InventoryItem.deleted_at.is_(None),
         ).order_by(InventoryItem.created_at.desc(), InventoryItem.id.desc())
@@ -73,6 +73,7 @@ def export_inventory_csv(
     writer.writerow([
         "ID",
         "Primary Barcode",
+        "SKU",
         "Product Name",
         "Quantity",
         "Is Packaged",
@@ -87,9 +88,11 @@ def export_inventory_csv(
     for item in items:
         active_barcodes = [barcode for barcode in item.barcodes if barcode.is_active]
         primary_barcode = next((barcode.value for barcode in active_barcodes if barcode.is_default), active_barcodes[0].value if active_barcodes else "")
+        primary_sku = next((sku.raw_value for sku in item.skus if sku.status == "active" and sku.is_primary), "")
         writer.writerow([
             item.id,
             primary_barcode,
+            primary_sku,
             item.catalog_product.name if item.catalog_product else None,
             item.quantity,
             item.effective_is_packaged,
