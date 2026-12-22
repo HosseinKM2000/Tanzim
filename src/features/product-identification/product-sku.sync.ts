@@ -17,6 +17,12 @@ async function push(items: SyncQueueItem[]): Promise<SyncHandlerResult[]> {
     const item = items.find((candidate) => candidate.operationId === result.operation_id);
     if (!item) continue;
     if (result.record && result.status === "applied") {
+      const replacementResult = result.record as { retired?: ProductSku; replacement?: ProductSku };
+      if (replacementResult.retired && replacementResult.replacement) {
+        await productSkuRepository.saveMany([replacementResult.retired, replacementResult.replacement]);
+        output.push({ itemId: item.id, status: result.status, error: result.error });
+        continue;
+      }
       const record = result.record as ProductSku;
       const hasSuccessor = await queueService.hasSuccessor(item);
       assertSyncAccountCurrent(account);

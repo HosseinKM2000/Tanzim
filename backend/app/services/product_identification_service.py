@@ -242,3 +242,74 @@ def retire_sku(
     sku.version += 1
     db.flush()
     return sku
+
+
+def replace_sku(
+    db: Session,
+    *,
+    store_id: int,
+    membership_id: int,
+    sku_id: int,
+    expected_version: int,
+    replacement_id: int,
+    value: str,
+    source: str,
+) -> tuple[ProductSku, ProductSku]:
+    if isinstance(replacement_id, bool) or not isinstance(replacement_id, int) or not 0 < replacement_id <= 9_007_199_254_740_991:
+        raise HTTPException(status_code=422, detail="SKU_ID_INVALID")
+    current = db.scalar(select(ProductSku).where(
+        ProductSku.id == sku_id,
+        ProductSku.store_id == store_id,
+    ).with_for_update())
+    if current is None:
+        raise HTTPException(status_code=404, detail="SKU_NOT_FOUND")
+    if current.status == "retired" and current.replaced_by_sku_id == replacement_id:
+        replacement = db.get(ProductSku, replacement_id)
+        if replacement is not None and replacement.store_id == store_id:
+            return current, replacement
+    if current.version != expected_version:
+        raise HTTPException(status_code=409, detail="SKU_VERSION_CONFLICT")
+    if current.status != "active":
+        raise HTTPException(status_code=409, detail="SKU_NOT_ACTIVE")
+    settings = get_identification_settings(db, store_id)
+    if source == "generated" or not _source_allowed(settings, source):
+        raise HTTPException(status_code=409, detail="SKU_SOURCE_NOT_ALLOWED_BY_STORE_POLICY")
+    try:
+        raw, canonical = normalize_sku(value)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if db.get(ProductSku, replacement_id) is not None:
+        raise HTTPException(status_code=409, detail="SKU_ID_CONFLICT")
+    if db.scalar(select(ProductSku.id).where(
+        ProductSku.store_id == store_id,
+        ProductSku.canonical_value == canonical,
+    ).limit(1)) is not None:
+        raise HTTPException(status_code=409, detail="SKU_VALUE_RESERVED")
+    try:
+        with db.begin_nested():
+            now = datetime.now(timezone.utc)
+            current.status = "retired"
+            current.is_primary = False
+            current.retired_by_membership_id = membership_id
+            current.retired_at = now
+            current.updated_at = now
+            current.version += 1
+            replacement = ProductSku(
+                id=replacement_id,
+                store_id=store_id,
+                product_id=current.product_id,
+                raw_value=raw,
+                canonical_value=canonical,
+                source=source,
+                status="active",
+                is_primary=True,
+                created_by_membership_id=membership_id,
+            )
+            db.flush([current])
+            db.add(replacement)
+            db.flush()
+            current.replaced_by_sku_id = replacement_id
+            db.flush([current])
+    except IntegrityError as error:
+        raise HTTPException(status_code=409, detail="SKU_REGISTRATION_CONFLICT") from error
+    return current, replacement

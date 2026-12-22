@@ -1012,6 +1012,15 @@ class ProductSkuRetire(BaseModel):
     expected_version: int = Field(ge=1)
 
 
+class ProductSkuReplace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: StrictInt = Field(gt=0, le=9_007_199_254_740_991)
+    expected_version: int = Field(ge=1)
+    value: str = Field(min_length=1, max_length=256)
+    source: Literal["manual", "imported", "external"] = "manual"
+
+
 class ProductSkuResolutionOut(BaseModel):
     status: Literal["found", "retired", "unknown"]
     canonical_value: str

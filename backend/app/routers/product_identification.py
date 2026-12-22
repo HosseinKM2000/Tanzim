@@ -11,6 +11,7 @@ from ..schemas import (
     ProductSkuCreate,
     ProductSkuOut,
     ProductSkuResolutionOut,
+    ProductSkuReplace,
     ProductSkuRetire,
 )
 from ..services.activity_service import record_store_activity
@@ -21,6 +22,7 @@ from ..services.product_identification_service import (
     normalize_sku,
     register_sku,
     retire_sku,
+    replace_sku,
     update_identification_settings,
 )
 from ..services.store_service import active_store_context, owner_store_context
@@ -172,3 +174,36 @@ def retire_product_sku(
     db.commit()
     db.refresh(sku)
     return sku
+
+
+@router.post("/skus/{sku_id}/replace")
+def replace_product_sku(
+    sku_id: int,
+    payload: ProductSkuReplace,
+    current_user: CurrentWritableUser,
+    db: DbSession,
+):
+    context = active_store_context(db, current_user)
+    retired, replacement = replace_sku(
+        db,
+        store_id=context.store.id,
+        membership_id=context.membership.id,
+        sku_id=sku_id,
+        expected_version=payload.expected_version,
+        replacement_id=payload.id,
+        value=payload.value,
+        source=payload.source,
+    )
+    record_store_activity(
+        db,
+        current_user,
+        action="product_sku.replaced",
+        target_entity="product_sku",
+        target_id=sku_id,
+        after={
+            "retired": ProductSkuOut.model_validate(retired).model_dump(mode="json"),
+            "replacement": ProductSkuOut.model_validate(replacement).model_dump(mode="json"),
+        },
+    )
+    db.commit()
+    return {"retired": ProductSkuOut.model_validate(retired), "replacement": ProductSkuOut.model_validate(replacement)}

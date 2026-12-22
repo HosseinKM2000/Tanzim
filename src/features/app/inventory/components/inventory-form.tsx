@@ -36,6 +36,7 @@ import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
 import { canonicalToDisplay, displayToCanonical, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
 import { getIdentificationSettingsForProductForm } from "@/features/product-identification/identification-settings.api";
+import { ProductSkuManager } from "@/features/product-identification/product-sku-manager";
 import type { PendingProductSkuInput } from "../services/inventory-service";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -744,7 +745,7 @@ export function ProductForm({
                 <Callout.Text>سیاست SKU در دسترس نیست؛ محصول بدون SKU اولیه ثبت می‌شود و اطلاعات فعلی تغییر نمی‌کند.</Callout.Text>
               </Callout.Root>
             ) : null}
-            {initial ? <BarcodeManager product={initial} readOnly={readOnly} tone="edit" /> : (
+            {initial ? <><ProductSkuManager product={initial} readOnly={readOnly} /><BarcodeManager product={initial} readOnly={readOnly} tone="edit" /></> : (
               <Card size="3" className="product-barcode-card rounded-3xl md:col-span-3">
                 <Flex align="center" gap="3" className="product-barcode-header">
                   <Box className="product-barcode-title-icon" aria-hidden="true"><TokensIcon width="24" height="24" /></Box>

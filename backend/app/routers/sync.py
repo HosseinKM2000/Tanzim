@@ -44,7 +44,7 @@ from ..services.store_authorization import StorePermission, effective_permission
 from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
 from ..services.invoice_service import cancel_invoice, post_invoice, return_invoice
-from ..services.product_identification_service import allocate_generated_sku, register_sku, retire_sku
+from ..services.product_identification_service import allocate_generated_sku, register_sku, replace_sku, retire_sku
 from ..services.inventory_projection import apply_inventory_packaging, inventory_record
 from ..services.taxonomy_service import (
     SYSTEM_DEFAULT_CATEGORY_NAME,
@@ -889,6 +889,29 @@ def _apply_product_sku(db: DbSession, user: User, operation: SyncOperationIn) ->
                 membership_id=membership_id,
                 sku_id=operation.entity_id,
                 expected_version=operation.base_version,
+            )
+        elif operation.operation == "UPDATE":
+            replacement = payload.get("replacement")
+            if not isinstance(replacement, dict) or operation.base_version is None:
+                raise ValueError("SKU_REPLACEMENT_COMMAND_INVALID")
+            retired, created = replace_sku(
+                db,
+                store_id=user.store_id,
+                membership_id=membership_id,
+                sku_id=operation.entity_id,
+                expected_version=operation.base_version,
+                replacement_id=replacement.get("id"),
+                value=replacement.get("raw_value", replacement.get("value")),
+                source=replacement.get("source"),
+            )
+            return SyncOperationResult(
+                operation_id=operation.operation_id,
+                status="applied",
+                entity_id=operation.entity_id,
+                record={
+                    "retired": ProductSkuOut.model_validate(retired).model_dump(mode="json"),
+                    "replacement": ProductSkuOut.model_validate(created).model_dump(mode="json"),
+                },
             )
         else:
             raise ValueError("SKU_VALUE_IMMUTABLE")

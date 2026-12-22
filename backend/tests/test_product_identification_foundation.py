@@ -307,6 +307,17 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         assert [item["id"] for item in result.json()["items"]] == [product_id]
         assert result.json()["items"][0]["primary_sku"] == "SEARCH-007"
 
+        replacement_id = searchable_id + 1
+        replaced = client.post(
+            f"/api/store/product-identification/skus/{searchable_id}/replace",
+            headers=headers,
+            json={"id": replacement_id, "expected_version": 1, "value": "SEARCH-008", "source": "manual"},
+        )
+        assert replaced.status_code == 200, replaced.text
+        assert replaced.json()["retired"]["status"] == "retired"
+        assert replaced.json()["retired"]["replaced_by_sku_id"] == replacement_id
+        assert replaced.json()["replacement"]["canonical_value"] == "SEARCH-008"
+
         automatic_policy = {
             **payload,
             "expected_version": 1,

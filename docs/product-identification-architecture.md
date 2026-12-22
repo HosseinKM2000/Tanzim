@@ -1,6 +1,6 @@
 # Product identification architecture
 
-Status: foundation, policy API, SKU lifecycle, offline sync, backup v7, product search/projection, owner-only settings UI, atomic initial-SKU product commands, policy-aware create-form presentation, and server-authoritative automatic allocation implemented; SKU replacement remains deferred.
+Status: foundation, policy API, SKU lifecycle and replacement, offline sync, backup v7, product search/projection, owner-only settings UI, atomic initial-SKU product commands, policy-aware product forms, server-authoritative automatic allocation, export, and label presentation implemented.
 
 ## Invariants
 
@@ -36,6 +36,8 @@ An optional initial SKU is embedded in the product-create command rather than qu
 The create form exposes a manual initial-SKU field only when the store policy is `manual`, `hybrid`, or `automatic` with explicit manual override. The last server-confirmed policy is cached in actor-and-store-scoped sync metadata; offline devices use that cache, and devices without a valid cache fall back to `legacy`.
 
 Automatic mode stores only a collision-safe `pending_allocation` projection on the originating device. The product command carries the requested SKU record ID but no sequence value. The server locks the store settings row, formats the next value, registers the SKU in the same product savepoint, and advances the monotonic cursor only on success. Template changes do not reset the cursor or rewrite historical SKUs, and no device independently generates a sequential value.
+
+SKU correction is modeled as one replacement command, never an overwrite. The old row is retired, linked through `replaced_by_sku_id`, and the new row becomes active in the same local and server transaction. SKU values are included in local/server inventory exports and printed on barcode labels when present.
 
 ## Rollout contract
 
