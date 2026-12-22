@@ -107,6 +107,8 @@ class Settings:
     DONGI_OCR_PUBLIC_URL: str = os.getenv("DONGI_OCR_PUBLIC_URL", "https://api.chat.dongigpt.ir/api/v1/public/ocr").strip()
     DONGI_CHAT_URL: str = os.getenv("DONGI_CHAT_URL", "http://127.0.0.1:8031/api/v1/public/chat").strip()
     DONGI_CHAT_PUBLIC_URL: str = os.getenv("DONGI_CHAT_PUBLIC_URL", "https://api.chat.dongigpt.ir/api/v1/public/chat").strip()
+    DONGI_STT_URL: str = os.getenv("DONGI_STT_URL", "http://127.0.0.1:8031/api/v1/public/transcribe").strip()
+    DONGI_TTS_URL: str = os.getenv("DONGI_TTS_URL", "http://127.0.0.1:8031/api/v1/public/speech").strip()
     DONGI_OCR_TOKEN: str = os.getenv("DONGI_OCR_TOKEN", "").strip()
     AI_VISION_MODEL: str = os.getenv("AI_VISION_MODEL", "netarz-gemini-3.1-flash-lite").strip()
     DONGIPAY_BASE_URL: str = os.getenv(

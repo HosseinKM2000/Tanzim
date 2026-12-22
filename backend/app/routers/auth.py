@@ -119,8 +119,8 @@ def auth_config(db: DbSession):
     from ..services.platform_config_service import get_platform_setting
     from ..config import settings
     return {
-        "bale_enabled": bool((settings.POLMSG_BASE_URL and settings.POLMSG_SECRET) or settings.BALE_BOT_TOKEN),
-        "otp_enabled": bool(get_platform_setting(db, "otp_enabled", False)),
+        "bale_enabled": bool(settings.OTP_ENABLED and ((settings.POLMSG_BASE_URL and settings.POLMSG_SECRET) or settings.BALE_BOT_TOKEN)),
+        "otp_enabled": bool(settings.OTP_ENABLED and get_platform_setting(db, "otp_enabled", False)),
         "registration_enabled": bool(get_platform_setting(db, "registration_enabled", True)),
     }
 
@@ -140,6 +140,11 @@ def otp_request_endpoint(
 ):
     from ..services.platform_config_service import get_platform_setting
     from ..config import settings
+    if not settings.OTP_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="OTP_DISABLED",
+        )
     otp_active = True if settings.ENVIRONMENT == "test" else bool(get_platform_setting(db, "otp_enabled", False))
     if not otp_active:
         raise HTTPException(
@@ -183,6 +188,12 @@ def otp_verify_endpoint(
     request: Request,
     db: DbSession,
 ):
+    from ..config import settings
+    if not settings.OTP_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="OTP_DISABLED",
+        )
     res = verify_otp_and_login(
         db=db,
         phone_raw=payload.phone,

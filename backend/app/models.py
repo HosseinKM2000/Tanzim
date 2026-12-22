@@ -146,6 +146,13 @@ class Store(Base):
     owner_user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), index=True
     )
+    parent_store_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stores.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    branch_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    branch_address: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    branch_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    is_main_branch: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     plan: Mapped[str] = mapped_column(String(30), default="free")
     subscription_started_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
     subscription_expires_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME, nullable=True)
@@ -199,6 +206,49 @@ class StoreModeTransition(Base):
     from_policy_version: Mapped[int] = mapped_column(Integer)
     to_policy_version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+
+
+class BranchTransfer(Base):
+    __tablename__ = "branch_transfers"
+    __table_args__ = (
+        CheckConstraint("from_store_id <> to_store_id", name="ck_branch_transfers_distinct_stores"),
+        UniqueConstraint("transfer_code", name="uq_branch_transfers_code"),
+    )
+
+    id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True)
+    owner_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    from_store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="RESTRICT"), index=True)
+    to_store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="RESTRICT"), index=True)
+    actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    actor_membership_id: Mapped[int] = mapped_column(ForeignKey("store_memberships.id", ondelete="RESTRICT"))
+    transfer_code: Mapped[str] = mapped_column(String(64))
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="completed", server_default="completed")
+    created_at: Mapped[datetime] = mapped_column(UTC_DATETIME, default=_now)
+
+    lines: Mapped[list["BranchTransferLine"]] = relationship(
+        back_populates="transfer", cascade="all, delete-orphan"
+    )
+
+
+class BranchTransferLine(Base):
+    __tablename__ = "branch_transfer_lines"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_branch_transfer_lines_qty_pos"),
+    )
+
+    id: Mapped[int] = mapped_column(ENTITY_ID, primary_key=True)
+    transfer_id: Mapped[int] = mapped_column(
+        ForeignKey("branch_transfers.id", ondelete="CASCADE"), index=True
+    )
+    catalog_product_id: Mapped[int] = mapped_column(ForeignKey("catalog_products.id", ondelete="RESTRICT"))
+    source_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id", ondelete="RESTRICT"))
+    target_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id", ondelete="RESTRICT"))
+    product_name: Mapped[str] = mapped_column(String(200))
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    unit_cost: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+    transfer: Mapped["BranchTransfer"] = relationship(back_populates="lines")
 
 
 class StoreRole(Base):

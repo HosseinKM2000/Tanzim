@@ -46,6 +46,7 @@ import { Route as SettingExportRouteImport } from './routes/setting/export'
 import { Route as SettingCategoriesRouteImport } from './routes/setting/categories'
 import { Route as SettingCatalogsRouteImport } from './routes/setting/catalogs'
 import { Route as SettingCatalogImagesRouteImport } from './routes/setting/catalog-images'
+import { Route as SettingBranchesRouteImport } from './routes/setting/branches'
 import { Route as SettingBackupRouteImport } from './routes/setting/backup'
 import { Route as SettingAppearanceRouteImport } from './routes/setting/appearance'
 import { Route as ManagementUsersRouteImport } from './routes/management/users'
@@ -269,6 +270,11 @@ const SettingCatalogsRoute = SettingCatalogsRouteImport.update({
 const SettingCatalogImagesRoute = SettingCatalogImagesRouteImport.update({
   id: '/catalog-images',
   path: '/catalog-images',
+  getParentRoute: () => SettingRouteRoute,
+} as any)
+const SettingBranchesRoute = SettingBranchesRouteImport.update({
+  id: '/branches',
+  path: '/branches',
   getParentRoute: () => SettingRouteRoute,
 } as any)
 const SettingBackupRoute = SettingBackupRouteImport.update({
@@ -505,6 +511,7 @@ export interface FileRoutesByFullPath {
   '/management/users': typeof ManagementUsersRoute
   '/setting/appearance': typeof SettingAppearanceRoute
   '/setting/backup': typeof SettingBackupRoute
+  '/setting/branches': typeof SettingBranchesRoute
   '/setting/catalog-images': typeof SettingCatalogImagesRoute
   '/setting/catalogs': typeof SettingCatalogsRoute
   '/setting/categories': typeof SettingCategoriesRoute
@@ -577,6 +584,7 @@ export interface FileRoutesByTo {
   '/management/users': typeof ManagementUsersRoute
   '/setting/appearance': typeof SettingAppearanceRoute
   '/setting/backup': typeof SettingBackupRoute
+  '/setting/branches': typeof SettingBranchesRoute
   '/setting/catalog-images': typeof SettingCatalogImagesRoute
   '/setting/catalogs': typeof SettingCatalogsRoute
   '/setting/categories': typeof SettingCategoriesRoute
@@ -656,6 +664,7 @@ export interface FileRoutesById {
   '/management/users': typeof ManagementUsersRoute
   '/setting/appearance': typeof SettingAppearanceRoute
   '/setting/backup': typeof SettingBackupRoute
+  '/setting/branches': typeof SettingBranchesRoute
   '/setting/catalog-images': typeof SettingCatalogImagesRoute
   '/setting/catalogs': typeof SettingCatalogsRoute
   '/setting/categories': typeof SettingCategoriesRoute
@@ -735,6 +744,7 @@ export interface FileRouteTypes {
     | '/management/users'
     | '/setting/appearance'
     | '/setting/backup'
+    | '/setting/branches'
     | '/setting/catalog-images'
     | '/setting/catalogs'
     | '/setting/categories'
@@ -807,6 +817,7 @@ export interface FileRouteTypes {
     | '/management/users'
     | '/setting/appearance'
     | '/setting/backup'
+    | '/setting/branches'
     | '/setting/catalog-images'
     | '/setting/catalogs'
     | '/setting/categories'
@@ -885,6 +896,7 @@ export interface FileRouteTypes {
     | '/management/users'
     | '/setting/appearance'
     | '/setting/backup'
+    | '/setting/branches'
     | '/setting/catalog-images'
     | '/setting/catalogs'
     | '/setting/categories'
@@ -1209,6 +1221,13 @@ declare module '@tanstack/react-router' {
       path: '/catalog-images'
       fullPath: '/setting/catalog-images'
       preLoaderRoute: typeof SettingCatalogImagesRouteImport
+      parentRoute: typeof SettingRouteRoute
+    }
+    '/setting/branches': {
+      id: '/setting/branches'
+      path: '/branches'
+      fullPath: '/setting/branches'
+      preLoaderRoute: typeof SettingBranchesRouteImport
       parentRoute: typeof SettingRouteRoute
     }
     '/setting/backup': {
@@ -1632,6 +1651,7 @@ const ManagementRouteRouteWithChildren = ManagementRouteRoute._addFileChildren(
 interface SettingRouteRouteChildren {
   SettingAppearanceRoute: typeof SettingAppearanceRoute
   SettingBackupRoute: typeof SettingBackupRoute
+  SettingBranchesRoute: typeof SettingBranchesRoute
   SettingCatalogImagesRoute: typeof SettingCatalogImagesRoute
   SettingCatalogsRoute: typeof SettingCatalogsRoute
   SettingCategoriesRoute: typeof SettingCategoriesRoute
@@ -1655,6 +1675,7 @@ interface SettingRouteRouteChildren {
 const SettingRouteRouteChildren: SettingRouteRouteChildren = {
   SettingAppearanceRoute: SettingAppearanceRoute,
   SettingBackupRoute: SettingBackupRoute,
+  SettingBranchesRoute: SettingBranchesRoute,
   SettingCatalogImagesRoute: SettingCatalogImagesRoute,
   SettingCatalogsRoute: SettingCatalogsRoute,
   SettingCategoriesRoute: SettingCategoriesRoute,
