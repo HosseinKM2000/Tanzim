@@ -1026,6 +1026,11 @@ class InventoryItem(Base):
         return catalog.pack_size
 
     @property
+    def primary_sku(self) -> str | None:
+        active = next((sku for sku in self.skus if sku.status == "active" and sku.is_primary), None)
+        return active.raw_value if active is not None else None
+
+    @property
     def status(self) -> str:
         if self.quantity <= 0:
             return "out_of_stock"

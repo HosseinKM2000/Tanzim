@@ -249,3 +249,15 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         assert sync_retire.status_code == 200, sync_retire.text
         assert sync_retire.json()["results"][0]["status"] == "applied"
         assert sync_retire.json()["results"][0]["record"]["status"] == "retired"
+
+        searchable_id = sku_id + 3
+        searchable = client.post(
+            f"/api/store/product-identification/products/{product_id}/skus",
+            headers=headers,
+            json={"id": searchable_id, "value": "SEARCH-007", "source": "manual"},
+        )
+        assert searchable.status_code == 201, searchable.text
+        result = client.get("/api/products", headers=headers, params={"search": "search-007"})
+        assert result.status_code == 200, result.text
+        assert [item["id"] for item in result.json()["items"]] == [product_id]
+        assert result.json()["items"][0]["primary_sku"] == "SEARCH-007"

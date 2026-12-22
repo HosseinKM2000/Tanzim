@@ -16,6 +16,7 @@ import { labelStorage } from "@/shared/lib/infrastructure/storage/label-storage"
 import { isProductEligible } from "../domain/product-eligibility";
 import { barcodeLookupCandidates, generateInternalBarcode, inferSymbology, INTERNAL_BARCODE_SYMBOLOGY, validateBarcode } from "@/features/barcode/domain/barcode";
 import { barcodeRepository } from "@/features/barcode/services/barcode-repository";
+import { productSkuRepository } from "@/features/product-identification/product-sku.repository";
 import type { PendingBarcodeInput, ProductBarcode } from "@/features/barcode/types";
 import { categoryStorage } from "@/shared/lib/infrastructure/storage/category-storage";
 import { createLocalEntityId } from "@/shared/lib/infrastructure/storage/local-entity-id";
@@ -203,6 +204,9 @@ class InventoryService {
       const barcodeCandidates = barcodeLookupCandidates(params.search, inferSymbology(params.search));
       const barcodeProductIds = new Set((await Promise.all(barcodeCandidates.map((value) => barcodeRepository.findByValue(value))))
         .flat().filter((barcode) => barcode.is_active).map((barcode) => barcode.product_id));
+      const skuProductIds = new Set((await productSkuRepository.getAll())
+        .filter((sku) => sku.status === "active" && normalizeProductSearch(sku.canonical_value).includes(search))
+        .map((sku) => sku.product_id));
 
       products = products.filter((product) => {
         const name = normalizeProductSearch(product.catalog_product?.name ?? "");
@@ -218,7 +222,8 @@ class InventoryService {
           note.includes(search) ||
           description.includes(search) ||
           labelMatch ||
-          barcodeProductIds.has(product.id)
+          barcodeProductIds.has(product.id) ||
+          skuProductIds.has(product.id)
         );
       });
     }

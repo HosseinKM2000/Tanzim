@@ -63,7 +63,7 @@ describe("local-first inventory service", () => {
     mocks.user.mockReturnValue({ id: 7, store_id: 7 });
     mocks.isTeamMode.mockReturnValue(false);
     await db.open();
-    await Promise.all([db.barcodes.clear(), db.categories.clear(), db.syncMetadata.clear()]);
+    await Promise.all([db.barcodes.clear(), db.productSkus.clear(), db.categories.clear(), db.syncMetadata.clear()]);
   });
 
   it("commits an external barcode with its Solo product and embeds one immutable server command", async () => {
@@ -311,6 +311,22 @@ describe("local-first inventory service", () => {
     ]);
     const result = await inventoryService.getAll({ search: "ویژه   فروش" });
     expect(result.map((item) => item.id)).toEqual([1]);
+  });
+
+  it("searches active store-scoped SKUs locally", async () => {
+    const first = product({ id: 41, custom_label: "محصول اول" });
+    const second = product({ id: 42, custom_label: "محصول دوم" });
+    mocks.getAll.mockResolvedValue([first, second]);
+    await db.productSkus.put({
+      local_key: "7:7:501", local_user_id: 7, local_store_id: 7, store_id: 7,
+      id: 501, product_id: 42, raw_value: "SKU-0007", canonical_value: "SKU-0007",
+      source: "manual", status: "active", is_primary: true, external_system: null,
+      external_reference: null, replaced_by_sku_id: null, version: 1,
+      created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", retired_at: null,
+    });
+
+    const result = await inventoryService.getAll({ search: "sku-0007" });
+    expect(result.map((item) => item.id)).toEqual([42]);
   });
 
   it("matches any selected label and combines the label filter with search and category", async () => {

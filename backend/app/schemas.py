@@ -707,6 +707,7 @@ class InventoryOut(BaseModel):
     media_preview_url: str | None = None
     media_detail_url: str | None = None
     version: int = 1
+    primary_sku: str | None = None
 
     custom_label: str | None = None
     note: str | None = None
