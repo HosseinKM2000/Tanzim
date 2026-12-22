@@ -1,3 +1,4 @@
+import json
 import uuid
 
 import pytest
@@ -97,6 +98,7 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         headers = {
             "Authorization": f"Bearer {signup.json()['access_token']}",
             "X-Device-Fingerprint": device,
+            "X-Client-Data-Schema": "2",
         }
 
         initial = client.get("/api/store/product-identification", headers=headers)
@@ -201,6 +203,10 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         assert retired_resolution.status_code == 200, retired_resolution.text
         assert retired_resolution.json()["status"] == "retired"
 
+        snapshot = client.get("/api/sync/product-skus", headers=headers)
+        assert snapshot.status_code == 200, snapshot.text
+        assert [item["id"] for item in snapshot.json()["items"] if item["id"] == sku_id] == [sku_id]
+
         recycled = client.post(
             f"/api/store/product-identification/products/{product_id}/skus",
             headers=headers,
@@ -208,3 +214,38 @@ def test_owner_can_update_settings_with_optimistic_concurrency() -> None:
         )
         assert recycled.status_code == 409, recycled.text
         assert recycled.json()["detail"] == "SKU_VALUE_RESERVED"
+
+        sync_sku_id = sku_id + 2
+        sync_create = client.post("/api/sync/batch", headers=headers, data={
+            "operations_json": json.dumps({"operations": [{
+                "operation_id": f"sku-create-{token[:12]}",
+                "entity": "product_sku",
+                "entity_id": sync_sku_id,
+                "operation": "CREATE",
+                "payload": {
+                    "product_id": product_id,
+                    "raw_value": "SYNC-001",
+                    "canonical_value": "SYNC-001",
+                    "source": "manual",
+                    "version": 1,
+                },
+                "base_version": 1,
+            }]})
+        })
+        assert sync_create.status_code == 200, sync_create.text
+        assert sync_create.json()["results"][0]["status"] == "applied"
+        assert sync_create.json()["results"][0]["record"]["canonical_value"] == "SYNC-001"
+
+        sync_retire = client.post("/api/sync/batch", headers=headers, data={
+            "operations_json": json.dumps({"operations": [{
+                "operation_id": f"sku-retire-{token[:12]}",
+                "entity": "product_sku",
+                "entity_id": sync_sku_id,
+                "operation": "DELETE",
+                "payload": {"version": 1},
+                "base_version": 1,
+            }]})
+        })
+        assert sync_retire.status_code == 200, sync_retire.text
+        assert sync_retire.json()["results"][0]["status"] == "applied"
+        assert sync_retire.json()["results"][0]["record"]["status"] == "retired"

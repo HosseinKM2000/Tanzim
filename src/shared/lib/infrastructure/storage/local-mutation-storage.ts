@@ -97,6 +97,10 @@ export const localMutationStorage = {
     return run([db.barcodes, db.syncQueue], operation);
   },
 
+  productSku<T>(operation: () => Promise<T>) {
+    return run([db.productSkus, db.syncQueue], operation);
+  },
+
   movement<T>(operation: () => Promise<T>) {
     return run([db.inventoryItems, db.inventoryMovements, db.syncQueue], operation);
   },

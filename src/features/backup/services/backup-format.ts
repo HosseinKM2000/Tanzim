@@ -57,7 +57,7 @@ export async function buildBackupEnvelope(input: {
   data: BackupData;
   createdAt?: string;
 }): Promise<BackupEnvelope> {
-  const data: BackupData = { ...input.data, barcodes: input.data.barcodes ?? [], inventoryMovements: input.data.inventoryMovements ?? [], invoices: input.data.invoices ?? [] };
+  const data: BackupData = { ...input.data, barcodes: input.data.barcodes ?? [], productSkus: input.data.productSkus ?? [], inventoryMovements: input.data.inventoryMovements ?? [], invoices: input.data.invoices ?? [] };
   const snapshotRevision = await revisionForBackupData(data);
   const unsigned: Omit<BackupEnvelope, "integrity"> = {
     format: BACKUP_FORMAT,
@@ -73,6 +73,7 @@ export async function buildBackupEnvelope(input: {
       barcodes: data.barcodes?.length ?? 0,
       inventoryMovements: data.inventoryMovements?.length ?? 0,
       invoices: data.invoices?.length ?? 0,
+      productSkus: data.productSkus?.length ?? 0,
       pendingOperations: data.pendingOperations.length,
       images: data.images.length,
       unavailableImages: data.unavailableImages.length,
@@ -97,6 +98,7 @@ function hasValidDataShape(value: unknown) {
     (value.barcodes === undefined || Array.isArray(value.barcodes)) &&
     (value.inventoryMovements === undefined || Array.isArray(value.inventoryMovements)) &&
     (value.invoices === undefined || Array.isArray(value.invoices)) &&
+    (value.productSkus === undefined || Array.isArray(value.productSkus)) &&
     Array.isArray(value.pendingOperations) &&
     Array.isArray(value.reconciliation) &&
     isRecord(value.preferences) &&
@@ -126,7 +128,7 @@ function uniqueIds(items: Array<{ id: number }>, code: string) {
   return ids;
 }
 
-const OPERATION_ENTITIES = new Set(["product", "category", "label", "barcode", "inventory_movement", "invoice"]);
+const OPERATION_ENTITIES = new Set(["product", "category", "label", "barcode", "product_sku", "inventory_movement", "invoice"]);
 const OPERATION_ACTIONS = new Set(["CREATE", "UPDATE", "DELETE"]);
 
 function isNonNegativeInteger(value: unknown) {
@@ -141,6 +143,7 @@ export function validateBackupForRestore(envelope: BackupEnvelope, expectedUserI
   const categoryIds = uniqueIds(data.categories, "BACKUP_CATEGORY_IDS_INVALID");
   const labelIds = uniqueIds(data.labels, "BACKUP_LABEL_IDS_INVALID");
   const barcodeIds = uniqueIds(data.barcodes ?? [], "BACKUP_BARCODE_IDS_INVALID");
+  uniqueIds(data.productSkus ?? [], "BACKUP_SKU_IDS_INVALID");
   uniqueIds(data.inventoryMovements ?? [], "BACKUP_MOVEMENT_IDS_INVALID");
   uniqueIds(data.invoices ?? [], "BACKUP_INVOICE_IDS_INVALID");
 
@@ -161,6 +164,10 @@ export function validateBackupForRestore(envelope: BackupEnvelope, expectedUserI
   for (const barcode of data.barcodes ?? []) {
     if (!isRecord(barcode) || typeof barcode.value !== "string" || !Number.isSafeInteger(barcode.product_id)) throw new Error("BACKUP_RECORD_INVALID");
     if (!productIds.has(barcode.product_id as number)) throw new Error("BACKUP_RELATIONSHIP_INVALID");
+  }
+  for (const sku of data.productSkus ?? []) {
+    if (!isRecord(sku) || typeof sku.raw_value !== "string" || typeof sku.canonical_value !== "string" || !Number.isSafeInteger(sku.product_id)) throw new Error("BACKUP_SKU_INVALID");
+    if (!productIds.has(sku.product_id as number)) throw new Error("BACKUP_RELATIONSHIP_INVALID");
   }
   for (const movement of data.inventoryMovements ?? []) {
     if (!isRecord(movement) || !Number.isSafeInteger(movement.product_id) || !Number.isSafeInteger(movement.delta) || movement.delta === 0) {
@@ -223,7 +230,7 @@ export async function parseBackupEnvelope(raw: string, expectedUserId: number, e
     throw new Error("BACKUP_INVALID_JSON");
   }
   if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) throw new Error("BACKUP_FORMAT_INVALID");
-  if (parsed.formatVersion !== BACKUP_FORMAT_VERSION || ![1, 2, 3, 4, 5, BACKUP_SCHEMA_VERSION].includes(Number(parsed.schemaVersion))) {
+  if (parsed.formatVersion !== BACKUP_FORMAT_VERSION || ![1, 2, 3, 4, 5, 6, BACKUP_SCHEMA_VERSION].includes(Number(parsed.schemaVersion))) {
     throw new Error("BACKUP_SCHEMA_UNSUPPORTED");
   }
   const envelope = parsed as unknown as BackupEnvelope;
@@ -238,6 +245,7 @@ export async function parseBackupEnvelope(raw: string, expectedUserId: number, e
     labels: envelope.data.labels.length,
     ...(envelope.schemaVersion >= 3 ? { barcodes: envelope.data.barcodes?.length ?? 0, inventoryMovements: envelope.data.inventoryMovements?.length ?? 0 } : {}),
     ...(envelope.schemaVersion >= 5 ? { invoices: envelope.data.invoices?.length ?? 0 } : {}),
+    ...(envelope.schemaVersion >= 7 ? { productSkus: envelope.data.productSkus?.length ?? 0 } : {}),
     pendingOperations: envelope.data.pendingOperations.length,
     images: envelope.data.images.length,
     unavailableImages: envelope.data.unavailableImages.length,
@@ -256,7 +264,7 @@ export async function parseBackupEnvelope(raw: string, expectedUserId: number, e
     reservation_id: barcode.reservation_id ?? null,
     category_reference_key: barcode.category_reference_key ?? null,
   }));
-  const normalized = { ...envelope, data: { ...envelope.data, products, barcodes, inventoryMovements: envelope.data.inventoryMovements ?? [], invoices: envelope.data.invoices ?? [] } };
+  const normalized = { ...envelope, data: { ...envelope.data, products, barcodes, productSkus: envelope.data.productSkus ?? [], inventoryMovements: envelope.data.inventoryMovements ?? [], invoices: envelope.data.invoices ?? [] } };
   validateBackupForRestore(normalized, expectedUserId, expectedStoreId);
   return normalized;
 }

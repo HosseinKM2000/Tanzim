@@ -29,6 +29,7 @@ from ..models import (
     Label,
     MediaAsset,
     ProductBarcode,
+    ProductSku,
     ReferenceSector,
     SyncChange,
     SyncOperation,
@@ -43,6 +44,7 @@ from ..services.store_authorization import StorePermission, effective_permission
 from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
 from ..services.invoice_service import cancel_invoice, post_invoice, return_invoice
+from ..services.product_identification_service import register_sku, retire_sku
 from ..services.inventory_projection import apply_inventory_packaging, inventory_record
 from ..services.taxonomy_service import (
     SYSTEM_DEFAULT_CATEGORY_NAME,
@@ -63,6 +65,8 @@ from ..schemas import (
     InventoryMovementOut,
     BarcodeOut,
     BarcodeSnapshot,
+    ProductSkuOut,
+    ProductSkuSnapshot,
     CategoryOut,
     SyncBatchRequest,
     SyncBatchResponse,
@@ -227,6 +231,8 @@ def _authorize_operation(
     required: set[str]
     if operation.entity == "barcode":
         required = {StorePermission.BARCODE_MANAGE.value}
+    elif operation.entity == "product_sku":
+        required = {StorePermission.PRODUCTS_EDIT.value}
     elif operation.entity == "inventory_movement":
         required = {StorePermission.BARCODE_LOOKUP.value, StorePermission.QUANTITY_CHANGE.value}
     elif operation.entity == "invoice":
@@ -856,6 +862,59 @@ def _apply_barcode(db: DbSession, user: User, operation: SyncOperationIn) -> Syn
     )
 
 
+def _apply_product_sku(db: DbSession, user: User, operation: SyncOperationIn) -> SyncOperationResult:
+    payload = operation.payload or {}
+    membership_id = getattr(user, "membership_id", None)
+    if not isinstance(membership_id, int):
+        raise ValueError("STORE_MEMBERSHIP_REQUIRED")
+    try:
+        if operation.operation == "CREATE":
+            sku, _ = register_sku(
+                db,
+                store_id=user.store_id,
+                membership_id=membership_id,
+                sku_id=operation.entity_id,
+                product_id=payload.get("product_id"),
+                value=payload.get("raw_value", payload.get("value")),
+                source=payload.get("source"),
+                external_system=payload.get("external_system"),
+                external_reference=payload.get("external_reference"),
+            )
+        elif operation.operation == "DELETE":
+            if operation.base_version is None:
+                raise ValueError("SKU_BASE_VERSION_REQUIRED")
+            sku = retire_sku(
+                db,
+                store_id=user.store_id,
+                membership_id=membership_id,
+                sku_id=operation.entity_id,
+                expected_version=operation.base_version,
+            )
+        else:
+            raise ValueError("SKU_VALUE_IMMUTABLE")
+    except HTTPException as error:
+        detail = str(error.detail)
+        if error.status_code == 409:
+            current = db.scalar(select(ProductSku).where(
+                ProductSku.id == operation.entity_id,
+                ProductSku.store_id == user.store_id,
+            ))
+            return SyncOperationResult(
+                operation_id=operation.operation_id,
+                status="conflict",
+                entity_id=operation.entity_id,
+                record=ProductSkuOut.model_validate(current).model_dump(mode="json") if current else None,
+                error=detail,
+            )
+        raise ValueError(detail) from error
+    return SyncOperationResult(
+        operation_id=operation.operation_id,
+        status="applied",
+        entity_id=sku.id,
+        record=ProductSkuOut.model_validate(sku).model_dump(mode="json"),
+    )
+
+
 def _apply_inventory_movement(db: DbSession, user: User, operation: SyncOperationIn) -> SyncOperationResult:
     if operation.operation != "CREATE":
         raise ValueError("INVENTORY_MOVEMENT_IMMUTABLE")
@@ -1459,20 +1518,21 @@ async def push_batch(
             results.append(result)
             continue
 
-        if operation.entity in {"barcode", "inventory_movement"}:
+        if operation.entity in {"barcode", "product_sku", "inventory_movement"}:
             try:
                 with db.begin_nested():
                     if operation.entity == "barcode":
                         result = _apply_barcode(db, current_user, operation)
+                    elif operation.entity == "product_sku":
+                        result = _apply_product_sku(db, current_user, operation)
                     else:
                         result = _apply_inventory_movement(db, current_user, operation)
             except ValueError as error:
                 result = SyncOperationResult(operation_id=operation.operation_id, status="fatal_error", entity_id=operation.entity_id, error=str(error))
-            action = (
-                f"barcode.{operation.operation.lower()}"
-                if operation.entity == "barcode"
-                else f"inventory.scan.{(operation.payload or {}).get('kind', 'change')}"
-            )
+            if operation.entity == "inventory_movement":
+                action = f"inventory.scan.{(operation.payload or {}).get('kind', 'change')}"
+            else:
+                action = f"{operation.entity}.{operation.operation.lower()}"
             record_store_activity(
                 db,
                 current_user,
@@ -1809,6 +1869,21 @@ def barcode_snapshot(
         raise HTTPException(status_code=403, detail=detail)
     items = list(db.scalars(select(ProductBarcode).where(ProductBarcode.store_id == current_user.store_id)))
     return BarcodeSnapshot(items=[BarcodeOut.model_validate(item) for item in items])
+
+
+@router.get("/product-skus", response_model=ProductSkuSnapshot)
+def product_sku_snapshot(
+    current_user: CurrentProductReader,
+    db: DbSession,
+    client_data_schema: Annotated[int | None, Header(alias="X-Client-Data-Schema")] = None,
+) -> ProductSkuSnapshot:
+    _require_store_aware_client(client_data_schema)
+    entitlement = entitlement_for_user(db, current_user)
+    if not entitlement["capabilities"].get("sync", False):
+        detail = "ENTITLEMENT_EXPIRED" if entitlement["status"] == "expired" else "CAPABILITY_REQUIRED:sync"
+        raise HTTPException(status_code=403, detail=detail)
+    items = list(db.scalars(select(ProductSku).where(ProductSku.store_id == current_user.store_id)))
+    return ProductSkuSnapshot(items=[ProductSkuOut.model_validate(item) for item in items])
 
 
 @router.get("/changes", response_model=SyncChangesResponse)

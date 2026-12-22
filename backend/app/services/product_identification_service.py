@@ -158,11 +158,11 @@ def register_sku(
         external_reference=external_reference,
         created_by_membership_id=membership_id,
     )
-    db.add(sku)
     try:
-        db.flush()
+        with db.begin_nested():
+            db.add(sku)
+            db.flush()
     except IntegrityError as error:
-        db.rollback()
         raise HTTPException(status_code=409, detail="SKU_REGISTRATION_CONFLICT") from error
     return sku, True
 

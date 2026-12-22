@@ -93,6 +93,7 @@ function createReviewItems(sessionId: string, envelope: BackupEnvelope, user: Us
   add("category", envelope.data.categories);
   add("label", envelope.data.labels);
   add("barcode", envelope.data.barcodes ?? []);
+  add("product_sku", envelope.data.productSkus ?? []);
   add("inventory_movement", envelope.data.inventoryMovements ?? [], true);
   return items;
 }
@@ -179,21 +180,23 @@ async function commitRestore(session: RecoverySession, items: RecoveryReviewItem
   const current = session.checkpoint.data;
   const { storeId } = scopeFor(user);
   renewMaintenance(user.id, storeId);
-  await db.transaction("rw", [db.inventoryItems, db.categories, db.labels, db.barcodes, db.inventoryMovements, db.invoices, db.syncMetadata, db.recoverySessions, db.recoveryItems], async () => {
+  await db.transaction("rw", [db.inventoryItems, db.categories, db.labels, db.barcodes, db.productSkus, db.inventoryMovements, db.invoices, db.syncMetadata, db.recoverySessions, db.recoveryItems], async () => {
     assertActiveScope(user);
-    const [products, categories, labels, barcodes, movements, invoices] = await Promise.all([
+    const [products, categories, labels, barcodes, productSkus, movements, invoices] = await Promise.all([
       db.inventoryItems.where("[local_user_id+local_store_id]").equals([user.id, storeId]).primaryKeys(),
       db.categories.where("[local_user_id+local_store_id]").equals([user.id, storeId]).primaryKeys(),
       db.labels.where("[local_user_id+local_store_id]").equals([user.id, storeId]).primaryKeys(),
       db.barcodes.where("[local_user_id+local_store_id]").equals([user.id, storeId]).primaryKeys(),
+      db.productSkus.where("[local_user_id+local_store_id]").equals([user.id, storeId]).primaryKeys(),
       db.inventoryMovements.where("[local_user_id+local_store_id]").equals([user.id, storeId]).primaryKeys(),
       db.invoices.where("[local_user_id+local_store_id]").equals([user.id, storeId]).primaryKeys(),
     ]);
-    await Promise.all([db.inventoryItems.bulkDelete(products), db.categories.bulkDelete(categories), db.labels.bulkDelete(labels), db.barcodes.bulkDelete(barcodes), db.inventoryMovements.bulkDelete(movements), db.invoices.bulkDelete(invoices)]);
+    await Promise.all([db.inventoryItems.bulkDelete(products), db.categories.bulkDelete(categories), db.labels.bulkDelete(labels), db.barcodes.bulkDelete(barcodes), db.productSkus.bulkDelete(productSkus), db.inventoryMovements.bulkDelete(movements), db.invoices.bulkDelete(invoices)]);
     await db.inventoryItems.bulkPut(remap(mergeCurrentOverImported(data.products, current.products), user));
     await db.categories.bulkPut(remap(mergeCurrentOverImported(data.categories, current.categories), user));
     await db.labels.bulkPut(remap(mergeCurrentOverImported(data.labels, current.labels), user));
     await db.barcodes.bulkPut(remap(mergeCurrentOverImported(data.barcodes ?? [], current.barcodes ?? []), user).map((item) => ({ ...item, store_id: storeId })));
+    await db.productSkus.bulkPut(remap(mergeCurrentOverImported(data.productSkus ?? [], current.productSkus ?? []), user).map((item) => ({ ...item, store_id: storeId })));
     await db.inventoryMovements.bulkPut(remap(mergeCurrentOverImported(data.inventoryMovements ?? [], current.inventoryMovements ?? []), user));
     await db.invoices.bulkPut(remap(mergeCurrentOverImported(data.invoices ?? [], current.invoices ?? []), user));
     await db.recoveryItems.bulkPut(items);
@@ -224,6 +227,11 @@ function authorizeRecoverySubmission(item: RecoveryReviewItem) {
   if (item.entity === "barcode") {
     accessState.requireCapability("barcode.manage");
     accessState.requireStorePermission("barcodes.manage");
+    return;
+  }
+  if (item.entity === "product_sku") {
+    accessState.requireCapability("inventory.write");
+    accessState.requireStorePermission("products.edit");
     return;
   }
   if (item.entity === "inventory_movement") {

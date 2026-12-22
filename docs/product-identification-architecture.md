@@ -1,6 +1,6 @@
 # Product identification architecture
 
-Status: foundation, owner-only policy API and server SKU lifecycle implemented; product-form integration, sync projection and UI activation remain deferred.
+Status: foundation, owner-only policy API, server SKU lifecycle, Dexie projection, outbox sync and backup schema v7 implemented; product-form integration and UI activation remain deferred.
 
 ## Invariants
 
@@ -24,6 +24,8 @@ SKU normalization v1 applies Unicode NFKC, trims outer whitespace, collapses non
 The existing `product_barcodes` and `barcode_reservations` remain the barcode registry. A parallel generic identifier table is intentionally not introduced.
 
 The server lifecycle permits one active SKU per store product. Both SKU value uniqueness and the one-active-SKU rule are database constraints, not check-then-insert conventions. Registration accepts collision-safe JSON integer IDs so the later offline outbox can replay the same command idempotently. Retirement preserves the row and reserves its canonical value permanently.
+
+Offline SKU records are partitioned by authenticated actor and store in Dexie v16. The SKU row and its outbox command commit in one local transaction. Push uses the existing operation fingerprint/idempotency protocol; pull uses a store-scoped full snapshot while preserving records with pending local commands. Conflicts remain in the recovery queue and never cause automatic SKU rewriting. Local backups include SKU records starting with backup schema v7, while schema v6 and older backups remain readable.
 
 ## Rollout contract
 

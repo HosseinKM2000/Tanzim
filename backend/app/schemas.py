@@ -1016,6 +1016,10 @@ class ProductSkuResolutionOut(BaseModel):
     sku: ProductSkuOut | None = None
 
 
+class ProductSkuSnapshot(BaseModel):
+    items: list[ProductSkuOut]
+
+
 class InventoryMovementOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -1041,7 +1045,7 @@ class InventoryMovementOut(BaseModel):
 
 class SyncOperationIn(BaseModel):
     operation_id: str = Field(min_length=1, max_length=64)
-    entity: Literal["product", "category", "label", "barcode", "inventory_movement", "invoice"]
+    entity: Literal["product", "category", "label", "barcode", "product_sku", "inventory_movement", "invoice"]
     entity_id: int
     operation: Literal["CREATE", "UPDATE", "DELETE"]
     payload: dict[str, Any] | None = None
