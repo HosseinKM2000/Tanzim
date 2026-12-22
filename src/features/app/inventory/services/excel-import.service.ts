@@ -12,8 +12,11 @@ import {
   MAX_PRODUCT_NOTE_LENGTH,
   MAX_PRODUCT_PRICE,
 } from "../domain/product-validation";
+import { normalizeSku } from "@/features/product-identification/product-sku.service";
+import { productSkuRepository } from "@/features/product-identification/product-sku.repository";
+import { getIdentificationSettingsForProductForm } from "@/features/product-identification/identification-settings.api";
 
-export const IMPORT_HEADERS = ["نام محصول", "تعداد", "قیمت فروش", "قیمت خرید", "توضیحات", "یادداشت", "بارکد اصلی"] as const;
+export const IMPORT_HEADERS = ["نام محصول", "SKU", "تعداد", "قیمت فروش", "قیمت خرید", "توضیحات", "یادداشت", "بارکد اصلی"] as const;
 const LEGACY_PRICE_HEADER = "قیمت";
 export const IMPORT_MAX_BYTES = 20 * 1024 * 1024;
 const CHUNK_SIZE = 50;
@@ -53,7 +56,7 @@ export function partitionImportRows(rows: ImportRow[], existingNames: Iterable<s
   return { fresh, duplicate };
 }
 
-export type ImportRow = { row: number; name: string; quantity: number; price: number; priceDisplay?: number | null; salePrice: number | null; purchasePrice: number | null; description: string; note: string; barcode: string; errors: string[] };
+export type ImportRow = { row: number; name: string; sku: string; quantity: number; price: number; priceDisplay?: number | null; salePrice: number | null; purchasePrice: number | null; description: string; note: string; barcode: string; errors: string[] };
 
 function normalizeDigits(value: string) {
   return value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
@@ -112,11 +115,11 @@ export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
   const workbook = await loadWorkbook(fromBlob(file));
   const sheet = getSheetByIndex(workbook, 0);
   if (!sheet) throw new Error("فایل باید حداقل یک برگه داشته باشد");
-  const headers = Array.from({ length: 8 }, (_, index) => textValue(getCell(sheet, 1, index + 1), [])).filter(Boolean);
+  const headers = Array.from({ length: IMPORT_HEADERS.length + 1 }, (_, index) => textValue(getCell(sheet, 1, index + 1), [])).filter(Boolean);
   const positions = new Map(headers.map((header, index) => [header, index]));
-  if (positions.has(LEGACY_PRICE_HEADER) && positions.has(IMPORT_HEADERS[2])) throw new Error("ستون قیمت و قیمت فروش هم‌زمان مجاز نیستند");
-  const saleHeader = positions.has(IMPORT_HEADERS[2]) ? IMPORT_HEADERS[2] : positions.has(LEGACY_PRICE_HEADER) ? LEGACY_PRICE_HEADER : null;
-  if (!positions.has(IMPORT_HEADERS[0]) || !positions.has(IMPORT_HEADERS[1])) throw new Error("ستون‌های نام محصول و تعداد الزامی هستند");
+  if (positions.has(LEGACY_PRICE_HEADER) && positions.has(IMPORT_HEADERS[3])) throw new Error("ستون قیمت و قیمت فروش هم‌زمان مجاز نیستند");
+  const saleHeader = positions.has(IMPORT_HEADERS[3]) ? IMPORT_HEADERS[3] : positions.has(LEGACY_PRICE_HEADER) ? LEGACY_PRICE_HEADER : null;
+  if (!positions.has(IMPORT_HEADERS[0]) || !positions.has(IMPORT_HEADERS[2])) throw new Error("ستون‌های نام محصول و تعداد الزامی هستند");
   const allowed = new Set<string>([...IMPORT_HEADERS, LEGACY_PRICE_HEADER]);
   if (headers.some((header) => !allowed.has(header)) || new Set(headers).size !== headers.length) throw new Error("ستون‌های فایل تکراری یا ناشناخته هستند");
   const maxRow = getMaxRow(sheet);
@@ -135,18 +138,25 @@ export async function parseProductWorkbook(file: File): Promise<ImportRow[]> {
     const name = value(IMPORT_HEADERS[0]).normalize("NFC").trim();
     if (!name) errors.push("نام محصول الزامی است");
     if (name.length > MAX_PRODUCT_NAME_LENGTH) errors.push("نام محصول بیش از ۲۰۰ نویسه است");
-    const description = value(IMPORT_HEADERS[4]);
-    const note = value(IMPORT_HEADERS[5]);
+    const sku = value(IMPORT_HEADERS[1]);
+    const skuColumn = positions.get(IMPORT_HEADERS[1]);
+    const skuCell = skuColumn == null ? undefined : getCell(sheet, row, skuColumn + 1);
+    if (sku && typeof skuCell?.value === "number") errors.push("SKU باید به‌صورت متن وارد شود تا صفرهای ابتدایی حفظ شوند");
+    if (sku) {
+      try { normalizeSku(sku); } catch { errors.push("SKU معتبر نیست"); }
+    }
+    const description = value(IMPORT_HEADERS[5]);
+    const note = value(IMPORT_HEADERS[6]);
     if (description.length > MAX_PRODUCT_NOTE_LENGTH) errors.push("توضیحات بیش از ۵٬۰۰۰ کاراکتر است");
     if (note.length > MAX_PRODUCT_NOTE_LENGTH) errors.push("یادداشت بیش از ۵٬۰۰۰ کاراکتر است");
-    const barcode = value(IMPORT_HEADERS[6]);
+    const barcode = value(IMPORT_HEADERS[7]);
     if (barcode) {
       const validation = validateBarcode(barcode, inferSymbology(barcode));
       if (!validation.valid) errors.push(validation.error ?? "بارکد نامعتبر است");
     }
     const sale = priceValue(saleHeader ? value(saleHeader) : "", "قیمت فروش", priceUnit, errors);
-    const purchase = priceValue(value(IMPORT_HEADERS[3]), "قیمت خرید", priceUnit, errors);
-    rows.push({ row, name, quantity: quantityValue(value(IMPORT_HEADERS[1]), errors), price: sale.canonical ?? 0, priceDisplay: sale.display, salePrice: sale.canonical, purchasePrice: purchase.canonical, description, note, barcode, errors });
+    const purchase = priceValue(value(IMPORT_HEADERS[4]), "قیمت خرید", priceUnit, errors);
+    rows.push({ row, name, sku, quantity: quantityValue(value(IMPORT_HEADERS[2]), errors), price: sale.canonical ?? 0, priceDisplay: sale.display, salePrice: sale.canonical, purchasePrice: purchase.canonical, description, note, barcode, errors });
   }
   return rows;
 }
@@ -185,6 +195,24 @@ async function validateBarcodeBatch(rows: ImportRow[]) {
   }
 }
 
+async function validateSkuBatch(rows: ImportRow[]) {
+  const withSku = rows.filter((row) => row.sku);
+  if (withSku.length === 0) return;
+  const policy = await getIdentificationSettingsForProductForm();
+  if (policy.sku_mode !== "imported" && policy.sku_mode !== "hybrid") {
+    throw new Error("سیاست فعلی مجموعه اجازه ورود SKU از فایل را نمی‌دهد");
+  }
+  const seen = new Set<string>();
+  for (const row of withSku) {
+    const { canonical } = normalizeSku(row.sku);
+    if (seen.has(canonical)) throw new Error(`SKU تکراری در ردیف ${row.row.toLocaleString("fa-IR")}`);
+    if ((await productSkuRepository.findCanonical(canonical)).length) {
+      throw new Error(`SKU ردیف ${row.row.toLocaleString("fa-IR")} قبلاً ثبت یا رزرو شده است`);
+    }
+    seen.add(canonical);
+  }
+}
+
 export async function fingerprintImportFile(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -211,6 +239,7 @@ export async function importProductRows(rows: ImportRow[], onProgress?: (progres
   const existing = await inventoryRepository.getAll();
   const { fresh, duplicate } = partitionImportRows(rows, existing.filter((product) => !product.deleted_at).map((product) => product.custom_label || product.catalog_product?.name || ""));
   await validateBarcodeBatch(fresh);
+  await validateSkuBatch(fresh);
   const batches = fresh.length === 0 ? 0 : Math.ceil(fresh.length / CHUNK_SIZE);
   let created = 0;
   let batch = 0;
@@ -222,6 +251,7 @@ export async function importProductRows(rows: ImportRow[], onProgress?: (progres
       sourceRows.map((row) => row.barcode
         ? [{ value: row.barcode, source: "manufacturer" as const, meaning: "unit" as const, scanQuantity: 1 }]
         : []),
+      sourceRows.map((row) => row.sku ? { value: row.sku, source: "imported" as const } : null),
     );
     created += saved.length;
     onProgress?.({ done: created + duplicate, total: rows.length, batch, batches });

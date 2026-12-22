@@ -180,6 +180,36 @@ async function prepareCreationBarcodes(
   return { barcodes, commandFields };
 }
 
+async function prepareCreationSku(record: Product, input?: PendingProductSkuInput | null) {
+  if (!input) return { sku: null, commandFields: {} as Record<string, unknown> };
+  if (input.source === "external" && !input.externalSystem) throw new Error("EXTERNAL_SYSTEM_REQUIRED");
+  if (input.source !== "external" && input.source !== "generated" && (input.externalSystem || input.externalReference)) {
+    throw new Error("EXTERNAL_METADATA_REQUIRES_EXTERNAL_SOURCE");
+  }
+  const normalized = input.source === "generated"
+    ? { raw: `PENDING:${record.id}`, canonical: `PENDING:${record.id}` }
+    : normalizeSku(input.value);
+  if (input.source !== "generated" && (await productSkuRepository.findCanonical(normalized.canonical)).length) {
+    throw new Error("SKU_VALUE_RESERVED");
+  }
+  const now = new Date().toISOString();
+  const sku: ProductSku = {
+    id: createLocalEntityId(), product_id: record.id, raw_value: normalized.raw,
+    canonical_value: normalized.canonical, source: input.source,
+    status: input.source === "generated" ? "pending_allocation" : "active", is_primary: true,
+    external_system: input.source === "generated" ? null : input.externalSystem ?? null,
+    external_reference: input.source === "generated" ? null : input.externalReference ?? null,
+    replaced_by_sku_id: null, version: 1, created_at: now, updated_at: now, retired_at: null,
+  };
+  const commandFields = input.source === "generated"
+    ? { initial_sku: { id: sku.id, source: "generated" } }
+    : { initial_sku: {
+        id: sku.id, value: sku.raw_value, source: sku.source,
+        external_system: sku.external_system, external_reference: sku.external_reference,
+      } };
+  return { sku, commandFields };
+}
+
 async function resolveCreationCategory(
   record: Product,
 ): Promise<{ record: Product; commandCategoryFields: Record<string, unknown> }> {
@@ -333,46 +363,7 @@ class InventoryService {
     const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
     const { barcodes: creationBarcodes, commandFields: embeddedBarcodePayload } =
       await prepareCreationBarcodes(record, pendingBarcodes, occupiedValues);
-    let creationSku: ProductSku | null = null;
-    let embeddedSkuPayload: Record<string, unknown> = {};
-    if (pendingSku) {
-      if (pendingSku.source === "external" && !pendingSku.externalSystem) throw new Error("EXTERNAL_SYSTEM_REQUIRED");
-      if (pendingSku.source !== "external" && pendingSku.source !== "generated" && (pendingSku.externalSystem || pendingSku.externalReference)) {
-        throw new Error("EXTERNAL_METADATA_REQUIRES_EXTERNAL_SOURCE");
-      }
-      const normalized = pendingSku.source === "generated"
-        ? { raw: `PENDING:${record.id}`, canonical: `PENDING:${record.id}` }
-        : normalizeSku(pendingSku.value);
-      if (pendingSku.source !== "generated" && (await productSkuRepository.findCanonical(normalized.canonical)).length) {
-        throw new Error("SKU_VALUE_RESERVED");
-      }
-      const now = new Date().toISOString();
-      creationSku = {
-        id: createLocalEntityId(),
-        product_id: record.id,
-        raw_value: normalized.raw,
-        canonical_value: normalized.canonical,
-        source: pendingSku.source,
-        status: pendingSku.source === "generated" ? "pending_allocation" : "active",
-        is_primary: true,
-        external_system: pendingSku.source === "generated" ? null : pendingSku.externalSystem ?? null,
-        external_reference: pendingSku.source === "generated" ? null : pendingSku.externalReference ?? null,
-        replaced_by_sku_id: null,
-        version: 1,
-        created_at: now,
-        updated_at: now,
-        retired_at: null,
-      };
-      embeddedSkuPayload = pendingSku.source === "generated"
-        ? { initial_sku: { id: creationSku.id, source: "generated" } }
-        : { initial_sku: {
-            id: creationSku.id,
-            value: creationSku.raw_value,
-            source: creationSku.source,
-            external_system: creationSku.external_system,
-            external_reference: creationSku.external_reference,
-          } };
-    }
+    const { sku: creationSku, commandFields: embeddedSkuPayload } = await prepareCreationSku(record, pendingSku);
     const commandPayload: Record<string, unknown> = mediaJob
       ? { ...record, ...commandCategoryFields, media_transfer_id: mediaJob.transferId }
       : { ...record, ...commandCategoryFields };
@@ -417,7 +408,11 @@ class InventoryService {
     });
   }
 
-  async createMany(products: Product[], pendingBarcodes: PendingBarcodeInput[][] = []): Promise<Product[]> {
+  async createMany(
+    products: Product[],
+    pendingBarcodes: PendingBarcodeInput[][] = [],
+    pendingSkus: Array<PendingProductSkuInput | null> = [],
+  ): Promise<Product[]> {
     accessState.requireWrite();
     accessState.requireStorePermission?.("products.create");
     accessState.requireStorePermission?.("products.bulk");
@@ -441,16 +436,18 @@ class InventoryService {
       accessState.requireCatalogCapacity(existingProducts.filter(item => item.is_catalog_backed).length, catalogCount);
     }
     const records: Product[] = [];
-    const prepared: Array<{ record: Product; barcodes: ProductBarcode[]; command: Record<string, unknown> }> = [];
+    const prepared: Array<{ record: Product; barcodes: ProductBarcode[]; sku: ProductSku | null; command: Record<string, unknown> }> = [];
     const occupiedValues = new Set((await barcodeRepository.getAll()).map((barcode) => barcode.value));
     for (let index = 0; index < pending.length; index += 1) {
       const { record, commandCategoryFields } = await resolveCreationCategory(sanitize(pending[index].product));
       records.push(record);
       const result = await prepareCreationBarcodes(record, pendingBarcodes[pending[index].index] ?? [], occupiedValues);
+      const skuResult = await prepareCreationSku(record, pendingSkus[pending[index].index]);
       prepared.push({
         record,
         barcodes: result.barcodes,
-        command: { ...record, ...commandCategoryFields, ...result.commandFields },
+        sku: skuResult.sku,
+        command: { ...record, ...commandCategoryFields, ...result.commandFields, ...skuResult.commandFields },
       });
     }
     if (isTeamMode()) {
@@ -463,15 +460,21 @@ class InventoryService {
       }
       return confirmed;
     }
-    return localMutationStorage.inventoryWithBarcodes(async () => {
+    return localMutationStorage.inventoryWithIdentifiers(async () => {
       const current = await inventoryRepository.getAll();
       accessState.requireInventoryCapacity(current.length, pending.length);
       if (catalogCount > 0) {
         accessState.requireCatalogCapacity(current.filter(item => item.is_catalog_backed).length, catalogCount);
       }
-      for (const { record, barcodes, command } of prepared) {
+      for (const { record, barcodes, sku, command } of prepared) {
         await inventoryRepository.save(record);
         if (barcodes.length) await barcodeRepository.saveMany(barcodes);
+        if (sku) {
+          if (sku.source !== "generated" && (await productSkuRepository.findCanonical(sku.canonical_value)).length) {
+            throw new Error("SKU_VALUE_RESERVED");
+          }
+          await productSkuRepository.save(sku);
+        }
         await queueService.enqueue(PRODUCT_ENTITY, record.id, "CREATE", command);
       }
       return records;

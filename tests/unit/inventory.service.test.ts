@@ -157,6 +157,28 @@ describe("local-first inventory service", () => {
     expect(mocks.enqueue).toHaveBeenCalledOnce();
   });
 
+  it("commits imported SKUs atomically with bulk-created products", async () => {
+    const first = product({ id: 97, is_catalog_backed: false, version: undefined });
+    const second = product({ id: 98, is_catalog_backed: false, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await inventoryService.createMany([first, second], [[], []], [
+      { value: "001-IMP", source: "imported" },
+      { value: "002-IMP", source: "imported" },
+    ]);
+
+    const skus = await db.productSkus.orderBy("product_id").toArray();
+    expect(skus.map((sku) => [sku.product_id, sku.canonical_value, sku.source])).toEqual([
+      [97, "001-IMP", "imported"], [98, "002-IMP", "imported"],
+    ]);
+    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
+    expect(mocks.enqueue).toHaveBeenCalledWith("product", 97, "CREATE", expect.objectContaining({
+      initial_sku: expect.objectContaining({ value: "001-IMP", source: "imported" }),
+    }));
+  });
+
   it("repairs rejected catalog creates after the user selects a destination category", async () => {
     const existing = product({
       id: 42, catalog_product_id: 9, is_catalog_backed: true,

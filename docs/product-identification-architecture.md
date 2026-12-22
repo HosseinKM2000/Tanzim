@@ -39,6 +39,8 @@ Automatic mode stores only a collision-safe `pending_allocation` projection on t
 
 SKU correction is modeled as one replacement command, never an overwrite. The old row is retired, linked through `replaced_by_sku_id`, and the new row becomes active in the same local and server transaction. SKU values are included in local/server inventory exports and printed on barcode labels when present.
 
+The existing XLSX product import accepts an optional text-only `SKU` column in `imported` and `hybrid` modes. Numeric SKU cells are rejected to prevent Excel from destroying leading zeroes. Canonical duplicates are detected both within the file and against the store-local registry before commit; each import batch persists products, barcodes, SKUs, and product commands through the same identifier transaction boundary.
+
 ## Rollout contract
 
 1. Expand schema only.
