@@ -161,8 +161,20 @@ DATE_PATTERNS = [
 ]
 
 TOTAL_PATTERNS = [
-    re.compile(r"(?:جمع\s*کل\s*فاکتور|مبلغ\s*نهایی\s*فاکتور|جمع\s*کل|مبلغ\s*قابل\s*پرداخت|مبلغ\s*کل|مجموع\s*کل|قابل\s*پرداخت|جمع\s*فاکتور)\s*[:؛-]?\s*([0-9۰-۹٠-٩,،/.-]+)"),
+    re.compile(r"(?:جمع\s*کل\s*فاکتور|مبلغ\s*نهایی\s*فاکتور|جمع\s*کل(?!\s*تعداد)|مبلغ\s*قابل\s*پرداخت|مبلغ\s*کل(?!\s*به\s*(?:ریال|تومان))|مجموع\s*کل|قابل\s*پرداخت|جمع\s*فاکتور)\s*[:؛-]?\s*([0-9۰-۹٠-٩,،/.-]+)"),
 ]
+
+PREPAYMENT_PATTERN = re.compile(r"(?:پیش\s*پرداخت|بیعانه|واریز\s*اولیه)\s*[:؛-]?\s*([0-9۰-۹٠-٩,،/.-]+)")
+BALANCE_PATTERN = re.compile(r"(?:مانده\s*فاکتور|مانده\s*حساب|باقیمانده|مبلغ\s*مانده)\s*[:؛-]?\s*([0-9۰-۹٠-٩,،/.-]+)")
+
+# Non-item descriptive/note rows commonly written inside handwritten Persian invoice tables
+# (e.g. wood/fabric color specs, warranty notes, payment terms). Skipped ONLY when price is empty.
+NON_ITEM_NOTE_PATTERN = re.compile(
+    r"^(?:رنگ\s*(?:چوب|پارچه|بدنه|کوسن|روکش)|کد\s*(?:پارچه|رنگ|چوب)|"
+    r".{0,18}سال\s*گارانتی|گارانتی\b|ضمانت\b|توضیح(?:ات)?\b|شرایط\s*فروش|"
+    r"پیش\s*پرداخت|بیعانه|تسویه|امضا|مهر\s*و\s*امضا|تاریخ\s*تحویل)",
+    re.IGNORECASE,
+)
 
 
 def latin_digits(text: str) -> str:
@@ -495,13 +507,20 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
                     break
 
     # Determine currency
+    has_rial = "ریال" in plain_text or "ريال" in plain_text
+    has_toman = "تومان" in plain_text or "تومن" in plain_text
     currency = "toman"
+    currency_warnings: list[str] = []
     if currency_preference in ("rial", "toman"):
         currency = currency_preference
-    elif "ریال" in plain_text or "ريال" in plain_text:
+    elif has_rial:
         currency = "rial"
+        if has_toman:
+            currency_warnings.append(
+                "در برگه فاکتور هم «ریال» و هم «تومان» دیده شده است؛ واحد مبالغ را قبل از ثبت تأیید کنید."
+            )
 
-    # 2. Extract printed total
+    # 2. Extract printed total (+ prepayment/balance sanity check for handwritten order forms)
     printed_total: int | None = None
     for pattern in TOTAL_PATTERNS:
         match = pattern.search(plain_text)
@@ -510,6 +529,17 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
             if val is not None and val > 0:
                 printed_total = int(round(val))
                 break
+
+    prepayment_raw = PREPAYMENT_PATTERN.search(plain_text)
+    balance_raw = BALANCE_PATTERN.search(plain_text)
+    prepayment_val = parse_persian_number(prepayment_raw.group(1)) if prepayment_raw else None
+    balance_val = parse_persian_number(balance_raw.group(1)) if balance_raw else None
+    if printed_total and prepayment_val and balance_val:
+        expected_from_payment = int(round(prepayment_val + balance_val))
+        if expected_from_payment > 0 and not _ratios_close(float(printed_total), float(expected_from_payment), 0.03):
+            currency_warnings.append(
+                "جمع کل خوانده‌شده با مجموع پیش‌پرداخت و مانده فاکتور هم‌خوان نیست؛ احتمال اشتباه در خوانش جمع کل یا مانده وجود دارد."
+            )
 
     # 3. Parse Table Rows
     lines: list[dict[str, Any]] = []
@@ -547,14 +577,19 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
 
         if is_table_mode and "name" in col_map:
             name_idx = col_map["name"]
+            # Skip 2-column summary blocks inside pipe tables (e.g. | جمع کل | 245,000,000 |)
             if name_idx >= len(cells):
                 continue
             name_raw = cells[name_idx].strip()
             # Drop line numbers or summary lines
             name_raw = re.sub(r"^[\d۰-۹٠-٩]{1,4}[-.)]\s*", "", name_raw).strip()
+            if is_table_mode and len(cells) < 3:
+                continue
             if not name_raw or len(name_raw) < 2:
                 continue
-            if re.search(r"^(جمع|مجموع|تخفیف|قابل\s*پرداخت|مالیات|مانده)", name_raw):
+            if not re.search(r"[A-Za-z\u0600-\u06FF]", name_raw):
+                continue
+            if re.search(r"^(جمع|مجموع|تخفیف|قابل\s*پرداخت|مالیات|مانده|پیش\s*پرداخت)", name_raw):
                 continue
             barcode = _line_barcode(cells, col_map, name_raw)
 
@@ -589,6 +624,11 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
                 line_total = unit_price * qty
 
             if unit_price is None:
+                # Skip descriptive specification / warranty / payment-note rows with no price
+                # (common in handwritten furniture/custom-order invoices), while keeping real
+                # priced items like "رنگ اکریلیک" untouched.
+                if (line_total is None or line_total <= 0) and NON_ITEM_NOTE_PATTERN.search(name_raw):
+                    continue
                 lines.append({"name_raw": name_raw, "quantity": qty, "unit": "pack" if "بسته" in unit_str else "unit",
                               "unit_label": unit_str, "unit_price": None, "line_total": None, "verified": False,
                               "confidence": 0.5, "barcode": barcode, "review_reasons": ["قیمت ردیف خوانده نشد"], "needs_review": True})
@@ -635,7 +675,7 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
     if printed_total is not None and currency == "rial":
         printed_total = int(round(printed_total / 10.0))
 
-    initial_warnings: list[str] = []
+    initial_warnings: list[str] = list(currency_warnings)
     if printed_total and calculated_total > 0:
         ratio = printed_total / calculated_total
         if 8.5 <= ratio <= 11.5 or 0.085 <= ratio <= 0.115:

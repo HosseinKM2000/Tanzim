@@ -119,3 +119,41 @@ def test_ocr_parser_warns_on_10x_printed_total_mismatch():
     parsed = parse_ocr_text(md, currency_preference="toman", invoice_type="purchase")
     warnings = parsed.get("quality", {}).get("warnings") or []
     assert any("۱۰ برابری" in w for w in warnings)
+
+
+def test_ocr_parser_handwritten_invoice_skips_note_rows_and_warns_mixed_unit_and_balance():
+    md = """
+فروشنده: سرای آرا
+شماره فاکتور: ۲۱۰۵
+تاریخ: ۱۴۰۵/۰۹/۱۷
+جمع کل فاکتور: ۲۴۵,۰۰۰,۰۰۰
+پیش پرداخت: ۲۵۰,۰۰۰,۰۰۰
+مانده فاکتور: ۲۴۵,۰۰۰,۰۰۰
+توضیح: باقی‌مانده به تومان نقدی پرداخت می‌شود
+
+| ردیف | شرح کالا | تعداد | فی | مبلغ کل به ریال |
+| --- | --- | --- | --- | --- |
+| ۱ | مبل راحتی الارا دست کامل | ۱+۱+۲+۳ | | ۳۱۲/۸۰۰/- |
+| ۲ | ۶ عدد صندلی ونیز | | | ۷۲/۸۰۰/- |
+| ۳ | میز ۶ نفره سیدی ریتز | | | ۳۰/۲۰۰/- |
+| ۴ | جلو مبلی و عسلی کد ۲۶ | | | ۳۹/۶۰۰/- |
+| ۵ | تخت ۲x۱۶۰ اونتوس | | | ۲۸/۵۰۰/- |
+| ۶ | رنگ چوب خود رنگ | | | |
+| ۷ | رنگ پارچه کد ۹۰۹ | | | |
+| ۸ | صندلی ۵ سال گارانتی می‌باشد | | | |
+| ۹ | رنگ اکریلیک سفید | ۲ | ۵۰۰۰۰ | ۱۰۰۰۰۰ |
+
+| جمع کل | ۲۴۵/۰۰۰/۰۰۰ |
+| :--- | :--- |
+| پیش پرداخت | ۲۵۰/۰۰۰/۰۰۰ |
+| مانده فاکتور | ۲۴۵/۰۰۰/۰۰۰ |
+"""
+    parsed = parse_ocr_text(md, currency_preference="auto", invoice_type="purchase")
+    names = [line["name_raw"] for line in parsed["lines"]]
+    assert len(parsed["lines"]) == 6  # 5 furniture items + 1 priced paint item; 3 note rows + 2-col summary dropped!
+    assert "رنگ اکریلیک سفید" in names
+    assert not any("رنگ چوب" in n or "رنگ پارچه" in n or "گارانتی" in n for n in names)
+    warnings = parsed.get("quality", {}).get("warnings") or []
+    assert any("ریال" in w and "تومان" in w for w in warnings)
+    assert any("پیش‌پرداخت" in w and "مانده فاکتور" in w for w in warnings)
+
