@@ -1,4 +1,4 @@
-import { db } from "./db";
+import { db, withIdbRetry } from "./db";
 import { accessState } from "@/shared/access/access-state";
 
 export type LocalStorageFailureCode =
@@ -58,7 +58,7 @@ async function run<T>(
         localStorage.removeItem(key);
       }
     }
-    return db.transaction("rw", tables, operation);
+    return withIdbRetry(() => db.transaction("rw", tables, operation));
   };
   try {
     if (userId && navigator.locks) {
