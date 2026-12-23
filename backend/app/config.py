@@ -49,7 +49,7 @@ class Settings:
     ]
     SYSTEM_ADMIN_PASSWORD: str | None = os.getenv("SYSTEM_ADMIN_PASSWORD")
     APP_BUILD_ID: str = os.getenv("APP_BUILD_ID", "development").strip() or "development"
-    DATABASE_SCHEMA_VERSION: str = "20261205_0028"
+    DATABASE_SCHEMA_VERSION: str = os.getenv("DATABASE_SCHEMA_VERSION", "20261221_0037").strip() or "20261221_0037"
     PASSWORD_RECOVERY_WINDOW_MINUTES: int = int(
         os.getenv("PASSWORD_RECOVERY_WINDOW_MINUTES", "15")
     )

@@ -199,11 +199,13 @@ def request_otp(
     db.commit()
 
     if channel == "bale" and has_polmsg:
+        is_new_user = db.scalar(select(User.id).where(User.phone == phone)) is None
         if _send_bale_via_polmsg(phone, code):
             return {
                 "success": True,
                 "cooldown": OTP_COOLDOWN_SECONDS,
                 "expires_in": OTP_EXPIRY_SECONDS,
+                "is_new_user": is_new_user,
                 "channel": "bale",
                 "message": "کد تایید به حساب بله شما ارسال شد.",
             }
@@ -215,6 +217,7 @@ def request_otp(
                 "success": True,
                 "cooldown": OTP_COOLDOWN_SECONDS,
                 "expires_in": OTP_EXPIRY_SECONDS,
+                "is_new_user": is_new_user,
                 "bot_url": f"https://ble.ir/{settings.BALE_BOT_USERNAME}?start={fallback_challenge}",
                 "message": "در گفت‌وگوی خصوصی بازو، شماره خود را تأیید کنید.",
             }
@@ -258,6 +261,8 @@ def verify_otp_and_login(
     consent_version: str | None = None,
     full_name: str | None = None,
     store_name: str | None = None,
+    *,
+    emit_alert: bool = True,
 ) -> TokenResponse:
     try:
         phone = normalize_iranian_mobile(phone_raw)
@@ -404,33 +409,38 @@ def verify_otp_and_login(
     db.refresh(user)
     attach_store_context(db, user)
 
-    try:
-        from .logging_service import send_shagerd_telegram_alert
-        send_shagerd_telegram_alert(
-            event_type="signup" if is_new_user else "login",
-            title="ثبت‌نام سریع با پیامک (OTP)" if is_new_user else "ورود سریع با پیامک (OTP)",
-            fields={
-                "کاربر": f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username,
-                "نام کاربری": user.username,
-                "شماره تماس": user.phone or phone,
-                "نوع عملیات": "ساخت حساب و فروشگاه جدید" if is_new_user else "ورود به حساب موجود",
-                "طرح": user.plan,
-                "دستگاه": device_fingerprint[:24] if device_fingerprint else "-",
-            },
-            db=db,
-            user_id=user.id,
-            store_id=getattr(user, "store_id", None),
-            path="/api/auth/otp/verify",
-            status_code=200,
-        )
-    except Exception:
-        pass
+    if emit_alert:
+        try:
+            from .logging_service import send_shagerd_telegram_alert
+            send_shagerd_telegram_alert(
+                event_type="signup" if is_new_user else "login",
+                title="🎉 ثبت‌نام کاربر جدید در تنظیم (OTP)!" if is_new_user else "🔑 ورود سریع با پیامک (OTP)",
+                fields={
+                    "نام فروشگاه": getattr(user, "store_name", None) or "-",
+                    "نام مدیر": f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username,
+                    "نام کاربری": user.username,
+                    "شماره موبایل": user.phone or phone,
+                    "نوع عملیات": "ساخت حساب و فروشگاه جدید" if is_new_user else "ورود به حساب موجود",
+                    "طرح": user.plan,
+                    "دستگاه": device_fingerprint[:24] if device_fingerprint else "-",
+                },
+                db=db,
+                user_id=user.id,
+                store_id=getattr(user, "store_id", None),
+                path="/api/auth/otp/verify",
+                status_code=200,
+                dedupe=False,
+            )
+        except Exception:
+            logger.exception("Failed to emit OTP %s alert for user_id=%s", "signup" if is_new_user else "login", user.id)
 
-    return TokenResponse(
+    token_resp = TokenResponse(
         access_token=token,
         token_type="bearer",
         user=UserOut.model_validate(user),
     )
+    object.__setattr__(token_resp, "_is_new_user", is_new_user) if hasattr(token_resp, "__dict__") else None
+    return token_resp
 
 
 def _phone_change_hash_key(user_id: int, phone: str) -> str:

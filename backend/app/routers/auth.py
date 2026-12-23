@@ -1,4 +1,7 @@
+import logging
 from fastapi import APIRouter, HTTPException, Request, status
+
+logger = logging.getLogger("tanzim.auth")
 from sqlalchemy import select
 from fastapi import Header
 
@@ -101,12 +104,14 @@ def signup(
             db=db,
             user_id=res.user.id,
             store_id=res.user.store_id,
+            path="/api/auth/signup",
+            status_code=201,
             ip_address=request.client.host if request.client else None,
             user_agent=request.headers.get("user-agent"),
             dedupe=False,
         )
     except Exception:
-        pass
+        logger.exception("Failed to emit signup alert for user_id=%s", res.user.id)
     return res
 
 
@@ -155,7 +160,8 @@ def otp_request_endpoint(
     )
     try:
         from ..services.logging_service import send_shagerd_telegram_alert
-        status_label = "🆕 کاربر جدید" if getattr(res, "is_new_user", False) else "👤 کاربر ثبت‌شده"
+        is_new_otp = bool(res.get("is_new_user", False)) if isinstance(res, dict) else bool(getattr(res, "is_new_user", False))
+        status_label = "🆕 کاربر جدید" if is_new_otp else "👤 کاربر ثبت‌شده"
         send_shagerd_telegram_alert(
             event_type="otp",
             title="📲 درخواست کد تأیید ورود (OTP)",
@@ -165,12 +171,14 @@ def otp_request_endpoint(
                 "وضعیت": status_label,
             },
             db=db,
+            path="/api/auth/otp/request",
+            status_code=200,
             ip_address=client_ip if client_ip != "unknown" else None,
             user_agent=request.headers.get("user-agent"),
             dedupe=False,
         )
     except Exception:
-        pass
+        logger.exception("Failed to emit OTP request alert for phone=%s", payload.phone)
     return res
 
 
@@ -191,28 +199,33 @@ def otp_verify_endpoint(
         device_fingerprint=payload.device_fingerprint,
         full_name=payload.full_name,
         store_name=payload.store_name,
+        emit_alert=False,
     )
     try:
         from ..services.logging_service import send_shagerd_telegram_alert
         full_name = " ".join(p for p in (res.user.first_name, res.user.last_name) if p).strip() or res.user.username
-        is_new = bool(payload.store_name or payload.full_name)
+        is_new = bool(getattr(res, "_is_new_user", False))
         send_shagerd_telegram_alert(
             event_type="signup" if is_new else "login",
-            title="🎉 ثبت‌نام کاربر جدید در تنظیم!" if is_new else "🔑 ورود کاربر به تنظیم (OTP)",
+            title="🎉 ثبت‌نام کاربر جدید در تنظیم (OTP)!" if is_new else "🔑 ورود کاربر به تنظیم (OTP)",
             fields={
                 "نام فروشگاه": res.user.store_name or "-",
                 "نام مدیر": full_name,
+                "نام کاربری": res.user.username,
                 "شماره موبایل": res.user.phone or payload.phone,
+                "نوع عملیات": "ساخت حساب و فروشگاه جدید" if is_new else "ورود به حساب موجود",
             },
             db=db,
             user_id=res.user.id,
             store_id=res.user.store_id,
+            path="/api/auth/otp/verify",
+            status_code=200,
             ip_address=request.client.host if request.client else None,
             user_agent=request.headers.get("user-agent"),
             dedupe=False,
         )
     except Exception:
-        pass
+        logger.exception("Failed to emit OTP verify alert for user_id=%s", res.user.id)
     return res
 
 

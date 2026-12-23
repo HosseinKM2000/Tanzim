@@ -52,15 +52,16 @@ STOP_WORDS = {
 }
 
 COLUMN_PATTERNS = {
-    "name": re.compile(r"^(?!.*(کد|ردیف|شماره))(?=.*(شرح|نام|کالا|محصول|جنس|قطعه|اقلام|خدمات|نوع|مدل|عنوان|توضیح))"),
-    "qty": re.compile(r"(تعداد|مقدار|وزن|متراژ|تعداد\s*کارتن|تعداد\s*جزء|تعداد\s*کل|مجموع\s*تعداد)"),
-    "unit": re.compile(r"^\s*واحد(\s*(اندازه|سنجش)\S*)?\s*$"),
-    "price": re.compile(r"^(?!.*تخفیف)(?!.*مالیات).*((^|[\s(])فی($|[\s()])|قیمت\s*واحد|بهای\s*واحد|مبلغ\s*واحد|نرخ|فی\s*واحد)"),
+    "name": re.compile(r"^(?!.*(کد|ردیف|شماره|\bcode\b|\brow\b|\bno\.?\b))(?=.*(شرح|نام|کالا|محصول|جنس|قطعه|اقلام|خدمات|نوع|مدل|عنوان|توضیح|description|item|product))", re.IGNORECASE),
+    "qty": re.compile(r"(تعداد|مقدار|وزن|متراژ|تعداد\s*کارتن|تعداد\s*جزء|تعداد\s*کل|مجموع\s*تعداد|\bqty\b|\bquantity\b)", re.IGNORECASE),
+    "unit": re.compile(r"^\s*(واحد(\s*(اندازه|سنجش)\S*)?|unit)\s*$", re.IGNORECASE),
+    "price": re.compile(r"^(?!.*تخفیف)(?!.*مالیات)(?!.*discount)(?!.*tax).*((^|[\s(/])فی($|[\s()/])|قیمت\s*واحد|بهای\s*واحد|مبلغ\s*واحد|نرخ|فی\s*واحد|unit\s*price)", re.IGNORECASE),
     "total": re.compile(
-        r"^(?!.*تخفیف)(?!.*مالیات).*(مبلغ(?!\s*واحد)|جمع(?!\s*کل)|قیمت\s*(کل|کالا|نهایی)|بهای\s*(کل|کالا)|"
-        r"ارزش(?:\s*(کل|کالا))?|مبلغ\s*(کل|کالا|نهایی)|بهای\s*خالص|^کل(?:\s|$|\()|^مبلغ(?:\s|$|\()|^قیمت(?:\s|$|\())"
+        r"^(?!.*تخفیف)(?!.*مالیات)(?!.*ناخالص)(?!.*discount)(?!.*tax)(?!.*gross).*(مبلغ\s*خالص|مبلغ(?!\s*واحد)|جمع(?!\s*کل)|قیمت\s*(کل|کالا|نهایی)|بهای\s*(کل|کالا)|"
+        r"ارزش(?:\s*(کل|کالا))?|مبلغ\s*(کل|کالا|نهایی)|بهای\s*خالص|net\s*total|line\s*total|\bamount\b|^کل(?:\s|$|\()|^مبلغ(?:\s|$|\()|^قیمت(?:\s|$|\())",
+        re.IGNORECASE,
     ),
-    "barcode": re.compile(r"(بارکد|باركد|کد\s*کالا|کدکالا|شناسه\s*کالا|کد\s*محصول)"),
+    "barcode": re.compile(r"(بارکد|باركد|کد\s*کالا|کدکالا|شناسه\s*کالا|کد\s*محصول|\bbarcode\b|\bcode\b)", re.IGNORECASE),
 }
 
 OCR_MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -160,7 +161,7 @@ DATE_PATTERNS = [
 ]
 
 TOTAL_PATTERNS = [
-    re.compile(r"(?:جمع\s*کل|مبلغ\s*قابل\s*پرداخت|مبلغ\s*کل|مجموع\s*کل|قابل\s*پرداخت|جمع\s*فاکتور)\s*[:؛-]?\s*([0-9۰-۹٠-٩,،/.-]+)"),
+    re.compile(r"(?:جمع\s*کل\s*فاکتور|مبلغ\s*نهایی\s*فاکتور|جمع\s*کل|مبلغ\s*قابل\s*پرداخت|مبلغ\s*کل|مجموع\s*کل|قابل\s*پرداخت|جمع\s*فاکتور)\s*[:؛-]?\s*([0-9۰-۹٠-٩,،/.-]+)"),
 ]
 
 
@@ -536,9 +537,12 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
             is_table_mode = True
             col_map = {}
             for idx, c in enumerate(cells):
+                is_persian = bool(re.search(r"[\u0600-\u06FF]", c))
                 for col_name, pattern in COLUMN_PATTERNS.items():
-                    if pattern.search(c) and col_name not in col_map:
-                        col_map[col_name] = idx
+                    if pattern.search(c):
+                        # Prefer Persian canonical column headers over duplicate English aliases
+                        if col_name not in col_map or (is_persian and not re.search(r"[\u0600-\u06FF]", cells[col_map[col_name]])):
+                            col_map[col_name] = idx
             continue
 
         if is_table_mode and "name" in col_map:
@@ -626,10 +630,22 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
     if not lines:
         lines = _fallback_line_parser(raw_lines, currency)
 
-    # Reconcile printed total with calculated sum
+    # Reconcile printed total with calculated sum and detect ~10x zero-hallucination mismatches
     calculated_total = sum(item["line_total"] or 0 for item in lines)
     if printed_total is not None and currency == "rial":
         printed_total = int(round(printed_total / 10.0))
+
+    initial_warnings: list[str] = []
+    if printed_total and calculated_total > 0:
+        ratio = printed_total / calculated_total
+        if 8.5 <= ratio <= 11.5 or 0.085 <= ratio <= 0.115:
+            initial_warnings.append(
+                "اختلاف حدود ۱۰ برابری بین جمع کل چاپ‌شده و جمع اقلام تشخیص داده شد؛ احتمال اضافه یا حذف یک صفر یا اختلاف واحد ریال/تومان."
+            )
+        elif abs(printed_total - calculated_total) > max(1000, int(calculated_total * 0.08)):
+            initial_warnings.append(
+                "جمع کل چاپ‌شده با مجموع اقلام استخراج‌شده هم‌خوانی ندارد؛ لطفاً ردیف‌ها و جمع نهایی را بازبینی کنید."
+            )
 
     return fix_price_scale({
         "supplier_name": supplier_name,
@@ -641,7 +657,7 @@ def parse_ocr_text(raw_text: str, currency_preference: str = "auto", invoice_typ
         "calculated_total": calculated_total,
         "lines": lines,
         "review_reasons": [],
-        "quality": {"ok": False, "warnings": [], "message": ""},
+        "quality": {"ok": False, "warnings": initial_warnings, "message": ""},
     })
 
 
