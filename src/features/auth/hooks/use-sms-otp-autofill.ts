@@ -41,7 +41,8 @@ export function extractOtpCode(raw: string, codeLength = 5): string {
     return hashMatch[1];
   }
 
-  const standaloneMatch = normalized.match(new RegExp(`(?<!\\d)(\\d{${codeLength}})(?!\\d)`));
+  // Avoid regex lookbehind (`(?<!...)`) which throws SyntaxError on iOS Safari < 16.4
+  const standaloneMatch = normalized.match(new RegExp(`(?:^|\\D)(\\d{${codeLength}})(?!\\d)`));
   if (standaloneMatch?.[1]) {
     return standaloneMatch[1];
   }
