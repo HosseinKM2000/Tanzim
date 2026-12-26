@@ -1,5 +1,6 @@
 import { Box, Text } from "@radix-ui/themes";
 import type { ComponentPropsWithoutRef } from "react";
+import { FieldMessage } from "./field-message";
 
 type LabelProps = {
   size?: ComponentPropsWithoutRef<typeof Text>["size"];
@@ -58,9 +59,11 @@ export function FormField({
       )}
 
       {error && (
-        <Text as="p" size="1" dir="rtl" color="red" mt="1">
-          {error}
-        </Text>
+        <Box mt="1">
+          <FieldMessage id={`${id}-error`} variant="error">
+            {error}
+          </FieldMessage>
+        </Box>
       )}
     </Box>
   );
