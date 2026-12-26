@@ -114,7 +114,11 @@ function download(blob: Blob, filename: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export function downloadBackupFile(blob: Blob) {
+  download(blob, BACKUP_FILENAME);
 }
 
 export async function deliverManualBackup(blob: Blob) {
@@ -127,7 +131,7 @@ export async function deliverManualBackup(blob: Blob) {
     await shareNavigator.share({ files: [file], title: "فایل پشتیبان تنظیم" });
     return;
   }
-  download(blob, BACKUP_FILENAME);
+  downloadBackupFile(blob);
 }
 
 export async function readConnectedBackup(settings: BackupSettings) {

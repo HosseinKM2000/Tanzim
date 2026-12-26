@@ -2,6 +2,7 @@ import { accessState } from "@/shared/access/access-state";
 import { logAppOperation } from "@/shared/lib/diagnostics/remote-logger";
 import {
   deliverManualBackup,
+  downloadBackupFile,
   externalBackupMode,
   isPickerCancellation,
   queryHandlePermission,
@@ -90,6 +91,18 @@ async function performSave(
 }
 
 export const backupService = {
+  async downloadCopy() {
+    const user = accessState.user();
+    if (!user) throw new Error("BACKUP_ACCOUNT_REQUIRED");
+    const snapshot = await createBackupSnapshot(user);
+    const blob = serializeBackupEnvelope(snapshot);
+    await parseBackupEnvelope(await blob.text(), user.id, user.store_id ?? user.id);
+    if (accessState.user()?.id !== user.id || accessState.user()?.store_id !== user.store_id) {
+      throw new Error("BACKUP_ACCOUNT_REQUIRED");
+    }
+    downloadBackupFile(blob);
+  },
+
   async setup() {
     const user = accessState.user();
     if (!user) throw new Error("BACKUP_ACCOUNT_REQUIRED");

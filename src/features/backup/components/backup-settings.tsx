@@ -192,6 +192,13 @@ export function BackupSettings() {
           </Flex>
           {settings?.mode === "manual" ? <Callout.Root color="amber" mt="4"><Callout.Icon><ExclamationTriangleIcon /></Callout.Icon><Callout.Text>{UNSUPPORTED}</Callout.Text></Callout.Root> : null}
           <Button variant="soft" mt="4" loading={working} onClick={() => void reconnect()}>انتخاب یا اتصال دوباره مقصد</Button>
+          <Box mt="4">
+            <Button variant="outline" disabled={working || status.busy} leftIcon={<FileIcon />} onClick={() => void run(async () => {
+              await backupService.downloadCopy();
+              toast.info("درخواست دانلود ارسال شد. پوشهٔ دانلودهای دستگاه را بررسی کنید.");
+            })}>دانلود مستقیم فایل پشتیبان</Button>
+            <Text as="p" size="1" color="gray" mt="2">اگر انتخاب پوشه باز نمی‌شود، فایل را مستقیم دانلود کنید.</Text>
+          </Box>
         </Card>
 
         <Card size="3">

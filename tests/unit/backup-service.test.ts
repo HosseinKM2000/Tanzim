@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   select: vi.fn(),
   write: vi.fn(),
   deliver: vi.fn(),
+  download: vi.fn(),
   queryPermission: vi.fn(async () => "granted" as const),
   requestPermission: vi.fn(async () => "granted" as const),
   getOrCreate: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("@/features/backup/services/external-backup-adapter", () => ({
   selectBackupDestination: mocks.select,
   writeConnectedBackup: mocks.write,
   deliverManualBackup: mocks.deliver,
+  downloadBackupFile: mocks.download,
   queryHandlePermission: mocks.queryPermission,
   requestHandlePermission: mocks.requestPermission,
   isPickerCancellation: (error: unknown) => error instanceof DOMException && error.name === "AbortError",
@@ -88,6 +90,16 @@ describe("backup service write lifecycle", () => {
     mocks.currentRevision.mockResolvedValue({ revision: "saved", hasRecoverableData: true });
     await expect(backupService.saveNow({ interactive: false })).resolves.toBe("unchanged");
     expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("downloads a validated copy without a picker or changes to the connected destination", async () => {
+    await backupService.downloadCopy();
+
+    expect(mocks.createSnapshot).toHaveBeenCalledWith(mocks.user);
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(expect.any(Blob));
+    expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("coalesces duplicate clicks into one write and records success only after close", async () => {
