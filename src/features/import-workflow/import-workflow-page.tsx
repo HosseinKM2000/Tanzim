@@ -44,7 +44,7 @@ export function ImportWorkflowPage({ method, onMethodChange }: { method: ImportM
             <Heading as="h2" id="import-support-title" size="4">انتقال اطلاعات از نرم‌افزارهای دیگر</Heading>
             <Text as="p" size="2">اگر اطلاعاتتان در برنامهٔ دیگری است، برای انتقال آن از پشتیبانی تنظیم کمک بگیرید.</Text>
           </div>
-          <Button asChild size="3" color="violet" variant="solid" className="import-support__action">
+          <Button asChild size="3" color="teal" variant="solid" className="import-support__action">
             <Link to="/setting/support">تماس با پشتیبانی <ArrowLeftIcon aria-hidden="true" /></Link>
           </Button>
         </section>
