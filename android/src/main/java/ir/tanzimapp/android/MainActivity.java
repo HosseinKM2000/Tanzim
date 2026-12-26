@@ -5,6 +5,8 @@ import android.annotation.SuppressLint;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -18,10 +20,13 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -54,10 +59,12 @@ import androidx.work.WorkManager;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
@@ -231,7 +238,42 @@ public class MainActivity extends AppCompatActivity {
         if (agent == null || !agent.contains("TanzimAndroid/")) {
             settings.setUserAgentString((agent == null ? "" : agent) + " TanzimAndroid/" + BuildConfig.VERSION_CODE);
         }
-        webView.addJavascriptInterface(new TanzimShell(), "TanzimShell");
+        webView.addJavascriptInterface(new TanzimShell(this), "TanzimShell");
+
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (url == null || url.isEmpty()) return;
+            String safeMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "application/octet-stream";
+            String guessed = URLUtil.guessFileName(url, contentDisposition, safeMime);
+            if (url.startsWith("blob:")) {
+                String jsUrl = JSONObject.quote(url);
+                String jsName = JSONObject.quote(guessed);
+                String jsMime = JSONObject.quote(safeMime);
+                String script =
+                    "(function(){"
+                    + "fetch(" + jsUrl + ").then(function(r){return r.blob();}).then(function(b){"
+                    + "var fr=new FileReader();"
+                    + "fr.onloadend=function(){"
+                    + "var s=typeof fr.result==='string'?fr.result:'';"
+                    + "var i=s.indexOf(',');"
+                    + "var b64=i>=0?s.slice(i+1):s;"
+                    + "if(b64&&window.TanzimShell&&window.TanzimShell.saveFileBase64){"
+                    + "window.TanzimShell.saveFileBase64(b64," + jsName + ",b.type||" + jsMime + ");"
+                    + "}"
+                    + "};"
+                    + "fr.readAsDataURL(b);"
+                    + "}).catch(function(){});"
+                    + "})();";
+                webView.evaluateJavascript(script, null);
+            } else if (url.startsWith("data:")) {
+                int comma = url.indexOf(',');
+                if (comma > 0) {
+                    String b64 = url.substring(comma + 1);
+                    saveBase64ToDownloads(b64, guessed, safeMime);
+                }
+            } else if (url.startsWith("http://") || url.startsWith("https://")) {
+                downloadHttpFileToDownloads(url, guessed, safeMime);
+            }
+        });
 
         android.content.SharedPreferences prefs = getSharedPreferences("tanzim_shell_prefs", MODE_PRIVATE);
         int lastVersion = prefs.getInt("last_webview_version_code", -1);
@@ -568,7 +610,136 @@ public class MainActivity extends AppCompatActivity {
         executor.shutdownNow();
     }
 
+    private static String sanitizeDownloadName(String rawName, String mimeType) {
+        String name = (rawName == null ? "" : rawName.trim())
+            .replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_");
+        if (name.isEmpty() || "downloadfile.bin".equalsIgnoreCase(name)) {
+            if (mimeType != null && mimeType.contains("tanzim.backup")) {
+                return "tanzim-backup.tanzimbackup";
+            }
+            if (mimeType != null && mimeType.contains("json")) {
+                return "tanzim-export.json";
+            }
+            return "tanzim-file.dat";
+        }
+        return name;
+    }
+
+    private void saveBase64ToDownloads(String base64Data, String filename, String mimeType) {
+        if (base64Data == null || base64Data.isEmpty()) return;
+        executor.execute(() -> {
+            try {
+                byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                saveBytesToDownloads(bytes, filename, mimeType);
+            } catch (Exception e) {
+                mainHandler.post(() -> Toast.makeText(
+                    MainActivity.this,
+                    "ذخیره فایل ناموفق بود. دوباره تلاش کنید.",
+                    Toast.LENGTH_LONG
+                ).show());
+            }
+        });
+    }
+
+    private void downloadHttpFileToDownloads(String urlStr, String filename, String mimeType) {
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(urlStr);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                String cookies = CookieManager.getInstance().getCookie(urlStr);
+                if (cookies != null && !cookies.isEmpty()) {
+                    conn.setRequestProperty("Cookie", cookies);
+                }
+                conn.connect();
+                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                    throw new RuntimeException("HTTP " + conn.getResponseCode());
+                }
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] buf = new byte[8192];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        baos.write(buf, 0, read);
+                    }
+                }
+                saveBytesToDownloads(baos.toByteArray(), filename, mimeType);
+            } catch (Exception e) {
+                mainHandler.post(() -> Toast.makeText(
+                    MainActivity.this,
+                    "دانلود فایل ناموفق بود. دوباره تلاش کنید.",
+                    Toast.LENGTH_LONG
+                ).show());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private void saveBytesToDownloads(byte[] bytes, String rawFilename, String mimeType) throws Exception {
+        String safeName = sanitizeDownloadName(rawFilename, mimeType);
+        String safeMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "application/octet-stream";
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+            values.put(MediaStore.Downloads.MIME_TYPE, safeMime);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+            ContentResolver resolver = getContentResolver();
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) {
+                throw new RuntimeException("MediaStore insert returned null");
+            }
+            try (OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new RuntimeException("OutputStream unavailable");
+                out.write(bytes);
+                out.flush();
+            }
+            values.clear();
+            values.put(MediaStore.Downloads.IS_PENDING, 0);
+            resolver.update(uri, values, null, null);
+
+            mainHandler.post(() -> Toast.makeText(
+                MainActivity.this,
+                "فایل " + safeName + " در پوشه دانلودها ذخیره شد.",
+                Toast.LENGTH_LONG
+            ).show());
+            return;
+        }
+
+        File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null) dir = getCacheDir();
+        File outFile = new File(dir, safeName);
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(bytes);
+            fos.flush();
+        }
+        Uri fileUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", outFile);
+        mainHandler.post(() -> {
+            Toast.makeText(
+                MainActivity.this,
+                "فایل " + safeName + " آماده ذخیره یا اشتراک‌گذاری است.",
+                Toast.LENGTH_LONG
+            ).show();
+            Intent shareIntent = new Intent(Intent.ACTION_SEND);
+            shareIntent.setType(safeMime);
+            shareIntent.putExtra(Intent.EXTRA_STREAM, fileUri);
+            shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(shareIntent, "ذخیره فایل " + safeName));
+        });
+    }
+
     public static class TanzimShell {
+        private final MainActivity activity;
+
+        public TanzimShell(MainActivity activity) {
+            this.activity = activity;
+        }
+
         @android.webkit.JavascriptInterface
         public int getVersionCode() {
             return BuildConfig.VERSION_CODE;
@@ -577,6 +748,11 @@ public class MainActivity extends AppCompatActivity {
         @android.webkit.JavascriptInterface
         public String getVersionName() {
             return BuildConfig.VERSION_NAME;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void saveFileBase64(String base64Data, String filename, String mimeType) {
+            activity.saveBase64ToDownloads(base64Data, filename, mimeType);
         }
     }
 }

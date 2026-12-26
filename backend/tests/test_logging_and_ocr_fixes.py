@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from unittest.mock import patch
 
 import pytest
@@ -26,7 +27,7 @@ def client():
 
 
 def test_otp_request_and_verify_log_accuracy_no_duplicates(client: TestClient):
-    phone = "09128887766"
+    phone = f"0912{uuid.uuid4().int % 10_000_000:07d}"
     assert phone not in DEMO_PHONES
 
     with patch("app.services.sms_service.get_sms_provider") as mock_prov:
