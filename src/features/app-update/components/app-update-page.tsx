@@ -14,6 +14,8 @@ import { Badge, Box, Callout, Card, Flex, Grid, Separator, Text } from "@radix-u
 import { Link } from "@tanstack/react-router";
 import { useAppUpdate } from "../hooks/use-app-update";
 import { appUpdateService } from "../services/app-update.service";
+import type { AppRelease } from "../types";
+import bundledRelease from "../../../../public/app-release.json";
 
 const persianVersion = (value: string) => value.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
 
@@ -26,6 +28,13 @@ export function AppUpdatePage() {
   const reloadRequired = Boolean(update.reloadRequired) && !update.canInstall;
   const failed = update.status === "failed";
   const publishedBuildId = update.release?.build_id;
+  const activeRelease: AppRelease | null = bundledRelease.version === update.currentVersion ? bundledRelease as AppRelease : null;
+  const notes = [
+    ...(activeRelease ? [{ heading: "قابلیت‌ها و بهبودهای نسخه فعال", release: activeRelease, active: true }] : []),
+    ...(update.release && (!activeRelease || update.release.version !== activeRelease.version)
+      ? [{ heading: "قابلیت‌ها و بهبودهای نسخه منتشرشده", release: update.release, active: false }]
+      : []),
+  ];
 
   const statusTitle =
     update.status === "installing" ? "در حال دریافت نسخه جدید"
@@ -111,15 +120,15 @@ export function AppUpdatePage() {
         </Text>
       </Card>
 
-      {update.release ? (
-        <Card mt="4" size="3" className="app-update-release-card">
-          <Text as="div" size="4" weight="bold">{update.release.title}</Text>
-          <Text as="p" size="2" color="gray" mt="2" className="leading-7">{update.release.summary}</Text>
-          <Text as="div" size="1" color="gray" mt="2">تاریخ انتشار: {formatJalaliDateTime(update.release.built_at || update.release.released_at)}</Text>
-          {update.release.build_id ? <Text as="div" size="1" color="gray" mt="1">شناسه انتشار: {update.release.build_id}</Text> : null}
+      {notes.map(({ heading, release, active }) => (
+        <Card key={heading} mt="4" size="3" className="app-update-release-card">
+          <Text as="div" size="1" color="gray" mb="2">{heading}</Text>
+          <Text as="div" size="4" weight="bold">{release.title}</Text>
+          <Text as="p" size="2" color="gray" mt="2" className="leading-7">{release.summary}</Text>
+          {!active && <Text as="div" size="1" color="gray" mt="2">تاریخ انتشار: {formatJalaliDateTime(release.built_at || release.released_at)}</Text>}
           <Separator size="4" my="4" />
           <Flex direction="column" gap="3">
-            {update.release.features.map((feature) => {
+            {release.features.map((feature) => {
               const included = !feature.capability || accessState.canUse(feature.capability);
               return (
                 <Flex key={feature.title} gap="3" align="start" className="app-update-feature">
@@ -129,9 +138,9 @@ export function AppUpdatePage() {
                   <Box className="min-w-0 flex-1">
                     <Flex justify="between" gap="2" wrap="wrap">
                       <Text size="2" weight="bold">{feature.title}</Text>
-                      <Badge color={included ? "green" : "amber"} variant="soft" radius="full">
+                      {feature.capability && <Badge color={included ? "green" : "amber"} variant="soft" radius="full">
                         {included ? "فعال در طرح شما" : "نیازمند طرح بالاتر"}
-                      </Badge>
+                      </Badge>}
                     </Flex>
                     <Text as="div" size="2" color="gray" mt="1">{feature.description}</Text>
                   </Box>
@@ -146,7 +155,7 @@ export function AppUpdatePage() {
             نصب نسخه برنامه رایگان است؛ استفاده از قابلیت‌های اشتراکی همچنان بر اساس طرح تأییدشده مجموعه انجام می‌شود. <Link to="/setting/subscription" className="app-inline-link">مشاهده اشتراک</Link>
           </Text>
         </Card>
-      ) : null}
+      ))}
     </Box>
   );
 }
