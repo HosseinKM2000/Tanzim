@@ -25,6 +25,7 @@ export function AppUpdatePage() {
   const ready = ["ready", "deferred", "applying"].includes(update.status);
   const reloadRequired = Boolean(update.reloadRequired) && !update.canInstall;
   const failed = update.status === "failed";
+  const publishedBuildId = update.release?.build_id;
 
   const statusTitle =
     update.status === "installing" ? "در حال دریافت نسخه جدید"
@@ -78,6 +79,12 @@ export function AppUpdatePage() {
             <Text as="div" size="4" weight="bold" mt="1">
               {update.release ? persianVersion(update.release.version) : "در انتظار بررسی"}
             </Text>
+            {publishedBuildId && <Text as="div" size="1" color="gray" mt="1">شناسه ساخت: <bdi>{publishedBuildId}</bdi></Text>}
+            {publishedBuildId && update.currentBuildId && (
+              <Badge mt="2" color={publishedBuildId === update.currentBuildId ? "green" : "amber"}>
+                {publishedBuildId === update.currentBuildId ? "همان ساخت منتشرشده فعال است" : "ساخت فعال با انتشار فعلی متفاوت است"}
+              </Badge>
+            )}
           </Box>
         </Grid>
 
