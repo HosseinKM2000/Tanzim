@@ -99,10 +99,15 @@ export function BackupSettings() {
     if (result === "saved") toast.success("فایل پشتیبان با موفقیت ذخیره شد");
     else if (result === "unchanged") toast.info("فایل پشتیبان به‌روز است");
     else if (result === "permission_required") toast.warning("دسترسی مقصد را دوباره تأیید کنید");
+    else if (result === "cancelled") toast.info("پنجرهٔ انتخاب بسته شد. دوباره مقصد را انتخاب کنید یا فایل پشتیبان را مستقیم دانلود کنید.");
   });
 
   const reconnect = () => run(async () => {
-    if (await backupService.reconnect()) toast.success("مقصد فایل پشتیبان به‌روز شد");
+    if (!(await backupService.reconnect())) {
+      toast.info("مقصدی انتخاب نشد. دوباره تلاش کنید یا فایل پشتیبان را مستقیم دانلود کنید.");
+      return;
+    }
+    toast.info("مقصد به‌روز شد. وضعیت مجوز نوشتن را در همین بخش بررسی کنید.");
   });
 
   const inspectFile = (file: File | null) => run(async () => {

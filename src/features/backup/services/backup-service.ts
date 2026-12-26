@@ -111,7 +111,7 @@ export const backupService = {
       await backupRepository.getOrCreate(user.id, destination.mode);
       await backupRepository.update(user.id, {
         ...destination,
-        permission: destination.mode === "manual" ? "unsupported" : "granted",
+        permission: destination.mode === "manual" ? "unsupported" : await queryHandlePermission(destination.handle),
       });
       await backupStatusStore.refresh();
       return await this.saveNow({ interactive: true, force: true });
@@ -151,7 +151,7 @@ export const backupService = {
       const destination = await selectBackupDestination();
       await backupRepository.update(user.id, {
         ...destination,
-        permission: destination.mode === "manual" ? "unsupported" : "granted",
+        permission: destination.mode === "manual" ? "unsupported" : await queryHandlePermission(destination.handle),
       });
       await backupStatusStore.refresh();
       return true;
