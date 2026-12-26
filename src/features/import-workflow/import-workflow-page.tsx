@@ -1,5 +1,6 @@
 import { CameraIcon, FileTextIcon, UploadIcon } from "@radix-ui/react-icons";
-import { Box, Flex, Select, Tabs, Text } from "@radix-ui/themes";
+import { Box, Card, Flex, Select, Tabs, Text } from "@radix-ui/themes";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageGuide } from "@/features/app/layout/page-guide";
 import { ExcelImport } from "@/features/app/inventory/components/excel-import";
@@ -36,6 +37,14 @@ export function ImportWorkflowPage({ method, onMethodChange }: { method: ImportM
             </Select.Content>
           </Select.Root>
         </Flex>
+        <Card mb="4">
+          <Flex align="center" justify="between" gap="3" wrap="wrap">
+            <Text size="2">برای وارد کردن اطلاعات از سایر برنامه‌ها با پشتیبانی تنظیم ارتباط برقرار کنید.</Text>
+            <Text size="2" weight="bold" color="violet" asChild>
+              <Link to="/setting/support" className="underline underline-offset-4">تماس با پشتیبانی</Link>
+            </Text>
+          </Flex>
+        </Card>
         <Importer embedded />
       </Tabs.Content>
       <Tabs.Content value="camera" forceMount hidden={method !== "camera"} className="import-method-content"><ProductOcrImport /></Tabs.Content>
