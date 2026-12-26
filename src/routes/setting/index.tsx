@@ -4,7 +4,6 @@ import { useLogout } from "@/features/auth/mutations/use-register";
 import { Button } from "@/shared/ui/button/button";
 import { ExitIcon, GearIcon, RocketIcon } from "@radix-ui/react-icons";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { PermissionSettingsCard } from "@/features/permissions/components/permission-settings-card";
 import { useAuth } from "@/shared/auth/use-auth";
 import { writeRoadmapPrefs } from "@/features/app/dashboard/services/getting-started-roadmap";
 import { SubscriptionStatusCard } from "@/features/subscription-experience/subscription-experience";
@@ -25,7 +24,6 @@ function SettingsAccessPage() {
       topContent={<SubscriptionStatusCard detail showcase />}
       footer={
         <div className="flex w-full flex-col gap-4">
-          <PermissionSettingsCard />
           <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="soft"

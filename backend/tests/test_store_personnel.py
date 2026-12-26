@@ -422,7 +422,9 @@ def test_on_demand_industry_selection_creates_no_catalog_inventory(client: TestC
         store_id = db.scalar(select(Store.id).where(Store.owner_user_id == auth["user"]["id"]))
         assert db.scalar(select(Store.industry_id).where(Store.id == store_id)) == industry_id
         assert list(db.scalars(select(InventoryItem).where(InventoryItem.store_id == store_id))) == []
-        assert list(db.scalars(select(SyncChange).where(SyncChange.store_id == store_id))) == []
+        assert list(db.scalars(select(SyncChange).where(
+            SyncChange.store_id == store_id, SyncChange.entity == "product"
+        ))) == []
 
 
 def test_on_demand_reconciliation_updates_only_existing_assignments(client: TestClient):

@@ -1,4 +1,5 @@
 const messages: Record<string, string> = {
+  BACKUP_PICKER_UNAVAILABLE: "انتخاب مقصد در این محیط در دسترس نیست. تنظیم را در یک زبانهٔ مستقیم و امن باز کنید یا فایل را مستقیم دانلود کنید.",
   BACKUP_ACCOUNT_REQUIRED: "برای ذخیره فایل پشتیبان باید وارد حساب شوید.",
   BACKUP_DESTINATION_MISSING: "مقصد قبلی در دسترس نیست؛ آن را دوباره متصل کنید.",
   BACKUP_PREPARE_VERIFICATION_FAILED: "فایل آماده‌شده کامل نبود؛ فضای ذخیره‌سازی و مقصد را بررسی کنید.",
@@ -41,6 +42,12 @@ const messages: Record<string, string> = {
 };
 
 export function backupErrorMessage(error: unknown, fallback = "عملیات فایل پشتیبان ناموفق بود") {
+  if (error instanceof DOMException && error.name === "SecurityError") {
+    return "مرورگر اجازهٔ باز کردن پنجرهٔ انتخاب مقصد را نداد. در یک زبانهٔ مستقیم دوباره روی دکمه بزنید یا دانلود مستقیم را انتخاب کنید.";
+  }
+  if (error instanceof DOMException && error.name === "NotAllowedError") {
+    return "مرورگر مجوز دسترسی به مقصد را نداد. پوشه یا فایل دیگری را امتحان کنید یا مستقیم دانلود کنید.";
+  }
   const value = error instanceof Error ? error.message : String(error || "");
   return messages[value] ?? (value && !value.startsWith("BACKUP_") ? value : fallback);
 }

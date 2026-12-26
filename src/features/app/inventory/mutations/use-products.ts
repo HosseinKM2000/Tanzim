@@ -10,7 +10,7 @@ import { inventoryService } from "../services/inventory-service";
 
 import type { Product, ProductInput, ProductListParams } from "../types";
 import type { PendingBarcodeInput } from "@/features/barcode/types";
-import type { BulkProductIntent } from "../services/inventory-service";
+import type { BulkProductIntent, PendingProductSkuInput } from "../services/inventory-service";
 import { exportKeys, planKeys } from "@/features/setting/query/query-keys";
 import { notifySubscriptionRestriction } from "@/shared/access/subscription-limit";
 
@@ -57,8 +57,8 @@ export function useCreateProduct() {
   const invalidate = useInvalidateProducts();
 
   return useMutation({
-    mutationFn: ({ product, pendingBarcodes }: { product: Product; pendingBarcodes: PendingBarcodeInput[] }) =>
-      inventoryService.create(product, pendingBarcodes),
+    mutationFn: ({ product, pendingBarcodes, pendingSku }: { product: Product; pendingBarcodes: PendingBarcodeInput[]; pendingSku?: PendingProductSkuInput | null }) =>
+      inventoryService.create(product, pendingBarcodes, pendingSku),
 
     onSuccess() {
       invalidate();

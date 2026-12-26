@@ -1466,6 +1466,7 @@ test("invoice form posts one atomic command and remains responsive", async ({ pa
   await page.getByRole("button", { name: "نمایش تصویر کالای تست" }).click();
   await expect(page.getByRole("heading", { name: "تصویر کالای تست" })).toBeVisible();
   const previewGeometry = await page.locator(".app-image-dialog").evaluate((dialog) => {
+    if (!(dialog instanceof HTMLElement)) throw new Error("Expected an HTML image dialog");
     const image = dialog.querySelector("img")!;
     const body = dialog.querySelector(".app-image-dialog-body")!;
     const frame = dialog.querySelector(".app-image-dialog-frame")!;

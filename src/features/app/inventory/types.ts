@@ -40,6 +40,9 @@ export type Product = {
 
   version?: number;
 
+  /** Active business-managed SKU. Missing on legacy snapshots. */
+  primary_sku?: string | null;
+
   quantity: number;
 
   price: number;

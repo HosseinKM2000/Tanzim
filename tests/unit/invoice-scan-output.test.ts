@@ -99,10 +99,11 @@ describe("invoice barcode selection and immutable output", () => {
     expect(second.invoice_number).toBe("1404-ف-0002");
     const purchase = await invoiceService.post({ ...input, invoice_type: "purchase" });
     expect(purchase.invoice_number).toBe("1404-خ-0001");
-    const archived = await archiveInvoice(input);
+    const documentInput = { ...input, lines: input.lines.map((line) => ({ ...line, unit: "عدد" as const })) };
+    const archived = await archiveInvoice(documentInput);
     expect(archived).toMatchObject({ status: "archived", invoice_date: "2025-03-21", invoice_number: "1404-ف-0003" });
     expect(buildInvoiceDocument(archived).serialDisplay).toBe("۱۴۰۴-ف-۰۰۰۳");
-    const draft = standaloneInvoice(input, "draft");
+    const draft = standaloneInvoice(documentInput, "draft");
     expect(buildInvoiceDocument(draft).serialDisplay).toContain("پیش‌نویس");
   });
 

@@ -43,7 +43,7 @@ function decodeDataMatrix(value: string) {
 
 describe("label renderer", () => {
   it("renders exact millimetre dimensions, vector bars, Persian text and requested copies", async () => {
-    const product = { ...createProductInitialValues(), id: 2, custom_label: "پیچ صنعتی", price: 125000 };
+    const product = { ...createProductInitialValues(), id: 2, custom_label: "پیچ صنعتی", price: 125000, primary_sku: "PRD-0002" };
     const html = await renderLabelDocument([{ product, barcode, copies: 2 }], { ...profile, showStoreName: true }, "فروشگاه تنظیم");
     expect(html).toContain("width:50mm;height:30mm");
     expect(html).toContain("<svg");
@@ -51,6 +51,7 @@ describe("label renderer", () => {
     expect(html).toContain("font-family:Vazirmatn");
     expect(html).toContain("Vazirmatn-Variable.woff2");
     expect(html).toContain("فروشگاه تنظیم");
+    expect(html).toContain("SKU: PRD-0002");
     expect(html.match(/<article/g)).toHaveLength(2);
   });
 

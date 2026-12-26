@@ -3,10 +3,11 @@ import type { Category, Label } from "@/features/setting/types";
 import type { SyncMetadataItem, SyncQueueItem } from "@/shared/lib/infrastructure/storage/types";
 import type { InventoryMovement, ProductBarcode } from "@/features/barcode/types";
 import type { Invoice } from "@/features/invoices/types";
+import type { ProductSku } from "@/features/product-identification/types";
 
 export const BACKUP_FORMAT = "tanzim-local-backup" as const;
 export const BACKUP_FORMAT_VERSION = 1 as const;
-export const BACKUP_SCHEMA_VERSION = 6 as const;
+export const BACKUP_SCHEMA_VERSION = 7 as const;
 export const DEFAULT_BACKUP_INTERVAL_MS = 5 * 60_000;
 
 export type BackupMode = "directory" | "file" | "manual";
@@ -30,6 +31,7 @@ export type BackupData = {
   barcodes?: ProductBarcode[];
   inventoryMovements?: InventoryMovement[];
   invoices?: Invoice[];
+  productSkus?: ProductSku[];
   pendingOperations: SyncQueueItem[];
   reconciliation: SyncMetadataItem[];
   preferences: Record<string, string>;
@@ -44,6 +46,7 @@ export type BackupCounts = {
   barcodes: number;
   inventoryMovements: number;
   invoices: number;
+  productSkus?: number;
   pendingOperations: number;
   images: number;
   unavailableImages: number;

@@ -34,13 +34,15 @@ describe("export selection and availability", () => {
   it("exports RIAL display values and labels in local exports", async () => {
     mocks.user.mockReturnValue({ id: 1, store_id: 1, price_display_unit: "RIAL" });
     mocks.hasStorePermission.mockReturnValue(true);
-    mocks.getAll.mockResolvedValue([product({ id: 1, sale_price: 12_500, purchase_price: 8_000 })]);
+    mocks.getAll.mockResolvedValue([product({ id: 1, sale_price: 12_500, purchase_price: 8_000, primary_sku: "SKU-0001" })]);
     await exportService.exportLocal({ format: "csv", scope: "selected", selectedIds: [1] });
     const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
     const text = await blob.text();
     const [header, row] = text.replace(/^\uFEFF/, "").split("\n");
     expect(header).toContain("قیمت فروش (ریال)");
     expect(header).toContain("قیمت خرید (ریال)");
+    expect(header).toContain("SKU");
+    expect(row).toContain("SKU-0001");
     expect(row).toContain("125000");
     expect(row).toContain("80000");
   });

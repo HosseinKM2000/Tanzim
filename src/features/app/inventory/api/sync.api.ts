@@ -100,3 +100,7 @@ export function pullProductChanges(cursor: number) {
 export function fetchBarcodeSnapshot() {
   return apiFetch<{ items: import("@/features/barcode/types").ProductBarcode[] }>("/sync/barcodes");
 }
+
+export function fetchProductSkuSnapshot() {
+  return apiFetch<{ items: import("@/features/product-identification/types").ProductSku[] }>("/sync/product-skus");
+}

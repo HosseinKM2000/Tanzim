@@ -168,6 +168,7 @@ def _authorized_asset(asset_id: str, current_user, db: DbSession) -> MediaAsset:
     association = db.scalar(select(InventoryItem.id).where(
         InventoryItem.store_id == current_user.store_id,
         InventoryItem.media_asset_id == asset.id,
+        InventoryItem.deleted_at.is_(None),
     ).limit(1))
     if association is None:
         raise HTTPException(status_code=404, detail="MEDIA_NOT_FOUND")
