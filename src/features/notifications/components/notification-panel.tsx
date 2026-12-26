@@ -3,6 +3,7 @@ import { Badge, Box, Dialog, Flex, IconButton, ScrollArea, Spinner, Text } from 
 import { useMemo, useState } from "react";
 import { useNotifications } from "../hooks/use-notifications";
 import { NotificationItem } from "./notification-item";
+import { PwaInstallButton, usePwaInstallPrompt } from "@/shared/lib/infrastructure/pwa/pwa-install-button";
 import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 
 type NotificationFilter = "all" | "alerts" | "info";
@@ -17,6 +18,8 @@ export function NotificationPanel() {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const { notifications, count, isLoading, isError } = useNotifications();
+  const installController = usePwaInstallPrompt();
+  const showInstall = installController.canPromptInstall && filter !== "alerts";
 
   const visibleNotifications = useMemo(() => {
     if (filter === "all") return notifications;
@@ -110,6 +113,7 @@ export function NotificationPanel() {
           className="notification-scroll-area max-h-[min(65dvh,32rem)]"
         >
           <Flex direction="column" gap="3" p="3">
+            {showInstall && <PwaInstallButton presentation="menu" controller={installController} />}
             {isLoading ? (
               <Flex justify="center" py="6">
                 <Spinner />
@@ -120,7 +124,7 @@ export function NotificationPanel() {
                 دریافت اعلان‌ها ناموفق بود.
               </Text>
             ) : null}
-            {!isLoading && !isError && visibleNotifications.length === 0 ? (
+            {!isLoading && !isError && visibleNotifications.length === 0 && !showInstall ? (
               <Box py="6" className="notification-empty-state text-center">
                 <span className="notification-empty-icon" aria-hidden="true">
                   <CheckCircledIcon width="22" height="22" />

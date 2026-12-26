@@ -71,12 +71,13 @@ export function usePwaInstallPrompt() {
       setInstructionsOpen(true);
       return;
     }
-    await promptEvent.prompt();
-    const choice = await promptEvent.userChoice;
-    setPromptEvent(null);
-    if (choice.outcome === "dismissed") {
-      recordDismissal();
-      setDismissed(true);
+    try {
+      await promptEvent.prompt();
+      await promptEvent.userChoice;
+    } catch {
+      setInstructionsOpen(true);
+    } finally {
+      setPromptEvent(null);
     }
   };
 
@@ -150,8 +151,10 @@ export function PwaInstallButton({
         {controller.isIos && (
           <ol className="mt-3 list-decimal pr-5 space-y-1 text-sm leading-6">
             <li>صفحه را در مرورگر <strong>Safari</strong> باز کنید.</li>
-            <li>دکمه اشتراک‌گذاری (<strong>Share</strong>) پایین صفحه را لمس کنید.</li>
-            <li>گزینه <strong>Add to Home Screen</strong> و سپس <strong>Add</strong> را بزنید.</li>
+            <li>از نوار Safari یا منوی صفحه، <strong>Share</strong> را باز کنید.</li>
+            <li>اگر <strong>Add to Home Screen</strong> دیده نمی‌شود، در انتهای فهرست <strong>Edit Actions</strong> را بررسی کنید.</li>
+            <li><strong>Add to Home Screen</strong> را بزنید، در صورت نمایش <strong>Open as Web App</strong> را روشن کنید و <strong>Add</strong> را بزنید.</li>
+            <li>تنظیم را یک‌بار از آیکون روی صفحه اصلی باز کنید.</li>
           </ol>
         )}
         <Flex justify="end" mt="5">

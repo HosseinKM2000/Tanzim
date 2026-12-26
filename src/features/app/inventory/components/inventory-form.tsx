@@ -26,6 +26,9 @@ import type { BarcodeMeaning, PendingBarcodeInput } from "@/features/barcode/typ
 import { accessState } from "@/shared/access/access-state";
 import { formatGroupedIntegerText, normalizeIntegerText } from "../services/localized-integer";
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
+import { barcodeLookupCandidates, sanitizeScannedValue, validateBarcode } from "@/features/barcode/domain/barcode";
+import { barcodeService } from "@/features/barcode/services/barcode-service";
+import { inventoryService } from "../services/inventory-service";
 import type { Label } from "@/features/setting/types";
 import { MAX_PRODUCT_QUANTITY } from "../domain/inventory-quantity";
 import { productPriceMarginDetail } from "../domain/product-validation";
@@ -111,6 +114,53 @@ export function ProductForm({
   const [purchasePriceError, setPurchasePriceError] = useState<string | null>(null);
   const priceUnit = priceDisplayUnit();
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcodeInput[]>([]);
+  const [quickBarcode, setQuickBarcode] = useState("");
+  const [quickBarcodeBusy, setQuickBarcodeBusy] = useState(false);
+  const quickBarcodeLock = useRef(false);
+  const [quickBarcodeMessage, setQuickBarcodeMessage] = useState("");
+  const [quickBarcodeProduct, setQuickBarcodeProduct] = useState<number | null>(null);
+
+  async function checkQuickBarcode(raw: string) {
+    if (quickBarcodeLock.current) return;
+    setQuickBarcodeProduct(null);
+    const value = sanitizeScannedValue(raw);
+    if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
+      setQuickBarcodeMessage("این کد حاوی لینک یا دستور است. برای ثبت محصول، شناسه کالای روی بسته را اسکن کنید.");
+      return;
+    }
+    const validation = validateBarcode(value, "unknown");
+    if (!validation.valid) {
+      setQuickBarcodeMessage(validation.error);
+      return;
+    }
+    quickBarcodeLock.current = true;
+    setQuickBarcodeBusy(true);
+    setQuickBarcodeMessage("در حال بررسی بارکد…");
+    try {
+      const result = await barcodeService.resolve(value);
+      if (result.status === "found") {
+        const product = await inventoryService.get(result.productId);
+        const name = product?.custom_label || product?.catalog_product?.name;
+        setQuickBarcodeMessage(name ? `این بارکد به «${name}» متصل است.` : "این بارکد به محصولی در فروشگاه متصل است.");
+        if (product && !product.deleted_at && !product.is_hidden) setQuickBarcodeProduct(product.id);
+        return;
+      }
+      if (result.status !== "unknown" || /^TZ1-/i.test(value)) {
+        setQuickBarcodeMessage("این بارکد برای ثبت سریع در دسترس نیست. شناسه را در بخش بارکدها بررسی کنید.");
+        return;
+      }
+      setPendingBarcodes((current) => current.some((item) => barcodeLookupCandidates(value).includes(item.value))
+        ? current
+        : [...current, { value, source: "manufacturer", meaning: "unit", scanQuantity: 1 }]);
+      setQuickBarcode("");
+      setQuickBarcodeMessage("بارکد در پیش‌نویس قرار گرفت. نام و مشخصات محصول را وارد کنید.");
+    } catch {
+      setQuickBarcodeMessage("بررسی بارکد انجام نشد. دوباره تلاش کنید.");
+    } finally {
+      quickBarcodeLock.current = false;
+      setQuickBarcodeBusy(false);
+    }
+  }
   const [pendingSkuValue, setPendingSkuValue] = useState("");
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
   const [pendingBarcodeMeaning, setPendingBarcodeMeaning] = useState<BarcodeMeaning>("unit");
@@ -525,14 +575,14 @@ export function ProductForm({
       : "مشاهده محصول";
   const ModeIcon = mode === "create" ? PlusIcon : mode === "edit" ? Pencil2Icon : EyeOpenIcon;
   const handleFormSubmit = () => {
-    if (submitting || imageProcessingRef.current) return;
+    if (submitting || imageProcessingRef.current || quickBarcodeLock.current) return;
     form.submit();
   };
 
   return (
     <Form
       isDirty={form.isDirty || imageProcessing}
-      isSubmitting={submitting || imageProcessing}
+      isSubmitting={submitting || imageProcessing || quickBarcodeBusy}
       onSubmit={preventEventHandler(handleFormSubmit)}
     >
       <Box
@@ -603,6 +653,34 @@ export function ProductForm({
                 disabled={readOnly}
               />
             </FormField>
+
+            {mode === "create" && accessState.canUse("barcode.lookup") &&
+              accessState.hasStorePermission("barcodes.lookup") &&
+              accessState.canUse("barcode.manage") && accessState.hasStorePermission("barcodes.manage") && (
+                <Flex direction="column" gap="2">
+                  <Text size="2" weight="bold">ثبت سریع با بارکد</Text>
+                  <BarcodeCaptureField
+                    value={quickBarcode}
+                    onValueChange={(value) => {
+                      setQuickBarcode(value);
+                      setQuickBarcodeMessage("");
+                      setQuickBarcodeProduct(null);
+                    }}
+                    onScan={(value) => void checkQuickBarcode(value)}
+                    disabled={quickBarcodeBusy || submitting}
+                  />
+                  <Button type="button" variant="soft" disabled={!quickBarcode || quickBarcodeBusy || submitting}
+                    onClick={() => void checkQuickBarcode(quickBarcode)}>
+                    بررسی بارکد
+                  </Button>
+                  <Text size="2" role="status">{quickBarcodeMessage}</Text>
+                  {quickBarcodeProduct !== null && (
+                    <a href={`/inventory/edit?id=${quickBarcodeProduct}`} target="_blank" rel="noopener noreferrer">
+                      باز کردن محصول موجود
+                    </a>
+                  )}
+                </Flex>
+              )}
 
             <FormField id="quantity" label="تعداد" error={form.errors.quantity}>
               <TextInput
