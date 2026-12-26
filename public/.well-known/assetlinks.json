@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ir.tanzimapp.android",
+      "sha256_cert_fingerprints": [
+        "C9:77:09:43:24:0D:9A:98:4A:0F:C0:82:E8:73:B9:B1:39:04:F7:88:C1:E8:11:2F:25:DB:31:51:2C:A9:FE:ED"
+      ]
+    }
+  }
+]
