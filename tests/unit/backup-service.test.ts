@@ -140,6 +140,6 @@ describe("backup service write lifecycle", () => {
     expect(mocks.select).toHaveBeenCalledWith("file");
     expect(mocks.getOrCreate).toHaveBeenCalledWith(12, "file");
     expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ handle, mode: "file" }));
-    expect(mocks.settings?.onboardingCompleted).toBe(false);
+    expect(mocks.settings).toHaveProperty("onboardingCompleted", false);
   });
 });
