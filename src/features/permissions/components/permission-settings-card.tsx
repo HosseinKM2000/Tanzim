@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { BellIcon, CameraIcon, LayersIcon } from "@radix-ui/react-icons";
 import { Badge, Box, Card, Flex, Text } from "@radix-ui/themes";
 
 import { Button } from "@/shared/ui/button/button";
+import { useBackupStatus } from "@/features/backup/hooks/use-backup-status";
 import {
   permissionManager,
   type DevicePermissionId,
@@ -35,6 +37,11 @@ function PermissionIcon({ id }: { id: DevicePermissionId }) {
 
 export function PermissionSettingsCard() {
   const snapshot = usePermissionManager();
+  const { settings: backup } = useBackupStatus();
+  const backupStatus = backup?.mode === "manual" ? "دانلود دستی"
+    : backup?.permission === "granted" ? "فعال"
+    : backup?.permission === "denied" ? "رد شده"
+    : backup?.handle ? "نیازمند تأیید" : "مقصد انتخاب نشده";
   const [busyId, setBusyId] = useState<DevicePermissionId | null>(null);
   const [expandedGuideId, setExpandedGuideId] = useState<DevicePermissionId | null>(null);
 
@@ -116,6 +123,13 @@ export function PermissionSettingsCard() {
             </Box>
           );
         })}
+        <Flex align="center" justify="between" gap="3" wrap="wrap" className="rounded-xl border border-gray-200/70 p-3 dark:border-gray-800">
+          <Box>
+            <Text as="div" size="2" weight="bold">نوشتن فایل پشتیبان</Text>
+            <Text as="div" size="1" color="gray" mt="1">{backupStatus}</Text>
+          </Box>
+          <Link to="/setting/backup" className="text-sm underline">مدیریت مقصد و مجوز</Link>
+        </Flex>
       </Flex>
     </Card>
   );

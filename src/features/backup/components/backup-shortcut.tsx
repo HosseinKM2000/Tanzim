@@ -43,6 +43,7 @@ export function BackupShortcut() {
     try {
       const result = await backupService.setup();
       if (result === "cancelled") {
+        toast.info("مقصدی انتخاب نشد. در تنظیمات فایل پشتیبان می‌توانید دوباره تلاش کنید یا فایل را مستقیم دانلود کنید.");
         setOpen(false);
         return;
       }
