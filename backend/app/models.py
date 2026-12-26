@@ -155,6 +155,8 @@ class Store(Base):
         ForeignKey("industries.id", ondelete="RESTRICT"), nullable=True, index=True
     )
     operating_mode: Mapped[str] = mapped_column(String(10), default="solo")
+    # Legacy alias kept in sync for backward compatibility with v0.13.5 clients/schema.
+    currency_unit: Mapped[str] = mapped_column(String(10), default="toman", server_default="toman")
     # Existing operational amounts are canonically stored in toman.  This is
     # only the store-wide input/display preference; it never reinterprets data.
     price_display_unit: Mapped[str] = mapped_column(String(10), default="TOMAN", server_default="TOMAN")

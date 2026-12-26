@@ -1188,6 +1188,7 @@ async def _apply_product_operation(
                 item.deleted_at = accepted_at
                 item.is_hidden = True
                 item.image_url = None
+                item.media_asset_id = None
                 item.version = (item.version or 1) + 1
                 db.flush()
             else:

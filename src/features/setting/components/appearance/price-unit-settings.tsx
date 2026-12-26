@@ -1,6 +1,8 @@
 import { Box, Flex, RadioCards, Text } from "@radix-ui/themes";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { authKeys } from "@/features/auth/query/query-keys";
 import { accessState } from "@/shared/access/access-state";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
@@ -8,9 +10,11 @@ import { updatePriceDisplayUnit } from "../../api/profiles.api";
 import type { PriceDisplayUnit } from "@/shared/lib/money/money";
 
 export function PriceUnitSettings() {
+  useSyncExternalStore(accessState.subscribe, accessState.revision, accessState.revision);
+  const queryClient = useQueryClient();
   const user = accessState.user();
   const online = useOnline();
-  const current = user?.price_display_unit ?? "TOMAN";
+  const current = user?.price_display_unit === "RIAL" || user?.store_currency_unit === "rial" ? "RIAL" : "TOMAN";
   const [pending, setPending] = useState<PriceDisplayUnit | null>(null);
   const [saving, setSaving] = useState(false);
   if (!user?.is_store_owner && !user?.is_system_admin) return null;
@@ -21,6 +25,7 @@ export function PriceUnitSettings() {
     try {
       const updated = await updatePriceDisplayUnit(pending);
       accessState.saveUser(updated);
+      queryClient.setQueryData(authKeys.me, updated);
       setPending(null);
       toast.success(`واحد قیمت فروشگاه به ${pending === "RIAL" ? "ریال" : "تومان"} تغییر کرد.`);
     } catch {

@@ -63,6 +63,7 @@ def update_price_display_unit(payload: PriceDisplayUnitIn, current_user: Current
         raise HTTPException(status_code=422, detail="PRICE_DISPLAY_UNIT_INVALID")
     context = owner_store_context(db, current_user)
     context.store.price_display_unit = payload.price_display_unit
+    context.store.currency_unit = payload.price_display_unit.lower()
     context.store.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(current_user)

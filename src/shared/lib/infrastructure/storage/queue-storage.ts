@@ -1,4 +1,4 @@
-import { db } from "@/shared/lib/infrastructure/storage/db";
+import { db, withIdbRetry } from "@/shared/lib/infrastructure/storage/db";
 import type { SyncQueueItem } from "@/shared/lib/infrastructure/storage/types";
 import { accessState } from "@/shared/access/access-state";
 
@@ -26,16 +26,18 @@ export const queueStorage = {
   async get(id: string) {
     const owner = ownerId();
     if (!owner) return undefined;
-    const current = await db.syncQueue.get(scopedId(id));
-    if (current?.ownerUserId === owner && current.storeId === storeId()) return current;
-    const legacy = await db.syncQueue.get(id);
-    return legacy?.ownerUserId === owner && (legacy.storeId == null || legacy.storeId === storeId()) ? legacy : undefined;
+    return withIdbRetry(async () => {
+      const current = await db.syncQueue.get(scopedId(id));
+      if (current?.ownerUserId === owner && current.storeId === storeId()) return current;
+      const legacy = await db.syncQueue.get(id);
+      return legacy?.ownerUserId === owner && (legacy.storeId == null || legacy.storeId === storeId()) ? legacy : undefined;
+    });
   },
 
   async getAll() {
     const owner = ownerId();
     if (!owner) return [];
-    return (await db.syncQueue.where("ownerUserId").equals(owner).toArray())
+    return (await withIdbRetry(() => db.syncQueue.where("ownerUserId").equals(owner).toArray()))
       .filter((item) => item.storeId == null || item.storeId === storeId())
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   },
@@ -49,7 +51,7 @@ export const queueStorage = {
   async count() {
     const owner = ownerId();
     if (!owner) return 0;
-    return db.syncQueue.where("ownerUserId").equals(owner).count();
+    return withIdbRetry(() => db.syncQueue.where("ownerUserId").equals(owner).count());
   },
 
   async claim(id: string, expectedUpdatedAt: number, leaseUntil: number) {
