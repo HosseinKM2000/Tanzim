@@ -3,8 +3,8 @@ import { getAddProductOptions } from "@/features/app/inventory/components/add-pr
 
 const mockAccess = vi.hoisted(() => ({
   canWrite: vi.fn(() => true),
-  hasStorePermission: vi.fn(() => true),
-  canUse: vi.fn(() => true),
+  hasStorePermission: vi.fn((_permission: string) => true),
+  canUse: vi.fn((_capability: string) => true),
   isDomainToolEnabled: vi.fn(() => true),
 }));
 

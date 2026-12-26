@@ -19,7 +19,7 @@ describe("product OCR service", () => {
 
   it("converts canonical OCR prices to the active RIAL display unit", async () => {
     mocks.user.mockReturnValue({ price_display_unit: "RIAL" });
-    const lines = [{ name_raw: "لنت ترمز", quantity: 2, unit_price: 1_200, matched_product_id: null, unit: "unit", unit_label: "عدد", pack_size: null, line_total: 2_400, verified: false, confidence: 1, matched_product_name: null, current_stock: 0, suggested_price: 0, match_score: 0 }];
+    const lines = [{ name_raw: "لنت ترمز", quantity: 2, unit_price: 1_200, matched_product_id: null, unit: "unit" as const, unit_label: "عدد", pack_size: null, line_total: 2_400, verified: false, confidence: 1, matched_product_name: null, current_stock: 0, suggested_price: 0, match_score: 0 }];
     const rows = extractedRowsFromOcrLines(lines, "sale", "test", false);
     expect(rows[0]).toMatchObject({ salePrice: "12000", purchasePrice: "" });
     expect(rows[0]).not.toHaveProperty("confidence");
