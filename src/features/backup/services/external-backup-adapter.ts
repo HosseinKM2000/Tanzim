@@ -20,10 +20,14 @@ function pickerWindow() {
 }
 
 export function externalBackupMode(): BackupMode {
-  if (!window.isSecureContext) return "manual";
-  if (pickerWindow().showDirectoryPicker) return "directory";
-  if (pickerWindow().showSaveFilePicker) return "file";
+  if (canChooseBackupDestination("directory")) return "directory";
+  if (canChooseBackupDestination("file")) return "file";
   return "manual";
+}
+
+export function canChooseBackupDestination(mode: "directory" | "file") {
+  if (!window.isSecureContext || window.self !== window.top) return false;
+  return typeof (mode === "directory" ? pickerWindow().showDirectoryPicker : pickerWindow().showSaveFilePicker) === "function";
 }
 
 export function isPickerCancellation(error: unknown) {
@@ -48,8 +52,8 @@ export async function requestHandlePermission(handle?: FileSystemHandle): Promis
   }
 }
 
-export async function selectBackupDestination() {
-  const mode = externalBackupMode();
+export async function selectBackupDestination(mode = externalBackupMode()) {
+  if (mode !== "manual" && !canChooseBackupDestination(mode)) throw new Error("BACKUP_PICKER_UNAVAILABLE");
   if (mode === "directory") {
     const handle = await pickerWindow().showDirectoryPicker!({ mode: "readwrite", id: "tanzim-backup" });
     return { mode, handle, destinationName: `${handle.name}/${BACKUP_FILENAME}` };
