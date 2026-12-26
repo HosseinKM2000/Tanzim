@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const packagePath = join(root, "package.json");
+const lockPath = join(root, "package-lock.json");
 const releasePath = join(root, "public", "app-release.json");
 const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
 const requested = process.argv[2];
@@ -19,15 +20,27 @@ function bump(current, kind) {
 const next = !requested || requested === "patch" || requested === "minor" || requested === "major"
   ? bump(pkg.version, requested || "patch")
   : requested;
-if (!/^\d+\.\d+\.\d+$/.test(next)) {
+if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(next)) {
   console.error("Usage: npm run release:web -- [patch|minor|major|x.y.z]");
   process.exit(1);
 }
 
-pkg.version = next;
-writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
+const currentParts = pkg.version.split(".").map(BigInt);
+const nextParts = next.split(".").map(BigInt);
+const firstChange = nextParts.findIndex((part, index) => part !== currentParts[index]);
+if (firstChange < 0 || nextParts[firstChange] < currentParts[firstChange]) {
+  console.error(`Release version must be newer than ${pkg.version}.`);
+  process.exit(1);
+}
 
+const lock = JSON.parse(readFileSync(lockPath, "utf8"));
 const release = JSON.parse(readFileSync(releasePath, "utf8"));
+pkg.version = next;
+lock.version = next;
+lock.packages[""].version = next;
+writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
+writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+
 release.version = next;
 release.released_at = new Date().toISOString();
 writeFileSync(releasePath, `${JSON.stringify(release, null, 2)}\n`);
