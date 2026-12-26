@@ -1,6 +1,7 @@
-import { CameraIcon, FileTextIcon, UploadIcon } from "@radix-ui/react-icons";
-import { Box, Card, Flex, Select, Tabs, Text } from "@radix-ui/themes";
+import { ArrowLeftIcon, CameraIcon, FileTextIcon, UploadIcon } from "@radix-ui/react-icons";
+import { Box, Button, Flex, Heading, Select, Tabs, Text } from "@radix-ui/themes";
 import { Link } from "@tanstack/react-router";
+import { Headphones } from "lucide-react";
 import { useState } from "react";
 import { PageGuide } from "@/features/app/layout/page-guide";
 import { ExcelImport } from "@/features/app/inventory/components/excel-import";
@@ -37,14 +38,16 @@ export function ImportWorkflowPage({ method, onMethodChange }: { method: ImportM
             </Select.Content>
           </Select.Root>
         </Flex>
-        <Card mb="4">
-          <Flex align="center" justify="between" gap="3" wrap="wrap">
-            <Text size="2">برای وارد کردن اطلاعات از سایر برنامه‌ها با پشتیبانی تنظیم ارتباط برقرار کنید.</Text>
-            <Text size="2" weight="bold" color="violet" asChild>
-              <Link to="/setting/support" className="underline underline-offset-4">تماس با پشتیبانی</Link>
-            </Text>
-          </Flex>
-        </Card>
+        <section className="import-support" aria-labelledby="import-support-title">
+          <span className="import-support__icon" aria-hidden="true"><Headphones size={24} /></span>
+          <div className="import-support__copy">
+            <Heading as="h2" id="import-support-title" size="4">انتقال اطلاعات از نرم‌افزارهای دیگر</Heading>
+            <Text as="p" size="2">اگر اطلاعاتتان در برنامهٔ دیگری است، برای انتقال آن از پشتیبانی تنظیم کمک بگیرید.</Text>
+          </div>
+          <Button asChild size="3" color="violet" variant="solid" className="import-support__action">
+            <Link to="/setting/support">تماس با پشتیبانی <ArrowLeftIcon aria-hidden="true" /></Link>
+          </Button>
+        </section>
         <Importer embedded />
       </Tabs.Content>
       <Tabs.Content value="camera" forceMount hidden={method !== "camera"} className="import-method-content"><ProductOcrImport /></Tabs.Content>
