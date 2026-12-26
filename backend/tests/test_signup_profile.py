@@ -143,8 +143,11 @@ def test_signup_normalizes_equivalent_mobile_forms_and_profile_enforces_uniquene
         assert store.name == "Profile Store"
 
     conflict = client.patch("/api/auth/me", headers=headers, json={"phone": "۰۹۱۲۳۴۵۶۷۸۹"})
+    assert conflict.status_code == 403
+    assert conflict.json()["detail"] == "PHONE_CHANGE_REQUIRES_OTP_VERIFICATION"
+    conflict = client.post("/api/auth/me/phone/request", headers=headers, json={"new_phone": "۰۹۱۲۳۴۵۶۷۸۹"})
     assert conflict.status_code == 409
-    assert conflict.json()["detail"] == "این شماره موبایل قبلاً ثبت شده است."
+    assert conflict.json()["detail"] == "امکان ثبت این شماره تلفن وجود ندارد"
 
 
 def test_signup_rejects_missing_invalid_and_duplicate_mobile_with_stable_messages(client: TestClient):
