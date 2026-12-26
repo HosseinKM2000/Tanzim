@@ -209,3 +209,30 @@ def test_rest_delete_invoice_referenced_product_soft_deletes_without_500():
         assert db.get(InvoiceLine, line_id) is not None
 
     assert client.get(f"/api/products/{product_id}", headers=headers).status_code == 404
+
+
+def test_patch_auth_me_updates_profile_and_store_currency_unit():
+    client, headers, user, _ = _setup_owner("patch-me")
+
+    profile_res = client.patch(
+        "/api/auth/me",
+        headers=headers,
+        json={"first_name": "Erfan", "last_name": "Amirnia", "store_name": "Cafe OnZ"},
+    )
+    assert profile_res.status_code == 200, profile_res.text
+    profile_body = profile_res.json()
+    assert profile_body["first_name"] == "Erfan"
+    assert profile_body["last_name"] == "Amirnia"
+    assert profile_body["store_name"] == "Cafe OnZ"
+
+    invalid = client.patch("/api/auth/me", headers=headers, json={"store_currency_unit": "usd"})
+    assert invalid.status_code == 422
+
+    currency_res = client.patch("/api/auth/me", headers=headers, json={"store_currency_unit": "rial"})
+    assert currency_res.status_code == 200, currency_res.text
+    assert currency_res.json()["price_display_unit"] == "RIAL"
+
+    back_res = client.patch("/api/auth/me", headers=headers, json={"store_currency_unit": "toman"})
+    assert back_res.status_code == 200, back_res.text
+    assert back_res.json()["price_display_unit"] == "TOMAN"
+    assert back_res.json()["id"] == user["id"]

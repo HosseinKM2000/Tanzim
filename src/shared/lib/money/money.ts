@@ -7,9 +7,9 @@ export const CANONICAL_PRICE_UNIT = "TOMAN" as const;
 export function priceDisplayUnit(): PriceDisplayUnit {
   // Some isolated renderers/tests provide a capability-only access facade.
   // Missing identity context must retain the migration-safe toman default.
-  return typeof accessState.user === "function"
-    ? accessState.user()?.price_display_unit ?? "TOMAN"
-    : "TOMAN";
+  const user = typeof accessState.user === "function" ? accessState.user() : null;
+  if (user?.price_display_unit === "RIAL" || user?.store_currency_unit === "rial") return "RIAL";
+  return "TOMAN";
 }
 
 export function priceUnitLabel(unit: PriceDisplayUnit = priceDisplayUnit()) {

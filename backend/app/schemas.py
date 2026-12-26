@@ -168,6 +168,7 @@ class UserUpdate(BaseModel):
     email: EmailStr | None = None
     phone: str | None = Field(default=None, max_length=40)
     store_name: str | None = Field(default=None, min_length=1, max_length=160)
+    store_currency_unit: Literal["toman", "rial"] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -1159,6 +1160,11 @@ class PlanDefinitionOut(BaseModel):
     first_month_price_minor: int | None = None
     first_month_price_toman: int | None = None
     discount_percent: int | None = None
+    campaign_id: str | None = None
+    campaign_title: str | None = None
+    campaign_discount_percent: int | None = None
+    campaign_price_toman: int | None = None
+    campaign_ends_at: datetime | None = None
     currency: str
     duration: int | None = None
     duration_unit: Literal["day", "month", "year"] | None = None

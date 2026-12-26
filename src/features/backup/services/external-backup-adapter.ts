@@ -13,6 +13,9 @@ type PickerWindow = Window & {
   showDirectoryPicker?(options?: { mode?: "read" | "readwrite"; id?: string }): Promise<FileSystemDirectoryHandle>;
   showSaveFilePicker?(options?: unknown): Promise<FileSystemFileHandle>;
   showOpenFilePicker?(options?: unknown): Promise<FileSystemFileHandle[]>;
+  TanzimShell?: {
+    saveFileBase64?(base64Data: string, filename: string, mimeType: string): void;
+  };
 };
 
 function pickerWindow() {
@@ -111,6 +114,19 @@ export async function writeConnectedBackup(settings: BackupSettings, blob: Blob)
 }
 
 function download(blob: Blob, filename: string) {
+  const nativeSave = pickerWindow().TanzimShell?.saveFileBase64;
+  if (typeof nativeSave === "function") {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const base64 = result.includes(",") ? result.slice(result.indexOf(",") + 1) : result;
+      if (base64) {
+        nativeSave.call(pickerWindow().TanzimShell, base64, filename, blob.type || "application/octet-stream");
+      }
+    };
+    reader.readAsDataURL(blob);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
