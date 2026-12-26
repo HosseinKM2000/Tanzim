@@ -530,7 +530,7 @@ def format_app_events_batch(
 ) -> str:
     """Format category 2: batched in-app events (up to 20 events)."""
     batch = events[:20]
-    lines = [f"📲 رویداد داخل اپلیکیشن ({len(batch)})"]
+    lines = [f"📲 رویداد داخل اپلیکیشن ({to_fa_digits(len(batch))})"]
     store_label = _format_store_label(store_name, store_id, phone)
     lines.append(f"🏪 فروشگاه: {store_label or '-'}")
 

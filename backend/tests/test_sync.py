@@ -518,6 +518,9 @@ class SyncApiTest(unittest.TestCase):
         with SessionLocal() as db:
             user = db.get(User, self.user_id)
             store = user.store_memberships[0].store
+            free = db.get(SubscriptionPlan, "free")
+            original_features = free.features_json
+            free.features_json = json.dumps({**json.loads(original_features), "sync": False})
             user.plan = store.plan = "free"
             db.commit()
         try:
@@ -536,6 +539,7 @@ class SyncApiTest(unittest.TestCase):
                 user = db.get(User, self.user_id)
                 store = user.store_memberships[0].store
                 user.plan = store.plan = "pro"
+                db.get(SubscriptionPlan, "free").features_json = original_features
                 db.commit()
 
     def test_barcode_and_inventory_movements_are_store_scoped_and_idempotent(self) -> None:
@@ -2901,6 +2905,8 @@ class SyncApiTest(unittest.TestCase):
         with SessionLocal() as db:
             free = db.get(SubscriptionPlan, "free")
             original_limits = free.limits_json
+            original_features = free.features_json
+            free.features_json = json.dumps({**json.loads(original_features), "sync": False})
             limits = json.loads(original_limits)
             limits["inventory_items"] = 0
             free.limits_json = json.dumps(limits)
@@ -2973,6 +2979,7 @@ class SyncApiTest(unittest.TestCase):
         finally:
             with SessionLocal() as db:
                 db.get(SubscriptionPlan, "free").limits_json = original_limits
+                db.get(SubscriptionPlan, "free").features_json = original_features
                 db.commit()
 
     def test_starter_is_readable_for_existing_assignment_but_not_newly_assignable(self) -> None:

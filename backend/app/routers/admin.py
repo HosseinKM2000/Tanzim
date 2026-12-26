@@ -47,7 +47,7 @@ from ..schemas import (
 from ..services.platform_config_service import get_platform_config, update_platform_config
 from ..services.logging_service import send_shagerd_telegram_alert
 from ..services.audit_service import record_admin_action
-from ..plans import PLAN_CATALOG
+from ..plans import PLAN_CATALOG, subscription_expired
 from ..entitlements import registry_payload, validate_policy
 from ..services.authorization_service import RoleId, set_role
 from ..services.subscription_service import (
@@ -82,7 +82,14 @@ def _user_or_404(db: DbSession, user_id: int) -> User:
 
 
 def _admin_user_payload(db: DbSession, user: User) -> dict:
-    entitlement = entitlement_for_user(db, user)
+    try:
+        subscription_status = entitlement_for_user(db, user)["status"]
+    except HTTPException as error:
+        if error.status_code != 409 or error.detail != "STORE_CONTEXT_AMBIGUOUS":
+            raise
+        # A platform directory row can show the account subscription without
+        # selecting a store or changing the user's operational permissions.
+        subscription_status = "expired" if subscription_expired(user.plan, user.subscription_expires_at) else "active"
     last_activity = max(
         (timestamp for session in user.sessions if (timestamp := _as_utc(session.last_seen)) is not None),
         default=None,
@@ -99,7 +106,7 @@ def _admin_user_payload(db: DbSession, user: User) -> dict:
         **AdminUserOut.model_validate(
             {
                 **user.__dict__,
-                "subscription_status": entitlement["status"],
+                "subscription_status": subscription_status,
                 "last_activity_at": last_activity,
                 "remaining_days": remaining_days,
                 "device_limit_mode": user.device_limit_mode,
