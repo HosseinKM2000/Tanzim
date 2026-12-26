@@ -125,4 +125,21 @@ describe("backup service write lifecycle", () => {
     mocks.select.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
     await expect(backupService.setup()).resolves.toBe("cancelled");
   });
+
+  it("initializes backup settings on the first successful destination selection", async () => {
+    mocks.settings = null;
+    mocks.getOrCreate.mockImplementationOnce(async () => {
+      mocks.settings = { ...baseSettings(), onboardingCompleted: false, handle: undefined };
+      return mocks.settings;
+    });
+    const handle = { kind: "file", name: "backup.tanzimbackup" };
+    mocks.select.mockResolvedValueOnce({ mode: "file", handle, destinationName: handle.name });
+
+    await expect(backupService.reconnect("file")).resolves.toBe(true);
+
+    expect(mocks.select).toHaveBeenCalledWith("file");
+    expect(mocks.getOrCreate).toHaveBeenCalledWith(12, "file");
+    expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ handle, mode: "file" }));
+    expect(mocks.settings?.onboardingCompleted).toBe(false);
+  });
 });

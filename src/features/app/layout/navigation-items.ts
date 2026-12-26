@@ -9,7 +9,7 @@ export type NavigationGroup = "primary" | "settings" | "tools" | "management";
 export type NavigationRoute = "/dashboard" | "/inventory/list" | "/setting" | "/setting/products" | "/setting/sync" | "/setting/update" | "/setting/profile" | "/setting/profiles" | "/setting/security" | "/setting/appearance" | "/setting/backup" | "/setting/catalog-images" | "/setting/industry" | "/setting/subscription" | "/setting/personnel" | "/setting/roles" | "/setting/support" | "/tools" | "/tools/invoices" | "/tools/counterparties" | "/tools/scanner" | "/tools/categories" | "/tools/export" | "/tools/catalog" | "/tools/recovery" | "/tools/import" | "/tools/labels" | "/tools/help" | "/tools/activity" | "/management" | "/management/subscriptions" | "/management/users" | "/management/stores" | "/management/config" | "/management/logs" | "/management/ai-usage" | "/management/notifications" | "/management/catalogs" | "/management/industries";
 type NavigationIcon = ComponentType<{ width?: number | string; height?: number | string }>;
 
-export type NavigationItem = { id: string; label: string; description?: string; to: NavigationRoute; icon: NavigationIcon; group: NavigationGroup; adminOnly?: boolean; ownerOnly?: boolean; storePermission?: string; capabilities?: string[]; requiresOnline?: boolean; toolId?: DomainToolId };
+export type NavigationItem = { id: string; label: string; description?: string; to: NavigationRoute | "/setting/permissions"; icon: NavigationIcon; group: NavigationGroup; adminOnly?: boolean; ownerOnly?: boolean; storePermission?: string; capabilities?: string[]; requiresOnline?: boolean; toolId?: DomainToolId };
 
 const basePrimaryNavigationItems = [
   { id: "dashboard", label: "داشبورد", to: "/dashboard", icon: DashboardIcon, group: "primary" },
@@ -30,6 +30,7 @@ export const settingsNavigationItems = [
   { id: "roles", label: "نقش‌ها", description: "نقش‌های مجموعه و مجوزهای هر نقش", to: "/setting/roles", icon: LockClosedIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "sync", label: "همگام‌سازی", description: "وضعیت اتصال، صف تغییرات، آخرین رویدادها و خطاهای همگام‌سازی", to: "/setting/sync", icon: ReloadIcon, group: "settings" },
   { id: "local-backup", label: "فایل پشتیبان محلی", description: "ذخیره و بازیابی نسخه کامل داده‌ها روی همین دستگاه", to: "/setting/backup", icon: ArchiveIcon, group: "settings", ownerOnly: true },
+  { id: "device-permissions", label: "دسترسی‌ها", description: "مدیریت مجوز دوربین، اعلان‌ها و ذخیره‌سازی روی این دستگاه", to: "/setting/permissions", icon: LockClosedIcon, group: "settings" },
   { id: "app-update", label: "بروزرسانی", description: "بررسی و نصب آخرین نسخه برنامه و مشاهده امکانات تازه", to: "/setting/update", icon: DownloadIcon, group: "settings" },
   { id: "support", label: "پشتیبانی و تماس", description: "تماس تلفنی، گزارش مشکل و پیشنهاد بهبود", to: "/setting/support", icon: ChatBubbleIcon, group: "settings" },
 ] as const satisfies readonly NavigationItem[];

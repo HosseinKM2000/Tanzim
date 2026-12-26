@@ -41,6 +41,7 @@ import { Route as SettingProfilesRouteImport } from './routes/setting/profiles'
 import { Route as SettingProfileRouteImport } from './routes/setting/profile'
 import { Route as SettingProductsRouteImport } from './routes/setting/products'
 import { Route as SettingPersonnelRouteImport } from './routes/setting/personnel'
+import { Route as SettingPermissionsRouteImport } from './routes/setting/permissions'
 import { Route as SettingIndustryRouteImport } from './routes/setting/industry'
 import { Route as SettingExportRouteImport } from './routes/setting/export'
 import { Route as SettingCategoriesRouteImport } from './routes/setting/categories'
@@ -244,6 +245,11 @@ const SettingProductsRoute = SettingProductsRouteImport.update({
 const SettingPersonnelRoute = SettingPersonnelRouteImport.update({
   id: '/personnel',
   path: '/personnel',
+  getParentRoute: () => SettingRouteRoute,
+} as any)
+const SettingPermissionsRoute = SettingPermissionsRouteImport.update({
+  id: '/permissions',
+  path: '/permissions',
   getParentRoute: () => SettingRouteRoute,
 } as any)
 const SettingIndustryRoute = SettingIndustryRouteImport.update({
@@ -510,6 +516,7 @@ export interface FileRoutesByFullPath {
   '/setting/categories': typeof SettingCategoriesRoute
   '/setting/export': typeof SettingExportRoute
   '/setting/industry': typeof SettingIndustryRoute
+  '/setting/permissions': typeof SettingPermissionsRoute
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
@@ -582,6 +589,7 @@ export interface FileRoutesByTo {
   '/setting/categories': typeof SettingCategoriesRoute
   '/setting/export': typeof SettingExportRoute
   '/setting/industry': typeof SettingIndustryRoute
+  '/setting/permissions': typeof SettingPermissionsRoute
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
@@ -661,6 +669,7 @@ export interface FileRoutesById {
   '/setting/categories': typeof SettingCategoriesRoute
   '/setting/export': typeof SettingExportRoute
   '/setting/industry': typeof SettingIndustryRoute
+  '/setting/permissions': typeof SettingPermissionsRoute
   '/setting/personnel': typeof SettingPersonnelRoute
   '/setting/products': typeof SettingProductsRoute
   '/setting/profile': typeof SettingProfileRoute
@@ -740,6 +749,7 @@ export interface FileRouteTypes {
     | '/setting/categories'
     | '/setting/export'
     | '/setting/industry'
+    | '/setting/permissions'
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
@@ -812,6 +822,7 @@ export interface FileRouteTypes {
     | '/setting/categories'
     | '/setting/export'
     | '/setting/industry'
+    | '/setting/permissions'
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
@@ -890,6 +901,7 @@ export interface FileRouteTypes {
     | '/setting/categories'
     | '/setting/export'
     | '/setting/industry'
+    | '/setting/permissions'
     | '/setting/personnel'
     | '/setting/products'
     | '/setting/profile'
@@ -1174,6 +1186,13 @@ declare module '@tanstack/react-router' {
       path: '/personnel'
       fullPath: '/setting/personnel'
       preLoaderRoute: typeof SettingPersonnelRouteImport
+      parentRoute: typeof SettingRouteRoute
+    }
+    '/setting/permissions': {
+      id: '/setting/permissions'
+      path: '/permissions'
+      fullPath: '/setting/permissions'
+      preLoaderRoute: typeof SettingPermissionsRouteImport
       parentRoute: typeof SettingRouteRoute
     }
     '/setting/industry': {
@@ -1637,6 +1656,7 @@ interface SettingRouteRouteChildren {
   SettingCategoriesRoute: typeof SettingCategoriesRoute
   SettingExportRoute: typeof SettingExportRoute
   SettingIndustryRoute: typeof SettingIndustryRoute
+  SettingPermissionsRoute: typeof SettingPermissionsRoute
   SettingPersonnelRoute: typeof SettingPersonnelRoute
   SettingProductsRoute: typeof SettingProductsRoute
   SettingProfileRoute: typeof SettingProfileRoute
@@ -1660,6 +1680,7 @@ const SettingRouteRouteChildren: SettingRouteRouteChildren = {
   SettingCategoriesRoute: SettingCategoriesRoute,
   SettingExportRoute: SettingExportRoute,
   SettingIndustryRoute: SettingIndustryRoute,
+  SettingPermissionsRoute: SettingPermissionsRoute,
   SettingPersonnelRoute: SettingPersonnelRoute,
   SettingProductsRoute: SettingProductsRoute,
   SettingProfileRoute: SettingProfileRoute,

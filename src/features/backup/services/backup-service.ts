@@ -144,14 +144,16 @@ export const backupService = {
     return backupStatusStore.refresh();
   },
 
-  async reconnect() {
+  async reconnect(mode?: "directory" | "file") {
     const user = accessState.user();
     if (!user) throw new Error("BACKUP_ACCOUNT_REQUIRED");
     try {
-      const destination = await selectBackupDestination();
+      const destination = await selectBackupDestination(mode);
+      if (destination.mode === "manual") throw new Error("BACKUP_PICKER_UNAVAILABLE");
+      await backupRepository.getOrCreate(user.id, destination.mode);
       await backupRepository.update(user.id, {
         ...destination,
-        permission: destination.mode === "manual" ? "unsupported" : await queryHandlePermission(destination.handle),
+        permission: await queryHandlePermission(destination.handle),
       });
       await backupStatusStore.refresh();
       return true;

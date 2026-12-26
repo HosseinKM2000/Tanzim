@@ -67,6 +67,7 @@ describe("navigation metadata", () => {
       "/setting/roles",
       "/setting/sync",
       "/setting/backup",
+      "/setting/permissions",
       "/setting/update",
       "/setting/support",
     ]);
