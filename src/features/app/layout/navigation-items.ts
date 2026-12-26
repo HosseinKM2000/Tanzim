@@ -2,14 +2,14 @@ import type { User } from "@/features/auth/types";
 import { isAdmin } from "@/shared/access/authorization";
 import { accessState, type EntitlementEvaluation } from "@/shared/access/access-state";
 import type { DomainToolId } from "@/shared/access/tools";
-import { ActivityLogIcon, ArchiveIcon, BellIcon, BookmarkIcon, ChatBubbleIcon, ClipboardIcon, CubeIcon, DashboardIcon, DownloadIcon, FileTextIcon, GearIcon, LayersIcon, LockClosedIcon, MixIcon, MixerHorizontalIcon, PersonIcon, QuestionMarkCircledIcon, ReloadIcon, StarIcon, UploadIcon } from "@radix-ui/react-icons";
+import { ActivityLogIcon, ArchiveIcon, BellIcon, BookmarkIcon, ChatBubbleIcon, ClipboardIcon, CubeIcon, DashboardIcon, DownloadIcon, FileTextIcon, GearIcon, LayersIcon, LockClosedIcon, MixIcon, MixerHorizontalIcon, PersonIcon, QuestionMarkCircledIcon, ReloadIcon, StarIcon, TokensIcon, UploadIcon } from "@radix-ui/react-icons";
 import type { ComponentType } from "react";
 
 export type NavigationGroup = "primary" | "settings" | "tools" | "management";
-export type NavigationRoute = "/dashboard" | "/inventory/list" | "/setting" | "/setting/sync" | "/setting/update" | "/setting/profile" | "/setting/profiles" | "/setting/security" | "/setting/appearance" | "/setting/backup" | "/setting/catalog-images" | "/setting/industry" | "/setting/subscription" | "/setting/personnel" | "/setting/roles" | "/setting/support" | "/tools" | "/tools/invoices" | "/tools/counterparties" | "/tools/scanner" | "/tools/categories" | "/tools/export" | "/tools/catalog" | "/tools/recovery" | "/tools/import" | "/tools/labels" | "/tools/help" | "/tools/activity" | "/management" | "/management/subscriptions" | "/management/users" | "/management/stores" | "/management/config" | "/management/logs" | "/management/ai-usage" | "/management/notifications" | "/management/catalogs" | "/management/industries";
+export type NavigationRoute = "/dashboard" | "/inventory/list" | "/setting" | "/setting/products" | "/setting/sync" | "/setting/update" | "/setting/profile" | "/setting/profiles" | "/setting/security" | "/setting/appearance" | "/setting/backup" | "/setting/catalog-images" | "/setting/industry" | "/setting/subscription" | "/setting/personnel" | "/setting/roles" | "/setting/support" | "/tools" | "/tools/invoices" | "/tools/counterparties" | "/tools/scanner" | "/tools/categories" | "/tools/export" | "/tools/catalog" | "/tools/recovery" | "/tools/import" | "/tools/labels" | "/tools/help" | "/tools/activity" | "/management" | "/management/subscriptions" | "/management/users" | "/management/stores" | "/management/config" | "/management/logs" | "/management/ai-usage" | "/management/notifications" | "/management/catalogs" | "/management/industries";
 type NavigationIcon = ComponentType<{ width?: number | string; height?: number | string }>;
 
-export type NavigationItem = { id: string; label: string; description?: string; to: NavigationRoute; icon: NavigationIcon; group: NavigationGroup; adminOnly?: boolean; ownerOnly?: boolean; storePermission?: string; capabilities?: string[]; requiresOnline?: boolean; toolId?: DomainToolId };
+export type NavigationItem = { id: string; label: string; description?: string; to: NavigationRoute | "/setting/permissions"; icon: NavigationIcon; group: NavigationGroup; adminOnly?: boolean; ownerOnly?: boolean; storePermission?: string; capabilities?: string[]; requiresOnline?: boolean; toolId?: DomainToolId };
 
 const basePrimaryNavigationItems = [
   { id: "dashboard", label: "داشبورد", to: "/dashboard", icon: DashboardIcon, group: "primary" },
@@ -25,10 +25,12 @@ export const settingsNavigationItems = [
   { id: "appearance", label: "ظاهر و واحد قیمت", description: "رنگ، حالت نمایش و ریال یا تومان", to: "/setting/appearance", icon: MixerHorizontalIcon, group: "settings" },
   { id: "security", label: "امنیت", description: "تغییر رمز عبور و تنظیمات امنیتی", to: "/setting/security", icon: LockClosedIcon, group: "settings", requiresOnline: true },
   { id: "industry", label: "حوزه کاری", description: "انتخاب حوزه فعالیت حساب", to: "/setting/industry", icon: CubeIcon, group: "settings", requiresOnline: true },
+  { id: "product-identification", label: "شناسه محصول", description: "سیاست SKU، بارکد و سازگاری داده‌های فعلی", to: "/setting/products", icon: TokensIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "personnel", label: "پرسنل", description: "اعضا، وضعیت دسترسی و ظرفیت مجموعه", to: "/setting/personnel", icon: PersonIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "roles", label: "نقش‌ها", description: "نقش‌های مجموعه و مجوزهای هر نقش", to: "/setting/roles", icon: LockClosedIcon, group: "settings", ownerOnly: true, requiresOnline: true },
   { id: "sync", label: "همگام‌سازی", description: "وضعیت اتصال، صف تغییرات، آخرین رویدادها و خطاهای همگام‌سازی", to: "/setting/sync", icon: ReloadIcon, group: "settings" },
   { id: "local-backup", label: "فایل پشتیبان محلی", description: "ذخیره و بازیابی نسخه کامل داده‌ها روی همین دستگاه", to: "/setting/backup", icon: ArchiveIcon, group: "settings", ownerOnly: true },
+  { id: "device-permissions", label: "دسترسی‌ها", description: "مدیریت مجوز دوربین، اعلان‌ها و ذخیره‌سازی روی این دستگاه", to: "/setting/permissions", icon: LockClosedIcon, group: "settings" },
   { id: "app-update", label: "بروزرسانی", description: "بررسی و نصب آخرین نسخه برنامه و مشاهده امکانات تازه", to: "/setting/update", icon: DownloadIcon, group: "settings" },
   { id: "support", label: "پشتیبانی و تماس", description: "تماس تلفنی، گزارش مشکل و پیشنهاد بهبود", to: "/setting/support", icon: ChatBubbleIcon, group: "settings" },
 ] as const satisfies readonly NavigationItem[];

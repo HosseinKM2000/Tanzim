@@ -13,6 +13,7 @@ import { categoryKeys } from "@/features/setting/query/query-keys";
 import { exportKeys } from "@/features/setting/query/query-keys";
 import { queryClient } from "@/shared/api/query-client";
 import { registerInvoiceSync } from "@/features/invoices/invoice-sync";
+import { registerProductSkuSync } from "@/features/product-identification/product-sku.sync";
 
 import { startSyncListeners } from "./sync-listener";
 import { onSyncSettled } from "./sync-service";
@@ -36,6 +37,7 @@ export function startSync() {
   registerCategorySync();
   registerLabelSync();
   registerBarcodeSync();
+  registerProductSkuSync();
   registerMovementSync();
   registerInvoiceSync();
 

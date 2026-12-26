@@ -19,7 +19,8 @@ async function workbookFile(row: unknown[]) {
   const workbook = createWorkbook();
   const sheet = addWorksheet(workbook, "محصولات");
   IMPORT_HEADERS.forEach((header, index) => setCell(sheet, 1, index + 1, header));
-  row.forEach((value, index) => setCell(sheet, 2, index + 1, value as never));
+  const withEmptySku = [row[0], "", ...row.slice(1)];
+  withEmptySku.forEach((value, index) => setCell(sheet, 2, index + 1, value as never));
   const bytes = await workbookToBytes(workbook);
   const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   return new File([data], "products.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
@@ -45,6 +46,17 @@ describe("Excel product import", () => {
   it("normalizes Persian digits and validates a normal row locally", async () => {
     const rows = await parseProductWorkbook(await workbookFile(["محصول تست", "۱۲", "۲۵۰٬۰۰۰", "", "شرح", "یادداشت"]));
     expect(rows).toEqual([expect.objectContaining({ name: "محصول تست", quantity: 12, price: 250_000, errors: [] })]);
+  });
+
+  it("preserves text SKUs with leading zeroes and rejects numeric SKU cells", async () => {
+    const [textSku] = await parseProductWorkbook(await workbookWithHeaders(
+      ["نام محصول", "SKU", "تعداد"], ["محصول SKU", "00123", 1],
+    ));
+    expect(textSku).toMatchObject({ sku: "00123", errors: [] });
+    const [numericSku] = await parseProductWorkbook(await workbookWithHeaders(
+      ["نام محصول", "SKU", "تعداد"], ["محصول عددی", 123, 1],
+    ));
+    expect(numericSku.errors).toContain("SKU باید به‌صورت متن وارد شود تا صفرهای ابتدایی حفظ شوند");
   });
 
   it("keeps empty prices unknown and accepts explicit zero", async () => {
@@ -115,13 +127,13 @@ describe("Excel product import", () => {
     const workbook = createWorkbook();
     const sheet = addWorksheet(workbook, "محصولات");
     IMPORT_HEADERS.forEach((header, index) => setCell(sheet, 1, index + 1, header));
-    setCell(sheet, 2, 1, "اول"); setCell(sheet, 2, 2, 1);
-    setCell(sheet, 3, 1, "دوم"); setCell(sheet, 3, 2, 1);
+    setCell(sheet, 2, 1, "اول"); setCell(sheet, 2, 3, 1);
+    setCell(sheet, 3, 1, "دوم"); setCell(sheet, 3, 3, 1);
     const bytes = await workbookToBytes(workbook);
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     await expect(parseProductWorkbook(new File([data], "products.xlsx"))).rejects.toThrow("حداکثر");
 
-    const row = (name: string): ImportRow => ({ row: 2, name, quantity: 1, price: 1, salePrice: 1, purchasePrice: null, description: "", note: "", barcode: "", errors: [] });
+    const row = (name: string): ImportRow => ({ row: 2, name, sku: "", quantity: 1, price: 1, salePrice: 1, purchasePrice: null, description: "", note: "", barcode: "", errors: [] });
     expect(partitionImportRows([row("کالا"), row("کالا"), row("نو")], ["کالا"])).toMatchObject({ duplicate: 2, fresh: [expect.objectContaining({ name: "نو" })] });
   });
 
@@ -131,8 +143,8 @@ describe("Excel product import", () => {
     IMPORT_HEADERS.forEach((header, index) => setCell(sheet, 1, index + 1, header));
     for (let row = 2; row <= 1001; row++) {
       setCell(sheet, row, 1, `محصول ${row - 1}`);
-      setCell(sheet, row, 2, row);
-      setCell(sheet, row, 3, row * 1000);
+      setCell(sheet, row, 3, row);
+      setCell(sheet, row, 4, row * 1000);
     }
     const bytes = await workbookToBytes(workbook);
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;

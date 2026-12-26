@@ -69,7 +69,7 @@ describe("app update versioning", () => {
   });
 
   it("detects that a newer release is already active behind the current controller", async () => {
-    vi.stubEnv("PROD", "true");
+    vi.stubEnv("PROD", true);
     Object.defineProperty(navigator, "serviceWorker", {
       configurable: true,
       value: { controller: {} },

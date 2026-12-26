@@ -63,7 +63,7 @@ describe("local-first inventory service", () => {
     mocks.user.mockReturnValue({ id: 7, store_id: 7 });
     mocks.isTeamMode.mockReturnValue(false);
     await db.open();
-    await Promise.all([db.barcodes.clear(), db.categories.clear(), db.syncMetadata.clear()]);
+    await Promise.all([db.barcodes.clear(), db.productSkus.clear(), db.categories.clear(), db.syncMetadata.clear()]);
   });
 
   it("commits an external barcode with its Solo product and embeds one immutable server command", async () => {
@@ -80,6 +80,52 @@ describe("local-first inventory service", () => {
     expect(mocks.enqueue).toHaveBeenCalledOnce();
     expect(mocks.enqueue).toHaveBeenCalledWith("product", 91, "CREATE", expect.objectContaining({
       external_barcodes: [expect.objectContaining({ id: barcode.id, value: "001AbC" })],
+    }));
+  });
+
+  it("commits an initial SKU with its Solo product and embeds it in the atomic product command", async () => {
+    const record = product({ id: 94, category_id: null, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.get.mockResolvedValue(record);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await inventoryService.create(record, [], { value: " 00ab-94 ", source: "manual" });
+
+    const [sku] = await db.productSkus.toArray();
+    expect(sku).toMatchObject({ product_id: 94, raw_value: " 00ab-94 ", canonical_value: "00AB-94", source: "manual" });
+    expect(mocks.enqueue).toHaveBeenCalledOnce();
+    expect(mocks.enqueue).toHaveBeenCalledWith("product", 94, "CREATE", expect.objectContaining({
+      initial_sku: expect.objectContaining({ id: sku.id, value: " 00ab-94 ", source: "manual" }),
+    }));
+  });
+
+  it("rolls back the initial SKU when the product outbox command cannot be persisted", async () => {
+    const record = product({ id: 95, category_id: null, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.get.mockResolvedValue(record);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockRejectedValue(new Error("OUTBOX_WRITE_FAILED"));
+
+    await expect(inventoryService.create(record, [], { value: "SKU-95", source: "manual" }))
+      .rejects.toThrow("OUTBOX_WRITE_FAILED");
+    expect(await db.productSkus.count()).toBe(0);
+  });
+
+  it("stores an automatic SKU as pending allocation without generating a device-local sequence", async () => {
+    const record = product({ id: 96, category_id: null, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.get.mockResolvedValue(record);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await inventoryService.create(record, [], { source: "generated" });
+
+    const [sku] = await db.productSkus.toArray();
+    expect(sku).toMatchObject({ product_id: 96, source: "generated", status: "pending_allocation" });
+    expect(sku.raw_value).toBe(`PENDING:${record.id}`);
+    expect(mocks.enqueue).toHaveBeenCalledWith("product", 96, "CREATE", expect.objectContaining({
+      initial_sku: { id: sku.id, source: "generated" },
     }));
   });
 
@@ -109,6 +155,28 @@ describe("local-first inventory service", () => {
     expect(mocks.requireInventoryCapacity).toHaveBeenCalledWith(1, 1);
     expect(mocks.save).toHaveBeenCalledOnce();
     expect(mocks.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("commits imported SKUs atomically with bulk-created products", async () => {
+    const first = product({ id: 97, is_catalog_backed: false, version: undefined });
+    const second = product({ id: 98, is_catalog_backed: false, version: undefined });
+    mocks.getAll.mockResolvedValue([]);
+    mocks.save.mockResolvedValue(undefined);
+    mocks.enqueue.mockResolvedValue(undefined);
+
+    await inventoryService.createMany([first, second], [[], []], [
+      { value: "001-IMP", source: "imported" },
+      { value: "002-IMP", source: "imported" },
+    ]);
+
+    const skus = await db.productSkus.orderBy("product_id").toArray();
+    expect(skus.map((sku) => [sku.product_id, sku.canonical_value, sku.source])).toEqual([
+      [97, "001-IMP", "imported"], [98, "002-IMP", "imported"],
+    ]);
+    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
+    expect(mocks.enqueue).toHaveBeenCalledWith("product", 97, "CREATE", expect.objectContaining({
+      initial_sku: expect.objectContaining({ value: "001-IMP", source: "imported" }),
+    }));
   });
 
   it("repairs rejected catalog creates after the user selects a destination category", async () => {
@@ -311,6 +379,22 @@ describe("local-first inventory service", () => {
     ]);
     const result = await inventoryService.getAll({ search: "ویژه   فروش" });
     expect(result.map((item) => item.id)).toEqual([1]);
+  });
+
+  it("searches active store-scoped SKUs locally", async () => {
+    const first = product({ id: 41, custom_label: "محصول اول" });
+    const second = product({ id: 42, custom_label: "محصول دوم" });
+    mocks.getAll.mockResolvedValue([first, second]);
+    await db.productSkus.put({
+      local_key: "7:7:501", local_user_id: 7, local_store_id: 7, store_id: 7,
+      id: 501, product_id: 42, raw_value: "SKU-0007", canonical_value: "SKU-0007",
+      source: "manual", status: "active", is_primary: true, external_system: null,
+      external_reference: null, replaced_by_sku_id: null, version: 1,
+      created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", retired_at: null,
+    });
+
+    const result = await inventoryService.getAll({ search: "sku-0007" });
+    expect(result.map((item) => item.id)).toEqual([42]);
   });
 
   it("matches any selected label and combines the label filter with search and category", async () => {

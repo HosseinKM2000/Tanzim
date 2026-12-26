@@ -9,8 +9,8 @@ from sqlalchemy import func, select
 from ..config import settings
 from ..deps import CurrentProductCreator, CurrentProductDeleter, CurrentProductReader, DbSession, require_capability
 from ..services.store_authorization import StorePermission, require_store_permission, project_inventory_item
-from ..models import BarcodeReservation, CatalogFamily, CatalogProduct, CatalogProductFamily, Category, InventoryItem, InventoryTransaction, InvoiceLine, ProductBarcode, Store
-from sqlalchemy.orm import joinedload
+from ..models import BarcodeReservation, CatalogFamily, CatalogProduct, CatalogProductFamily, Category, InventoryItem, InventoryTransaction, InvoiceLine, ProductBarcode, ProductSku, Store
+from sqlalchemy.orm import joinedload, selectinload
 from ..schemas import InventoryOut, PaginatedInventory, InventoryStats, PaginationMeta
 from ..services.subscription_service import entitlement_for_user, locked_inventory_capacity
 from ..services.inventory_projection import apply_inventory_packaging, normalize_packaging
@@ -105,7 +105,7 @@ def list_products(
 ) -> PaginatedInventory:
     stmt = (
         select(InventoryItem)
-        .options(joinedload(InventoryItem.catalog_product))
+        .options(joinedload(InventoryItem.catalog_product), selectinload(InventoryItem.skus))
         .where(
             InventoryItem.store_id == current_user.store_id,
             InventoryItem.deleted_at.is_(None),
@@ -121,13 +121,23 @@ def list_products(
                 ProductBarcode.value.ilike(search_pattern),
             )
         )
+        sku_subquery = (
+            select(ProductSku.product_id)
+            .where(
+                ProductSku.store_id == current_user.store_id,
+                ProductSku.status == "active",
+                (ProductSku.raw_value.ilike(search_pattern)) |
+                (ProductSku.canonical_value.ilike(search_pattern)),
+            )
+        )
         stmt = stmt.join(CatalogProduct).where(
             (CatalogProduct.name.ilike(search_pattern)) |
             (CatalogProduct.brand.ilike(search_pattern)) |
             (CatalogProduct.description.ilike(search_pattern)) |
             (InventoryItem.custom_label.ilike(search_pattern)) |
             (InventoryItem.note.ilike(search_pattern)) |
-            (InventoryItem.id.in_(barcode_subquery))
+            (InventoryItem.id.in_(barcode_subquery)) |
+            (InventoryItem.id.in_(sku_subquery))
         )
     if category_id is not None:
         stmt = stmt.where(InventoryItem.category_id == category_id)
@@ -528,7 +538,7 @@ def get_product_alternatives(
 
     stmt = (
         select(InventoryItem)
-        .options(joinedload(InventoryItem.catalog_product))
+        .options(joinedload(InventoryItem.catalog_product), selectinload(InventoryItem.skus))
         .where(
             InventoryItem.store_id == current_user.store_id,
             InventoryItem.id != target.id,

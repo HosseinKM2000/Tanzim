@@ -18,23 +18,20 @@ async def global_exception_handler(request: Request, exc: Exception):
     frame = frames[-1] if frames else None
     location = f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" if frame else "unavailable"
     trace_tail = " -> ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in frames[-3:]) or "unavailable"
-    orig = getattr(exc, "orig", None)
-    detail_msg = (str(orig) if orig is not None else str(exc)).replace("\n", " ").strip()[:500]
     logger.error(
-        "Unhandled API error request_id=%s method=%s path=%s error_type=%s location=%s detail=%s trace=%s",
+        "Unhandled API error request_id=%s method=%s path=%s error_type=%s location=%s trace=%s",
         request_id,
         request.method,
         request.url.path,
         type(exc).__name__,
         location,
-        detail_msg,
         trace_tail,
     )
     send_telewhat_alert(
         level="critical",
         source="backend",
         event="unhandled_exception",
-        message=f"{request.method} {request.url.path} -> {type(exc).__name__} @ {location} | {detail_msg[:260]}",
+        message=f"{request.method} {request.url.path} -> {type(exc).__name__} @ {location}",
         request_id=request_id,
         path=request.url.path,
         status_code=500,
@@ -48,7 +45,6 @@ async def global_exception_handler(request: Request, exc: Exception):
                 "مسیر": f"{request.method} {request.url.path}",
                 "شناسه درخواست": request_id,
                 "نوع خطا": type(exc).__name__,
-                "پیام": str(exc)[:300],
                 "مکان": f"{Path(frame.filename).name}:{frame.lineno}" if frame else "-",
             },
             level="error",

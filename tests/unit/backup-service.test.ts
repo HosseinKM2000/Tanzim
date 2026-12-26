@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   select: vi.fn(),
   write: vi.fn(),
   deliver: vi.fn(),
+  download: vi.fn(),
   queryPermission: vi.fn(async () => "granted" as const),
   requestPermission: vi.fn(async () => "granted" as const),
   getOrCreate: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("@/features/backup/services/external-backup-adapter", () => ({
   selectBackupDestination: mocks.select,
   writeConnectedBackup: mocks.write,
   deliverManualBackup: mocks.deliver,
+  downloadBackupFile: mocks.download,
   queryHandlePermission: mocks.queryPermission,
   requestHandlePermission: mocks.requestPermission,
   isPickerCancellation: (error: unknown) => error instanceof DOMException && error.name === "AbortError",
@@ -90,6 +92,16 @@ describe("backup service write lifecycle", () => {
     expect(mocks.write).not.toHaveBeenCalled();
   });
 
+  it("downloads a validated copy without a picker or changes to the connected destination", async () => {
+    await backupService.downloadCopy();
+
+    expect(mocks.createSnapshot).toHaveBeenCalledWith(mocks.user);
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(expect.any(Blob));
+    expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it("coalesces duplicate clicks into one write and records success only after close", async () => {
     let finish!: () => void;
     mocks.write.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
@@ -112,5 +124,22 @@ describe("backup service write lifecycle", () => {
 
     mocks.select.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
     await expect(backupService.setup()).resolves.toBe("cancelled");
+  });
+
+  it("initializes backup settings on the first successful destination selection", async () => {
+    mocks.settings = null;
+    mocks.getOrCreate.mockImplementationOnce(async () => {
+      mocks.settings = { ...baseSettings(), onboardingCompleted: false, handle: undefined };
+      return mocks.settings;
+    });
+    const handle = { kind: "file", name: "backup.tanzimbackup" };
+    mocks.select.mockResolvedValueOnce({ mode: "file", handle, destinationName: handle.name });
+
+    await expect(backupService.reconnect("file")).resolves.toBe(true);
+
+    expect(mocks.select).toHaveBeenCalledWith("file");
+    expect(mocks.getOrCreate).toHaveBeenCalledWith(12, "file");
+    expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ handle, mode: "file" }));
+    expect(mocks.settings).toHaveProperty("onboardingCompleted", false);
   });
 });

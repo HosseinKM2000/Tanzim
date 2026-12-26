@@ -26,6 +26,9 @@ import type { BarcodeMeaning, PendingBarcodeInput } from "@/features/barcode/typ
 import { accessState } from "@/shared/access/access-state";
 import { formatGroupedIntegerText, normalizeIntegerText } from "../services/localized-integer";
 import { BarcodeCaptureField } from "@/features/barcode/components/barcode-capture-field";
+import { barcodeLookupCandidates, sanitizeScannedValue, validateBarcode } from "@/features/barcode/domain/barcode";
+import { barcodeService } from "@/features/barcode/services/barcode-service";
+import { inventoryService } from "../services/inventory-service";
 import type { Label } from "@/features/setting/types";
 import { MAX_PRODUCT_QUANTITY } from "../domain/inventory-quantity";
 import { productPriceMarginDetail } from "../domain/product-validation";
@@ -35,6 +38,10 @@ import { ConfirmDialog } from "@/shared/ui/dialog/confirm-dialog";
 import { PillTabs, type PillTabItem } from "@/shared/ui/tabs/pill-tabs";
 import { syncMetadataStorage } from "@/shared/lib/infrastructure/storage/sync-metadata-storage";
 import { canonicalToDisplay, displayToCanonical, priceDisplayUnit, priceUnitLabel } from "@/shared/lib/money/money";
+import { getIdentificationSettingsForProductForm } from "@/features/product-identification/identification-settings.api";
+import { ProductSkuManager } from "@/features/product-identification/product-sku-manager";
+import type { PendingProductSkuInput } from "../services/inventory-service";
+import { useQuery } from "@tanstack/react-query";
 import {
   clearContextualReturn,
   getContextualReturn,
@@ -73,7 +80,7 @@ type ProductFormProps = {
 
   errorMessage?: string | null;
 
-  onSubmit?(product: Product, pendingBarcodes: PendingBarcodeInput[], clearDraft?: () => Promise<void>): void;
+  onSubmit?(product: Product, pendingBarcodes: PendingBarcodeInput[], pendingSku: PendingProductSkuInput | null, clearDraft?: () => Promise<void>): void;
 
   onDelete?(): void;
 };
@@ -90,6 +97,12 @@ export function ProductForm({
 }: ProductFormProps) {
   const { data: categories = [] } = useCategories();
   const { data: labels = [] } = useLabels();
+  const identificationPolicy = useQuery({
+    queryKey: ["store-identification-settings", "product-form"],
+    queryFn: getIdentificationSettingsForProductForm,
+    enabled: mode === "create",
+    staleTime: 60_000,
+  });
   const readOnly = mode === "view";
   const [displaySalePrice, setDisplaySalePrice] = useState(() =>
     initial?.sale_price != null ? formatGroupedIntegerText(canonicalToDisplay(initial.sale_price)) : initial && !initial.price_missing ? formatGroupedIntegerText(canonicalToDisplay(initial.price)) : "",
@@ -101,6 +114,54 @@ export function ProductForm({
   const [purchasePriceError, setPurchasePriceError] = useState<string | null>(null);
   const priceUnit = priceDisplayUnit();
   const [pendingBarcodes, setPendingBarcodes] = useState<PendingBarcodeInput[]>([]);
+  const [quickBarcode, setQuickBarcode] = useState("");
+  const [quickBarcodeBusy, setQuickBarcodeBusy] = useState(false);
+  const quickBarcodeLock = useRef(false);
+  const [quickBarcodeMessage, setQuickBarcodeMessage] = useState("");
+  const [quickBarcodeProduct, setQuickBarcodeProduct] = useState<number | null>(null);
+
+  async function checkQuickBarcode(raw: string) {
+    if (quickBarcodeLock.current) return;
+    setQuickBarcodeProduct(null);
+    const value = sanitizeScannedValue(raw);
+    if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
+      setQuickBarcodeMessage("این کد حاوی لینک یا دستور است. برای ثبت محصول، شناسه کالای روی بسته را اسکن کنید.");
+      return;
+    }
+    const validation = validateBarcode(value, "unknown");
+    if (!validation.valid) {
+      setQuickBarcodeMessage(validation.error);
+      return;
+    }
+    quickBarcodeLock.current = true;
+    setQuickBarcodeBusy(true);
+    setQuickBarcodeMessage("در حال بررسی بارکد…");
+    try {
+      const result = await barcodeService.resolve(value);
+      if (result.status === "found") {
+        const product = await inventoryService.get(result.productId);
+        const name = product?.custom_label || product?.catalog_product?.name;
+        setQuickBarcodeMessage(name ? `این بارکد به «${name}» متصل است.` : "این بارکد به محصولی در فروشگاه متصل است.");
+        if (product && !product.deleted_at && !product.is_hidden) setQuickBarcodeProduct(product.id);
+        return;
+      }
+      if (result.status !== "unknown" || /^TZ1-/i.test(value)) {
+        setQuickBarcodeMessage("این بارکد برای ثبت سریع در دسترس نیست. شناسه را در بخش بارکدها بررسی کنید.");
+        return;
+      }
+      setPendingBarcodes((current) => current.some((item) => barcodeLookupCandidates(value).includes(item.value))
+        ? current
+        : [...current, { value, source: "manufacturer", meaning: "unit", scanQuantity: 1 }]);
+      setQuickBarcode("");
+      setQuickBarcodeMessage("بارکد در پیش‌نویس قرار گرفت. نام و مشخصات محصول را وارد کنید.");
+    } catch {
+      setQuickBarcodeMessage("بررسی بارکد انجام نشد. دوباره تلاش کنید.");
+    } finally {
+      quickBarcodeLock.current = false;
+      setQuickBarcodeBusy(false);
+    }
+  }
+  const [pendingSkuValue, setPendingSkuValue] = useState("");
   const [pendingBarcodeValue, setPendingBarcodeValue] = useState("");
   const [pendingBarcodeMeaning, setPendingBarcodeMeaning] = useState<BarcodeMeaning>("unit");
   const [pendingBarcodeScanQuantity, setPendingBarcodeScanQuantity] = useState("1");
@@ -112,6 +173,12 @@ export function ProductForm({
   );
   const actionAnchorRef = useRef<HTMLDivElement>(null);
   const clearDraftRef = useRef<() => Promise<void>>(async () => {});
+  const skuMode = identificationPolicy.data?.sku_mode ?? "legacy";
+  const manualSkuAllowed = mode === "create" && (
+    skuMode === "manual"
+    || skuMode === "hybrid"
+    || (skuMode === "automatic" && identificationPolicy.data?.allow_manual_override === true)
+  );
 
   // Images selected in the form are staged in OPFS. Replaced staged files can
   // be removed immediately; the image referenced by the persisted product is
@@ -205,7 +272,9 @@ export function ProductForm({
         note: trimmedNote,
         catalog_product: catalogProduct,
         image_url: values.image_url ?? null,
-      }, pendingBarcodes, clearDraftRef.current);
+      }, pendingBarcodes, manualSkuAllowed && pendingSkuValue.trim()
+        ? { value: pendingSkuValue, source: "manual" }
+        : skuMode === "automatic" ? { source: "generated" } : null, clearDraftRef.current);
     },
   });
 
@@ -214,6 +283,7 @@ export function ProductForm({
     displaySalePrice: string;
     displayPurchasePrice: string;
     pendingBarcodes: PendingBarcodeInput[];
+    pendingSkuValue?: string;
     activeTab?: ProductFormTab;
   };
 
@@ -230,7 +300,8 @@ export function ProductForm({
           payload.displaySalePrice ||
           payload.displayPurchasePrice ||
           payload.values.quantity > 0 ||
-          payload.pendingBarcodes.length > 0,
+          payload.pendingBarcodes.length > 0 ||
+          Boolean(payload.pendingSkuValue?.trim()),
       ),
     onRestore: (payload) => {
       const contextual = getContextualReturn();
@@ -254,6 +325,7 @@ export function ProductForm({
       setDisplaySalePrice(payload.displaySalePrice);
       setDisplayPurchasePrice(payload.displayPurchasePrice);
       setPendingBarcodes(payload.pendingBarcodes ?? []);
+      setPendingSkuValue(payload.pendingSkuValue ?? "");
       const restoredTab = contextual?.activeTab as ProductFormTab | undefined;
       const targetTab = restoredTab ?? payload.activeTab;
       if (targetTab && formTabs.some((tab) => tab.id === targetTab)) {
@@ -328,6 +400,7 @@ export function ProductForm({
       displaySalePrice,
       displayPurchasePrice,
       pendingBarcodes,
+      pendingSkuValue,
       activeTab,
     });
     if (typeof window !== "undefined") {
@@ -344,15 +417,16 @@ export function ProductForm({
   };
 
   useEffect(() => {
-    if (mode === "view" || !form.isDirty) return;
+    if (mode === "view" || (!form.isDirty && pendingBarcodes.length === 0 && !pendingSkuValue.trim())) return;
     draft.scheduleSave({
       values: form.values,
       displaySalePrice,
       displayPurchasePrice,
       pendingBarcodes,
+      pendingSkuValue,
       activeTab,
     });
-  }, [mode, form.isDirty, form.values, displaySalePrice, displayPurchasePrice, pendingBarcodes, activeTab, draft.scheduleSave]);
+  }, [mode, form.isDirty, form.values, displaySalePrice, displayPurchasePrice, pendingBarcodes, pendingSkuValue, activeTab, draft.scheduleSave]);
 
   const imagePath =
     form.values.image_url ??
@@ -501,14 +575,14 @@ export function ProductForm({
       : "مشاهده محصول";
   const ModeIcon = mode === "create" ? PlusIcon : mode === "edit" ? Pencil2Icon : EyeOpenIcon;
   const handleFormSubmit = () => {
-    if (submitting || imageProcessingRef.current) return;
+    if (submitting || imageProcessingRef.current || quickBarcodeLock.current) return;
     form.submit();
   };
 
   return (
     <Form
       isDirty={form.isDirty || imageProcessing}
-      isSubmitting={submitting || imageProcessing}
+      isSubmitting={submitting || imageProcessing || quickBarcodeBusy}
       onSubmit={preventEventHandler(handleFormSubmit)}
     >
       <Box
@@ -579,6 +653,34 @@ export function ProductForm({
                 disabled={readOnly}
               />
             </FormField>
+
+            {mode === "create" && accessState.canUse("barcode.lookup") &&
+              accessState.hasStorePermission("barcodes.lookup") &&
+              accessState.canUse("barcode.manage") && accessState.hasStorePermission("barcodes.manage") && (
+                <Flex direction="column" gap="2">
+                  <Text size="2" weight="bold">ثبت سریع با بارکد</Text>
+                  <BarcodeCaptureField
+                    value={quickBarcode}
+                    onValueChange={(value) => {
+                      setQuickBarcode(value);
+                      setQuickBarcodeMessage("");
+                      setQuickBarcodeProduct(null);
+                    }}
+                    onScan={(value) => void checkQuickBarcode(value)}
+                    disabled={quickBarcodeBusy || submitting}
+                  />
+                  <Button type="button" variant="soft" disabled={!quickBarcode || quickBarcodeBusy || submitting}
+                    onClick={() => void checkQuickBarcode(quickBarcode)}>
+                    بررسی بارکد
+                  </Button>
+                  <Text size="2" role="status">{quickBarcodeMessage}</Text>
+                  {quickBarcodeProduct !== null && (
+                    <a href={`/inventory/edit?id=${quickBarcodeProduct}`} target="_blank" rel="noopener noreferrer">
+                      باز کردن محصول موجود
+                    </a>
+                  )}
+                </Flex>
+              )}
 
             <FormField id="quantity" label="تعداد" error={form.errors.quantity}>
               <TextInput
@@ -690,7 +792,38 @@ export function ProductForm({
             mt="5"
             className="product-form-tab-panel"
           >
-            {initial ? <BarcodeManager product={initial} readOnly={readOnly} tone="edit" /> : (
+            {mode === "create" && manualSkuAllowed ? (
+              <Card size="3" className="rounded-3xl md:col-span-3">
+                <Flex direction="column" gap="3">
+                  <Box>
+                    <Text as="div" size="5" weight="bold">کد محصول (SKU)</Text>
+                    <Text as="div" size="2" color="gray" mt="1">اختیاری؛ این کد داخل مجموعه یکتا است و همراه محصول به‌صورت اتمیک ثبت می‌شود.{skuMode === "automatic" ? " اگر خالی بماند، سرور کد خودکار امن تخصیص می‌دهد." : ""}</Text>
+                  </Box>
+                  <FormField id="initial_sku" label="SKU اولیه" description="حروف کوچک و فاصله‌ها برای جست‌وجو یکسان‌سازی می‌شوند، اما مقدار واردشده در سابقه حفظ خواهد شد.">
+                    <TextInput
+                      id="initial_sku"
+                      dir="ltr"
+                      maxLength={160}
+                      value={pendingSkuValue}
+                      placeholder="مثلاً PRD-000123"
+                      disabled={readOnly || submitting}
+                      onChange={(event) => setPendingSkuValue(event.target.value)}
+                    />
+                  </FormField>
+                </Flex>
+              </Card>
+            ) : null}
+            {mode === "create" && skuMode === "automatic" ? (
+              <Callout.Root color="blue" className="md:col-span-3">
+                <Callout.Text>SKU خودکار هنگام پذیرش Sync توسط سرور تخصیص می‌یابد؛ این دستگاه شماره ترتیبی مستقل تولید نمی‌کند.</Callout.Text>
+              </Callout.Root>
+            ) : null}
+            {mode === "create" && identificationPolicy.isError ? (
+              <Callout.Root color="amber" className="md:col-span-3">
+                <Callout.Text>سیاست SKU در دسترس نیست؛ محصول بدون SKU اولیه ثبت می‌شود و اطلاعات فعلی تغییر نمی‌کند.</Callout.Text>
+              </Callout.Root>
+            ) : null}
+            {initial ? <><ProductSkuManager product={initial} readOnly={readOnly} /><BarcodeManager product={initial} readOnly={readOnly} tone="edit" /></> : (
               <Card size="3" className="product-barcode-card rounded-3xl md:col-span-3">
                 <Flex align="center" gap="3" className="product-barcode-header">
                   <Box className="product-barcode-title-icon" aria-hidden="true"><TokensIcon width="24" height="24" /></Box>

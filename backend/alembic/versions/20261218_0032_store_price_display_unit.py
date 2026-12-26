@@ -1,13 +1,13 @@
 """Add store-wide price display unit and backfill from currency_unit.
 
 Revision ID: 20261218_0032
-Revises: 20261217_0032
+Revises: 20261212_0031
 """
 from alembic import op
 import sqlalchemy as sa
 
 revision = "20261218_0032"
-down_revision = "20261217_0032"
+down_revision = "20261212_0031"
 branch_labels = None
 depends_on = None
 

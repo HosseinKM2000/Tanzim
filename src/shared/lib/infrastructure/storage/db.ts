@@ -12,6 +12,7 @@ import type { Label } from "@/features/setting/types";
 import type { BackupSettings, RecoveryReviewItem, RecoverySession } from "@/features/backup/types";
 import type { InventoryMovement, ProductBarcode } from "@/features/barcode/types";
 import type { Invoice } from "@/features/invoices/types";
+import type { ProductSku } from "@/features/product-identification/types";
 
 export type FormDraftRecord<T = unknown> = {
   draftKey: string;
@@ -65,6 +66,7 @@ export class AppDatabase extends Dexie {
   mediaTransfers!: EntityTable<MediaTransferItem, "id">;
   invoices!: EntityTable<Invoice, "local_key">;
   formDrafts!: EntityTable<FormDraftRecord, "draftKey">;
+  productSkus!: EntityTable<ProductSku, "local_key">;
 
 
   constructor(name = "tanzim-db-v2") {
@@ -336,6 +338,23 @@ export class AppDatabase extends Dexie {
       formDrafts: "draftKey, formType, [userId+storeId], recordId, updatedAt",
     });
 
+    this.version(16).stores({
+      inventoryItems: "local_key, id, [local_user_id+local_store_id], catalog_product_id, category_id, updated_at",
+      syncQueue: "id, ownerUserId, storeId, operationId, resourceKey, attemptState, entity, entityId, status, nextAttemptAt, createdAt, updatedAt",
+      syncMetadata: "key, updatedAt",
+      categories: "local_key, id, [local_user_id+local_store_id], name, updated_at",
+      labels: "local_key, id, [local_user_id+local_store_id], normalized_name, updated_at",
+      backupSettings: "userId, mode, nextAttemptAt",
+      barcodes: "local_key, id, [local_user_id+local_store_id], [local_user_id+local_store_id+value], product_id, value, updated_at",
+      inventoryMovements: "local_key, id, [local_user_id+local_store_id], operation_id, product_id, reverses_operation_id, created_at",
+      recoverySessions: "id, ownerUserId, storeId, status, updatedAt",
+      recoveryItems: "id, sessionId, [ownerUserId+storeId], classification, decision, entity, entityId, updatedAt",
+      mediaTransfers: "id, transferId, [ownerUserId+storeId], productId, localPath, status, nextAttemptAt, updatedAt",
+      invoices: "local_key, id, [local_user_id+local_store_id], status, posted_at",
+      formDrafts: "draftKey, formType, [userId+storeId], recordId, updatedAt",
+      productSkus: "local_key, id, [local_user_id+local_store_id], [local_user_id+local_store_id+canonical_value], product_id, status, updated_at",
+    });
+
     const ensureLocalKey = (_primaryKey: unknown, item: { id: number; local_user_id?: number; local_store_id?: number; local_key?: string }) => {
       const actor = item.local_user_id;
       const store = item.local_store_id ?? actor;
@@ -348,8 +367,81 @@ export class AppDatabase extends Dexie {
     this.barcodes.hook("creating", ensureLocalKey);
     this.inventoryMovements.hook("creating", ensureLocalKey);
     this.invoices.hook("creating", ensureLocalKey);
+    this.productSkus.hook("creating", ensureLocalKey);
   }
 }
 
 
 export const db = new AppDatabase();
+
+const TRANSIENT_IDB_MSG =
+  /without an in-progress transaction|database connection is closing|connection was lost|backing store|internal error/i;
+
+export function isTransientIdbConnectionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { name?: unknown; message?: unknown; inner?: unknown };
+  const name = typeof err.name === "string" ? err.name : "";
+  const message = typeof err.message === "string" ? err.message : "";
+  if (
+    name === "DatabaseClosedError" ||
+    name === "TransactionInactiveError" ||
+    name === "InvalidStateError"
+  ) {
+    return true;
+  }
+  if ((name === "UnknownError" || name === "AbortError") && (!message || TRANSIENT_IDB_MSG.test(message))) {
+    return true;
+  }
+  if (TRANSIENT_IDB_MSG.test(message)) {
+    return true;
+  }
+  if (err.inner) {
+    return isTransientIdbConnectionError(err.inner);
+  }
+  return false;
+}
+
+let reopenInFlight: Promise<void> | null = null;
+
+export function reopenAppDatabase(target: AppDatabase = db): Promise<void> {
+  if (reopenInFlight) return reopenInFlight;
+  reopenInFlight = (async () => {
+    try {
+      if (target.isOpen()) {
+        target.close();
+      }
+      await target.open();
+    } finally {
+      reopenInFlight = null;
+    }
+  })();
+  return reopenInFlight;
+}
+
+export async function withIdbRetry<T>(
+  operation: () => Promise<T>,
+  target: AppDatabase = db,
+): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (!isTransientIdbConnectionError(error)) {
+      throw error;
+    }
+    await reopenAppDatabase(target);
+    return await operation();
+  }
+}
+
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  const ensureOpenOnResume = () => {
+    if (document.visibilityState === "hidden") return;
+    if (!db.isOpen()) {
+      void reopenAppDatabase(db).catch(() => {
+        // Next storage call will retry cleanly when WebKit settles.
+      });
+    }
+  };
+  document.addEventListener("visibilitychange", ensureOpenOnResume);
+  window.addEventListener("pageshow", ensureOpenOnResume);
+}

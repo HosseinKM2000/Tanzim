@@ -1,4 +1,4 @@
-import { db } from "./db";
+import { db, withIdbRetry } from "./db";
 import { accessState } from "@/shared/access/access-state";
 
 export type LocalStorageFailureCode =
@@ -58,7 +58,7 @@ async function run<T>(
         localStorage.removeItem(key);
       }
     }
-    return db.transaction("rw", tables, operation);
+    return withIdbRetry(() => db.transaction("rw", tables, operation));
   };
   try {
     if (userId && navigator.locks) {
@@ -85,6 +85,10 @@ export const localMutationStorage = {
     return run([db.inventoryItems, db.barcodes, db.syncQueue, db.mediaTransfers], operation);
   },
 
+  inventoryWithIdentifiers<T>(operation: () => Promise<T>) {
+    return run([db.inventoryItems, db.barcodes, db.productSkus, db.syncQueue, db.mediaTransfers], operation);
+  },
+
   category<T>(operation: () => Promise<T>) {
     return run([db.categories, db.syncQueue], operation);
   },
@@ -95,6 +99,10 @@ export const localMutationStorage = {
 
   barcode<T>(operation: () => Promise<T>) {
     return run([db.barcodes, db.syncQueue], operation);
+  },
+
+  productSku<T>(operation: () => Promise<T>) {
+    return run([db.productSkus, db.syncQueue], operation);
   },
 
   movement<T>(operation: () => Promise<T>) {

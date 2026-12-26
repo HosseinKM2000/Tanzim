@@ -239,6 +239,7 @@ export function ProductCard({
               <Badge size="1" color={status.color} className="inventory-compact-status">{status.label}</Badge>
               {canViewSalePrice && <Text size="2" weight="bold" color="green" className="inventory-compact-price">{salePrice == null ? "بدون قیمت" : formatMoney(salePrice)}</Text>}
               {shelfLocation && <Badge size="1" color="orange" variant="soft" className="inventory-compact-shelf"><MapPin size={11} aria-hidden="true" />{shelfLocation}</Badge>}
+              {product.primary_sku && <Badge size="1" color="blue" variant="soft" dir="ltr">SKU {product.primary_sku}</Badge>}
             </Flex>
           </Flex>
           {showQuickStock && canAdjustQuantity && !selectionMode && <div className="inventory-compact-quick" data-product-action onClick={(event) => event.stopPropagation()}><QuickStockAdjustment product={product} /></div>}
@@ -337,6 +338,7 @@ export function ProductCard({
               </Badge>}
             </Flex>
             <Text size="1" color="gray" dir={barcode ? "ltr" : "rtl"} data-empty={!barcode} className="inventory-card-barcode"><Barcode size={13} aria-hidden="true" /><span>{barcode ?? "بدون بارکد"}</span></Text>
+            {product.primary_sku ? <Text size="1" color="blue" dir="ltr">SKU {product.primary_sku}</Text> : null}
           </Flex>
         </Flex>
         {showActions && !selectionMode && <div className="inventory-card-controls" data-product-action>

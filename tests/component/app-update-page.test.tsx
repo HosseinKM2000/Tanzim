@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { Theme } from "@radix-ui/themes";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppUpdateSnapshot } from "@/features/app-update/types";
+import currentRelease from "../../public/app-release.json";
 
 const mocks = vi.hoisted(() => ({
   update: null as AppUpdateSnapshot | null,
@@ -76,5 +77,13 @@ describe("app update settings", () => {
     expect(screen.queryByRole("button", { name: /نصب نسخه جدید/ })).not.toBeInTheDocument();
     fireEvent.click(reload);
     expect(mocks.reload).toHaveBeenCalledOnce();
+  });
+
+  it("shows notes for the active build before a remote release has been fetched", () => {
+    mocks.update = { ...mocks.update!, currentVersion: currentRelease.version, release: null };
+    render(<Theme><AppUpdatePage /></Theme>);
+    expect(screen.getByText("قابلیت‌ها و بهبودهای نسخه فعال")).toBeInTheDocument();
+    expect(screen.getByText(currentRelease.title)).toBeInTheDocument();
+    expect(screen.getByText(currentRelease.features[0].title)).toBeInTheDocument();
   });
 });

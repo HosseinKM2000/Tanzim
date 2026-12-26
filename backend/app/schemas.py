@@ -1,5 +1,6 @@
 from datetime import datetime
 import re
+import unicodedata
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictInt, field_validator, model_validator
@@ -707,6 +708,7 @@ class InventoryOut(BaseModel):
     media_preview_url: str | None = None
     media_detail_url: str | None = None
     version: int = 1
+    primary_sku: str | None = None
 
     custom_label: str | None = None
     note: str | None = None
@@ -920,6 +922,116 @@ class BarcodeSnapshot(BaseModel):
     items: list[BarcodeOut]
 
 
+class IdentificationSettingsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    store_id: int
+    sku_mode: Literal["legacy", "manual", "automatic", "imported", "external", "hybrid"]
+    barcode_mode: Literal["legacy", "existing", "internal", "hybrid", "external"]
+    sku_prefix: str | None = None
+    sku_suffix: str | None = None
+    sku_separator: str = "-"
+    sequence_width: int = 6
+    sku_template: str | None = None
+    allow_manual_override: bool = False
+    default_internal_symbology: Literal["datamatrix", "code128"] = "datamatrix"
+    sku_normalization_version: int = 1
+    next_sku_preview: str | None = None
+    version: int
+
+
+class IdentificationSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=0)
+    sku_mode: Literal["legacy", "manual", "automatic", "imported", "external", "hybrid"]
+    barcode_mode: Literal["legacy", "existing", "internal", "hybrid", "external"]
+    sku_prefix: str | None = Field(default=None, max_length=32)
+    sku_suffix: str | None = Field(default=None, max_length=32)
+    sku_separator: str = Field(default="-", min_length=1, max_length=4)
+    sequence_width: int = Field(default=6, ge=1, le=18)
+    sku_template: str | None = Field(default=None, max_length=160)
+    allow_manual_override: bool = False
+    default_internal_symbology: Literal["datamatrix", "code128"] = "datamatrix"
+
+    @field_validator("sku_prefix", "sku_suffix", "sku_template")
+    @classmethod
+    def reject_control_characters(cls, value: str | None) -> str | None:
+        if value is not None and any(unicodedata.category(character) in {"Cc", "Cs"} for character in value):
+            raise ValueError("SKU_SETTING_CONTROL_CHARACTER_INVALID")
+        return value
+
+    @field_validator("sku_separator")
+    @classmethod
+    def validate_separator(cls, value: str) -> str:
+        if any(unicodedata.category(character) in {"Cc", "Cs", "Zl", "Zp"} for character in value):
+            raise ValueError("SKU_SEPARATOR_INVALID")
+        return value
+
+
+class ProductSkuOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    store_id: int
+    product_id: int
+    raw_value: str
+    canonical_value: str
+    source: Literal["manual", "generated", "imported", "external", "legacy"]
+    status: Literal["active", "retired", "pending_allocation"]
+    is_primary: bool
+    external_system: str | None = None
+    external_reference: str | None = None
+    replaced_by_sku_id: int | None = None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+    retired_at: datetime | None = None
+
+
+class ProductSkuCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: StrictInt = Field(gt=0, le=9_007_199_254_740_991)
+    value: str = Field(min_length=1, max_length=256)
+    source: Literal["manual", "imported", "external"]
+    external_system: str | None = Field(default=None, max_length=80)
+    external_reference: str | None = Field(default=None, max_length=160)
+
+    @model_validator(mode="after")
+    def validate_external_metadata(self):
+        if self.source == "external" and not self.external_system:
+            raise ValueError("EXTERNAL_SYSTEM_REQUIRED")
+        if self.source != "external" and (self.external_system or self.external_reference):
+            raise ValueError("EXTERNAL_METADATA_REQUIRES_EXTERNAL_SOURCE")
+        return self
+
+
+class ProductSkuRetire(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+
+
+class ProductSkuReplace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: StrictInt = Field(gt=0, le=9_007_199_254_740_991)
+    expected_version: int = Field(ge=1)
+    value: str = Field(min_length=1, max_length=256)
+    source: Literal["manual", "imported", "external"] = "manual"
+
+
+class ProductSkuResolutionOut(BaseModel):
+    status: Literal["found", "retired", "unknown"]
+    canonical_value: str
+    sku: ProductSkuOut | None = None
+
+
+class ProductSkuSnapshot(BaseModel):
+    items: list[ProductSkuOut]
+
+
 class InventoryMovementOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -945,7 +1057,7 @@ class InventoryMovementOut(BaseModel):
 
 class SyncOperationIn(BaseModel):
     operation_id: str = Field(min_length=1, max_length=64)
-    entity: Literal["product", "category", "label", "barcode", "inventory_movement", "invoice"]
+    entity: Literal["product", "category", "label", "barcode", "product_sku", "inventory_movement", "invoice"]
     entity_id: int
     operation: Literal["CREATE", "UPDATE", "DELETE"]
     payload: dict[str, Any] | None = None

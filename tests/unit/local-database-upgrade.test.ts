@@ -61,6 +61,7 @@ describe("local database upgrade rehearsal", () => {
     });
     expect(current.tables.map((table) => table.name)).toContain("mediaTransfers");
     expect(current.tables.map((table) => table.name)).toContain("invoices");
+    expect(current.tables.map((table) => table.name)).toContain("productSkus");
     current.close();
   });
 

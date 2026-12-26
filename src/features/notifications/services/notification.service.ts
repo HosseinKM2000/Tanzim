@@ -75,9 +75,6 @@ export const notificationService = {
       if (item.status === "granted" || item.status === "unsupported" || item.status === "restricted") {
         continue;
       }
-      const needsReminder = item.dismissed || item.status === "denied" || snapshot.onboardingDismissed;
-      if (!needsReminder) continue;
-
       results.push({
         id: `permission-${item.id}`,
         kind: "permission_required",
@@ -219,8 +216,18 @@ export const notificationService = {
       });
     }
 
-    if (!status.dirty) return notifications;
-    if (!settings?.onboardingCompleted) {
+    if (settings?.handle && settings.mode !== "manual" && settings.permission !== "granted") {
+      notifications.push({
+        id: "backup-permission-required",
+        kind: "backup_permission_required",
+        severity: "warning",
+        title: "دسترسی فایل پشتیبان نیاز به تأیید دارد",
+        description: "مرورگر هنوز اجازهٔ نوشتن در مقصد پشتیبان را تأیید نکرده است.",
+        context: "تنظیمات فایل پشتیبان را باز کنید و مقصد را دوباره متصل کنید.",
+        route: "/setting/backup",
+      });
+    } else if (!status.dirty) return notifications;
+    else if (!settings?.onboardingCompleted) {
       notifications.push({
         id: "backup-not-configured",
         kind: "backup_not_configured",

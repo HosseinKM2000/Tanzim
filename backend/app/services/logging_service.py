@@ -125,7 +125,13 @@ def _resolve_telegram_bot_token() -> str:
     return ""
 
 
-def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | None = None) -> None:
+def _post_telewhat_sync(
+    text: str,
+    target: str | None = None,
+    relay_url: str | None = None,
+    *,
+    priority: str = "normal",
+) -> None:
     if settings.ENVIRONMENT == "test" or not settings.TELEWHAT_ENABLED:
         return
     tg_target = (target or getattr(settings, "TELEWHAT_TG_TARGET", "-1004353847525") or "-1004353847525").strip()
@@ -138,7 +144,7 @@ def _post_telewhat_sync(text: str, target: str | None = None, relay_url: str | N
         hub_payload = json.dumps({
             "app": "tanzim",
             "chat_id": tg_target,
-            "priority": "normal",
+            "priority": priority,
             "text": text[:3900],
         }).encode("utf-8")
         hub_req = urllib.request.Request(
@@ -454,7 +460,7 @@ def send_telewhat_alert(
             metadata=meta,
             created_at=now_utc,
         )
-        _post_telewhat_sync(body, target, relay_url)
+        _post_telewhat_sync(body, target, relay_url, priority="high" if is_server_error else "normal")
 
     threading.Thread(target=_run, daemon=True).start()
 
@@ -573,7 +579,10 @@ def send_shagerd_telegram_alert(
         if ip_val and "آی‌پی" not in fields:
             lines.append(f"🌐 آی‌پی: {ip_val}")
         lines.append(f"⏰ ساعت: {format_tehran_time(now_utc)}")
-        _post_telewhat_sync("\n".join(lines), target, relay_url)
+        high_prio = is_err or event_type.lower() in {
+            "signup", "register", "login", "otp", "payment", "ocr", "error", "client_error"
+        }
+        _post_telewhat_sync("\n".join(lines), target, relay_url, priority="high" if high_prio else "normal")
 
     threading.Thread(target=_run, daemon=True).start()
 

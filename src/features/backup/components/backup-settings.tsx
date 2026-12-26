@@ -27,7 +27,7 @@ import { Button } from "@/shared/ui/button/button";
 import { useBackupStatus } from "../hooks/use-backup-status";
 import { backupRestoreService, previewBackupFile } from "../services/backup-restore";
 import { backupService } from "../services/backup-service";
-import { chooseBackupFile, isPickerCancellation } from "../services/external-backup-adapter";
+import { canChooseBackupDestination, chooseBackupFile, isPickerCancellation } from "../services/external-backup-adapter";
 import { backupErrorMessage } from "../services/backup-error";
 import type { BackupPreview, RecoveryReview, RecoveryReviewItem } from "../types";
 import { formatJalaliDateTime } from "@/shared/lib/date/jalali";
@@ -99,10 +99,15 @@ export function BackupSettings() {
     if (result === "saved") toast.success("فایل پشتیبان با موفقیت ذخیره شد");
     else if (result === "unchanged") toast.info("فایل پشتیبان به‌روز است");
     else if (result === "permission_required") toast.warning("دسترسی مقصد را دوباره تأیید کنید");
+    else if (result === "cancelled") toast.info("پنجرهٔ انتخاب بسته شد. دوباره مقصد را انتخاب کنید یا فایل پشتیبان را مستقیم دانلود کنید.");
   });
 
-  const reconnect = () => run(async () => {
-    if (await backupService.reconnect()) toast.success("مقصد فایل پشتیبان به‌روز شد");
+  const reconnect = (mode: "directory" | "file") => run(async () => {
+    if (!(await backupService.reconnect(mode))) {
+      toast.info("مقصدی انتخاب نشد. یک پوشهٔ دیگر، انتخاب فایل یا دانلود مستقیم را امتحان کنید.");
+      return;
+    }
+    toast.info("مقصد به‌روز شد. وضعیت مجوز نوشتن را در همین بخش بررسی کنید.");
   });
 
   const inspectFile = (file: File | null) => run(async () => {
@@ -191,7 +196,20 @@ export function BackupSettings() {
             <Flex justify="between" gap="3"><Text size="2" color="gray">مجوز</Text><Text size="2">{permissionLabel(settings?.permission)}</Text></Flex>
           </Flex>
           {settings?.mode === "manual" ? <Callout.Root color="amber" mt="4"><Callout.Icon><ExclamationTriangleIcon /></Callout.Icon><Callout.Text>{UNSUPPORTED}</Callout.Text></Callout.Root> : null}
-          <Button variant="soft" mt="4" loading={working} onClick={() => void reconnect()}>انتخاب یا اتصال دوباره مقصد</Button>
+          <Flex gap="2" wrap="wrap" mt="4">
+            {canChooseBackupDestination("directory") && <Button variant="soft" disabled={working || status.busy} onClick={() => void reconnect("directory")}>انتخاب پوشه</Button>}
+            {canChooseBackupDestination("file") && <Button variant="soft" disabled={working || status.busy} onClick={() => void reconnect("file")}>انتخاب فایل مقصد</Button>}
+            {!canChooseBackupDestination("directory") && !canChooseBackupDestination("file") && (
+              <Text size="2" color="gray">این محیط انتخاب مقصد را در اختیار برنامه نمی‌گذارد. برای دریافت نسخه از دانلود مستقیم استفاده کنید.</Text>
+            )}
+          </Flex>
+          <Box mt="4">
+            <Button variant="outline" disabled={working || status.busy} leftIcon={<FileIcon />} onClick={() => void run(async () => {
+              await backupService.downloadCopy();
+              toast.info("درخواست دانلود ارسال شد. پوشهٔ دانلودهای دستگاه را بررسی کنید.");
+            })}>دانلود مستقیم فایل پشتیبان</Button>
+            <Text as="p" size="1" color="gray" mt="2">اگر انتخاب پوشه باز نمی‌شود، فایل را مستقیم دانلود کنید.</Text>
+          </Box>
         </Card>
 
         <Card size="3">

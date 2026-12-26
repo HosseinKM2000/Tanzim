@@ -15,6 +15,13 @@ vi.mock("@/features/setting/mutations/use-labels", () => ({
 vi.mock("@/features/barcode/components/barcode-manager", () => ({
   BarcodeManager: () => <div data-testid="barcode-manager">BarcodeManager</div>,
 }));
+vi.mock("@/features/product-identification/identification-settings.api", () => ({
+  getIdentificationSettingsForProductForm: async () => ({
+    store_id: 1, sku_mode: "manual", barcode_mode: "legacy", sku_prefix: null, sku_suffix: null,
+    sku_separator: "-", sequence_width: 6, sku_template: null, allow_manual_override: false,
+    default_internal_symbology: "datamatrix", sku_normalization_version: 1, version: 1,
+  }),
+}));
 vi.mock("@/shared/lib/drafts/use-persistent-draft", () => ({
   usePersistentDraft: () => ({
     hasDraft: false,
@@ -108,6 +115,20 @@ describe("ProductForm Pill Tabs (TZM-PRELAUNCH-FIX-010)", () => {
       custom_label: "شمع خودرو",
       note: "قفسه B2",
     });
+  });
+
+  it("submits a policy-authorized manual SKU with the product create intent", async () => {
+    const onSubmit = vi.fn();
+    renderForm({ mode: "create", onSubmit });
+
+    fireEvent.change(screen.getByPlaceholderText("نام محصول"), { target: { name: "custom_label", value: "کالای SKU" } });
+    fireEvent.click(screen.getByRole("tab", { name: "بارکد و شناسه‌ها" }));
+    const skuInput = await screen.findByPlaceholderText("مثلاً PRD-000123");
+    fireEvent.change(skuInput, { target: { value: " 00ab-123 " } });
+    fireEvent.click(screen.getByRole("button", { name: "ثبت محصول" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][2]).toEqual({ value: " 00ab-123 ", source: "manual" });
   });
 
   it("lets a catalog-backed product enable packaging and submits it through catalog_product", async () => {

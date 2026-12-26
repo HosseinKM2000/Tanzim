@@ -13,6 +13,36 @@
 .import-methods .rt-TabsTriggerInner { display: inline-flex; align-items: center; gap: .5rem; }
 .import-method-content[hidden] { display: none; }
 
+.import-support {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  margin-block-end: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--teal-a7);
+  border-inline-start: .25rem solid var(--teal-9);
+  border-radius: 1rem;
+  background: linear-gradient(110deg, var(--teal-a2), var(--teal-a4)), var(--color-panel-solid);
+}
+.import-support__icon {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  place-items: center;
+  border-radius: .85rem;
+  color: var(--teal-11);
+  background: var(--teal-a5);
+}
+.import-support__copy p { margin-block-start: .35rem; color: var(--gray-12); }
+.import-support__action { min-height: 2.75rem; white-space: nowrap; }
+.import-support__action:focus-visible { outline: 2px solid var(--teal-11); outline-offset: 3px; }
+
+@media (max-width: 600px) {
+  .import-support { grid-template-columns: auto minmax(0, 1fr); gap: .75rem; }
+  .import-support__action { grid-column: 1 / -1; width: 100%; }
+}
+
 .import-commit-progress-slot {
   min-height: 5.4rem;
   margin-block-start: 1rem;

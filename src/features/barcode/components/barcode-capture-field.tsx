@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/shared/ui/button/button";
 import { sanitizeScannedValue } from "../domain/barcode";
 import { completedHardwareScan } from "../input/hardware-input";
-import { startCameraScanner, type CameraSession } from "../input/camera-scanner";
+import { readBarcodePhoto, startCameraScanner, type CameraSession } from "../input/camera-scanner";
 
 type Props = {
   value: string;
@@ -25,6 +25,7 @@ export function BarcodeCaptureField({ value, onValueChange, disabled = false, pl
   const [starting, setStarting] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
 
   const stopCamera = useCallback(() => {
     cameraRequestRef.current += 1;
@@ -68,10 +69,31 @@ export function BarcodeCaptureField({ value, onValueChange, disabled = false, pl
       sessionRef.current = session;
       setCameraActive(true);
     } catch (error) {
+      if (cameraRequestRef.current !== request) return;
       stopCamera();
-      setCameraError(error instanceof Error ? error.message : "دسترسی به دوربین ممکن نیست");
+      setCameraError(error instanceof DOMException && error.name === "NotAllowedError"
+        ? "مجوز دوربین را در تنظیمات همین سایت فعال کنید یا بارکد را از عکس بخوانید."
+        : error instanceof Error ? error.message : "دسترسی به دوربین ممکن نیست");
     } finally {
-      setStarting(false);
+      if (cameraRequestRef.current === request) setStarting(false);
+    }
+  };
+
+  const scanPhoto = async (file: File) => {
+    stopCamera();
+    const request = cameraRequestRef.current;
+    setReadingPhoto(true);
+    setCameraError(null);
+    try {
+      const value = sanitizeScannedValue(await readBarcodePhoto(file));
+      if (request !== cameraRequestRef.current) return;
+      onValueChange(value);
+      onScan?.(value, "camera");
+      handleOpenChange(false);
+    } catch {
+      if (request === cameraRequestRef.current) setCameraError("کد از عکس خوانده نشد. یک عکس واضح‌تر انتخاب کنید.");
+    } finally {
+      setReadingPhoto(false);
     }
   };
 
@@ -130,13 +152,21 @@ export function BarcodeCaptureField({ value, onValueChange, disabled = false, pl
             </div>
             {!cameraActive ? (
               <Flex position="absolute" inset="0" align="center" justify="center" className="barcode-scanner-start-layer">
-                <Button type="button" variant="soft" loading={starting} onClick={() => void startCamera()} leftIcon={<CameraIcon />} className="barcode-scanner-start-button">
+                <Button type="button" variant="soft" disabled={readingPhoto} loading={starting} onClick={() => void startCamera()} leftIcon={<CameraIcon />} className="barcode-scanner-start-button">
                   فعال‌کردن دوربین
                 </Button>
               </Flex>
             ) : null}
           </Box>
           {cameraError ? <Callout.Root color="red" role="alert" mt="3"><Callout.Text>{cameraError}</Callout.Text></Callout.Root> : null}
+          <label>
+            <Text as="div" size="2" mt="3">{readingPhoto ? "در حال خواندن عکس…" : "خواندن بارکد یا QR از عکس"}</Text>
+            <input type="file" accept="image/*" disabled={readingPhoto || starting} onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void scanPhoto(file);
+            }} />
+          </label>
           <Flex align="center" gap="3" className="barcode-scanner-tip">
             <span className="barcode-scanner-tip-icon" aria-hidden="true"><InfoCircledIcon width="21" height="21" /></span>
             <Text size="2" color="gray">اسکنرهای فروشگاهی نیز با قرار دادن نشانگر داخل فیلد بارکد قابل استفاده‌اند.</Text>

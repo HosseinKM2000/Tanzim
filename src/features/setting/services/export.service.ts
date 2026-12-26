@@ -34,6 +34,7 @@ function columns(): ExportColumn[] {
   };
   const output: ExportColumn[] = [
     { key: "primary_barcode", label: "بارکد اصلی", value: (product, barcodes) => barcodes.get(product.id) ?? "" },
+    { key: "primary_sku", label: "SKU", value: (product) => product.primary_sku ?? "" },
     { key: "id", label: "شناسه", value: (p) => String(p.id) },
     {
       key: "name",
@@ -49,7 +50,7 @@ function columns(): ExportColumn[] {
     { key: "updated_at", label: "بروزرسانی", value: (p) => formatJalaliDateTime(p.updated_at) },
   ];
   if (typeof accessState.hasStorePermission === "function" && accessState.hasStorePermission("products.purchase_price.view")) {
-    output.splice(7, 0, { key: "purchase_price", label: `قیمت خرید (${priceUnitLabel(unit)})`, value: (p) => priceText(p.purchase_price) });
+    output.splice(8, 0, { key: "purchase_price", label: `قیمت خرید (${priceUnitLabel(unit)})`, value: (p) => priceText(p.purchase_price) });
   }
   return output;
 }

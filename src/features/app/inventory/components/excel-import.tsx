@@ -86,7 +86,7 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
           <Text align="center">ابتدا الگوی خالی را دریافت کنید و فقط ستون‌های مشخص‌شده را تکمیل کنید.</Text>
           <Flex gap="3" wrap="wrap" justify="center">
             <Button variant="soft" onClick={() => void downloadImportTemplate()}><DownloadIcon /> دریافت الگوی اکسل</Button>
-            <Button loading={busy && !rows.length} onClick={() => input.current?.click()}><UploadIcon /> انتخاب فایل</Button>
+            <Button loading={busy && !rows.length} onClick={() => input.current?.click()}><UploadIcon /> جایگذاری فایل</Button>
           </Flex>
           <input ref={input} hidden type="file" aria-label="فایل اکسل محصولات" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => void choose(event.target.files?.[0])} />
           {fileName && <Text size="2" color="gray">{fileName}</Text>}
@@ -102,7 +102,7 @@ export function ExcelImport({ embedded = false }: { embedded?: boolean }) {
           total={progress?.total ?? rows.length}
           message={commitPhase === "error" ? error ?? undefined : summary ? `${summary.created.toLocaleString("fa-IR")} کالا ثبت شد و ${summary.duplicate.toLocaleString("fa-IR")} ردیف تکراری کنار گذاشته شد.` : undefined}
         />
-        <Box mt="4" className="max-h-96 overflow-auto"><Table.Root><Table.Header><Table.Row><Table.ColumnHeaderCell>ردیف</Table.ColumnHeaderCell><Table.ColumnHeaderCell>نام</Table.ColumnHeaderCell><Table.ColumnHeaderCell>تعداد</Table.ColumnHeaderCell><Table.ColumnHeaderCell>قیمت فروش ({priceUnitLabel(priceUnit)})</Table.ColumnHeaderCell><Table.ColumnHeaderCell>وضعیت</Table.ColumnHeaderCell></Table.Row></Table.Header><Table.Body>{rows.map((row) => <Table.Row key={row.row}><Table.Cell>{row.row}</Table.Cell><Table.Cell>{row.name || "—"}</Table.Cell><Table.Cell>{row.quantity}</Table.Cell><Table.Cell>{displayRowPrice(row)}</Table.Cell><Table.Cell><Text color={row.errors.length ? "red" : "green"}>{row.errors.join("؛ ") || "آماده"}</Text></Table.Cell></Table.Row>)}</Table.Body></Table.Root></Box>
+        <Box mt="4" className="max-h-96 overflow-auto"><Table.Root><Table.Header><Table.Row><Table.ColumnHeaderCell>ردیف</Table.ColumnHeaderCell><Table.ColumnHeaderCell>نام</Table.ColumnHeaderCell><Table.ColumnHeaderCell>SKU</Table.ColumnHeaderCell><Table.ColumnHeaderCell>تعداد</Table.ColumnHeaderCell><Table.ColumnHeaderCell>قیمت فروش ({priceUnitLabel(priceUnit)})</Table.ColumnHeaderCell><Table.ColumnHeaderCell>وضعیت</Table.ColumnHeaderCell></Table.Row></Table.Header><Table.Body>{rows.map((row) => <Table.Row key={row.row}><Table.Cell>{row.row}</Table.Cell><Table.Cell>{row.name || "—"}</Table.Cell><Table.Cell dir="ltr">{row.sku || "—"}</Table.Cell><Table.Cell>{row.quantity}</Table.Cell><Table.Cell>{displayRowPrice(row)}</Table.Cell><Table.Cell><Text color={row.errors.length ? "red" : "green"}>{row.errors.join("؛ ") || "آماده"}</Text></Table.Cell></Table.Row>)}</Table.Body></Table.Root></Box>
       </Card>}
     </Box>
   );

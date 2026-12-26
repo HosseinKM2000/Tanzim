@@ -1,5 +1,6 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { IdentificationSettingsPage } from "@/features/product-identification/identification-settings-page";
+import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/setting/products")({
-  beforeLoad: () => { throw redirect({ to: "/tools/recovery", replace: true }); },
+  component: IdentificationSettingsPage,
 });

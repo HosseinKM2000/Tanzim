@@ -34,6 +34,7 @@ const SUBSECTION_TITLES: Record<string, string> = {
   "/setting/roles": "نقش‌ها",
   "/setting/sync": "همگام‌سازی",
   "/setting/backup": "پشتیبان محلی",
+  "/setting/permissions": "دسترسی‌ها",
   "/setting/subscription": "اشتراک من",
   "/setting/update": "بروزرسانی",
   "/tools/invoices": "فاکتورها",
