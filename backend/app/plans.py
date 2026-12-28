@@ -100,6 +100,11 @@ for _plan_id, _enabled in {"free": True, "starter": True, "personal": True, "pro
 # Prices are launch recommendations stored in IRR (the UI displays toman).
 # Checkout remains disabled until a payment provider is configured explicitly.
 
+ANNUAL_BILLING_MONTHS = 12
+ANNUAL_TERM_DAYS = 365
+ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT = 30
+ANNUAL_ELIGIBLE_PLANS = frozenset({"personal", "pro", "vip"})
+
 YALDA_CAMPAIGN: dict[str, Any] = {
     "id": "yalda-1405",
     "title": "جشنواره ویژه شب یلدا",
@@ -112,6 +117,28 @@ YALDA_CAMPAIGN: dict[str, Any] = {
         "vip": 62,       # بیزینس
     },
 }
+
+
+def annual_offer_for_plan(
+    plan_id: str,
+    monthly_toman: int | None,
+) -> dict[str, int] | None:
+    """Compute canonical annual (365-day) pricing and 30% first-subscription offer from monthly price."""
+    if plan_id not in ANNUAL_ELIGIBLE_PLANS or not monthly_toman or monthly_toman <= 0:
+        return None
+    regular_annual_toman = int(monthly_toman) * ANNUAL_BILLING_MONTHS
+    discount_percent = ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT
+    first_purchase_toman = int(round(regular_annual_toman * (100 - discount_percent) / 100, -2))
+    savings_toman = max(0, regular_annual_toman - first_purchase_toman)
+    monthly_equivalent_toman = first_purchase_toman // ANNUAL_BILLING_MONTHS
+    return {
+        "annual_price_toman": regular_annual_toman,
+        "annual_first_purchase_price_toman": first_purchase_toman,
+        "annual_discount_percent": discount_percent,
+        "annual_savings_toman": savings_toman,
+        "annual_monthly_equivalent_toman": monthly_equivalent_toman,
+        "annual_term_days": ANNUAL_TERM_DAYS,
+    }
 
 
 def active_campaign(*, as_of: datetime | None = None) -> dict[str, Any] | None:

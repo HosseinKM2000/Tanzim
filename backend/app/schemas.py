@@ -1160,6 +1160,12 @@ class PlanDefinitionOut(BaseModel):
     first_month_price_minor: int | None = None
     first_month_price_toman: int | None = None
     discount_percent: int | None = None
+    annual_price_toman: int | None = None
+    annual_first_purchase_price_toman: int | None = None
+    annual_discount_percent: int | None = None
+    annual_savings_toman: int | None = None
+    annual_monthly_equivalent_toman: int | None = None
+    annual_term_days: int | None = None
     campaign_id: str | None = None
     campaign_title: str | None = None
     campaign_discount_percent: int | None = None
