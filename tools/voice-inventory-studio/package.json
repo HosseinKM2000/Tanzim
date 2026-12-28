@@ -1,0 +1,12 @@
+{
+  "name": "tanzim-voice-inventory-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Windows desktop UI tool for converting Persian warehouse voice notes into Tanzim Excel inventory imports via DongiGPT or Gemini.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/voice-studio.test.mjs",
+    "build:exe": "node build-exe.mjs"
+  }
+}
