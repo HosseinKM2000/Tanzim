@@ -31,6 +31,20 @@ export type ReservedGrantSummary = {
 
 export type BillingCycle = "monthly" | "annual";
 
+export type StoreCustomOffer = {
+  id: string;
+  plan_id: string;
+  billing_cycle: BillingCycle;
+  regular_toman: number;
+  final_price_toman: number;
+  discount_percent: number;
+  discount_percent_exact?: number;
+  savings_toman: number;
+  monthly_equivalent_toman: number;
+  label: string;
+  expires_at?: string | null;
+};
+
 export type CheckoutStatus = {
   gateway_ready: boolean;
   first_month_eligible: boolean;
@@ -46,6 +60,7 @@ export type CheckoutStatus = {
   active_paid_until?: string | null;
   reserved_until?: string | null;
   reserved_grants?: ReservedGrantSummary[];
+  custom_offers?: StoreCustomOffer[];
 };
 
 export type PlanCheckoutResponse = {

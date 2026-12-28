@@ -190,16 +190,21 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
   const sortedPlans = sortPlansByPrice(plans.data ?? []);
   const campaign = checkoutStatus.data?.campaign?.active ? checkoutStatus.data.campaign : null;
   const reservedGrants = checkoutStatus.data?.reserved_grants ?? [];
+  const customOffers = checkoutStatus.data?.custom_offers ?? [];
   const hasActivePaid = Boolean(checkoutStatus.data?.active_paid_until);
   const firstMonthEligible = Boolean(checkoutStatus.data?.first_month_eligible === true && checkoutStatus.data.gateway_ready && user?.is_store_owner);
   const annualFirstPurchaseDiscountPercent =
     checkoutStatus.data?.annual_first_purchase_discount_percent ?? DEFAULT_ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT;
   const campaignMaxDiscount = campaign ? Math.max(0, ...Object.values(campaign.discounts)) : 0;
-  const annualSwitchSavingsPercent = campaignMaxDiscount > 0
-    ? campaignMaxDiscount
-    : firstMonthEligible
-      ? annualFirstPurchaseDiscountPercent
-      : null;
+  const customAnnualMaxDiscount = customOffers
+    .filter((o) => o.billing_cycle === "annual")
+    .reduce((max, o) => Math.max(max, o.discount_percent), 0);
+  const annualSwitchSavingsPercent = Math.max(
+    customAnnualMaxDiscount,
+    campaignMaxDiscount,
+    firstMonthEligible ? annualFirstPurchaseDiscountPercent : 0,
+  ) || null;
+  const annualSwitchPrefixUpTo = customAnnualMaxDiscount > 0 || campaignMaxDiscount > 0;
   const faNumber = new Intl.NumberFormat("fa-IR");
   const expired = access.status === "expired";
   const verifying = access.requiresOnlineVerification;
@@ -448,6 +453,45 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
             </Callout.Root>
           ) : null}
 
+          {customOffers.length > 0 ? (
+            <Callout.Root
+              color="amber"
+              mt="4"
+              dir="rtl"
+              style={{
+                background: "linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(110, 86, 207, 0.10))",
+                border: "1px solid rgba(245, 158, 11, 0.45)",
+              }}
+            >
+              <Callout.Text>
+                <Flex justify="between" align="center" wrap="wrap" gap="3">
+                  <Box>
+                    <strong>✨ پیشنهاد ویژه اختصاصی فروشگاه شما فعال است:</strong>{" "}
+                    {customOffers.map((co) => {
+                      const targetName = sortedPlans.find((p) => p.id === co.plan_id)?.name ?? co.plan_id;
+                      const cycleLabel = co.billing_cycle === "annual" ? "یک‌ساله (۳۶۵ روز)" : "ماهانه";
+                      return `اشتراک ${cycleLabel} «${targetName}» با ${faNumber.format(co.discount_percent)}٪ تخفیف فقط ${faNumber.format(co.final_price_toman)} تومان (معادل ${faNumber.format(co.monthly_equivalent_toman)} تومان در ماه)`;
+                    }).join(" • ")}
+                    {customOffers[0]?.expires_at ? ` — اعتبار تا ${date(customOffers[0].expires_at)}` : ""}
+                  </Box>
+                  <Button
+                    size="2"
+                    color="amber"
+                    variant="solid"
+                    onClick={() => {
+                      const topOffer = customOffers[0];
+                      if (!topOffer) return;
+                      setBillingCycle(topOffer.billing_cycle);
+                      scrollToPlan(topOffer.plan_id);
+                    }}
+                  >
+                    مشاهده پیشنهاد ویژه
+                  </Button>
+                </Flex>
+              </Callout.Text>
+            </Callout.Root>
+          ) : null}
+
           {reservedGrants.length > 0 ? (
             <Callout.Root color="green" mt="4" dir="rtl">
               <Callout.Text>
@@ -550,7 +594,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                     color: billingCycle === "annual" ? "#1c1326" : "#ffffff",
                   }}
                 >
-                  {campaignMaxDiscount > 0 ? `تا ${faNumber.format(annualSwitchSavingsPercent)}٪ صرفه‌جویی` : `${faNumber.format(annualSwitchSavingsPercent)}٪ صرفه‌جویی`}
+                  {annualSwitchPrefixUpTo ? `تا ${faNumber.format(annualSwitchSavingsPercent)}٪ صرفه‌جویی` : `${faNumber.format(annualSwitchSavingsPercent)}٪ صرفه‌جویی`}
                 </span>
               ) : null}
             </button>
@@ -628,11 +672,15 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
             const isCurrent = current?.plan === candidate.id && !expired;
             const isPro = candidate.id === "pro";
             const isAnnual = billingCycle === "annual";
+            const matchedCustomOffer =
+              customOffers.find((o) => o.plan_id === candidate.id && o.billing_cycle === billingCycle) ?? null;
             const pricing = resolvePlanCardPricing(candidate, {
               billingCycle,
               firstPurchaseEligible: firstMonthEligible,
               campaignDiscounts: campaign?.discounts ?? null,
+              customOffer: matchedCustomOffer,
             });
+            const hasCustomOffer = pricing.discountKind === "custom_offer";
             const hasCampaignDiscount = pricing.discountKind === "campaign";
             const hasFirstAnnualDiscount = pricing.discountKind === "first_annual";
             const hasFirstMonthDiscount = pricing.discountKind === "first_month";
@@ -671,7 +719,11 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                       <Text size="5" weight="bold">{candidate.name}</Text>
                       <Flex gap="1" align="center" wrap="wrap">
                         {isPro ? <Badge color="violet" variant="solid">محبوب‌ترین</Badge> : null}
-                        {hasCampaignDiscount && pricing.discountPercent ? (
+                        {hasCustomOffer && pricing.discountPercent ? (
+                          <Badge color="amber" variant="solid">
+                            ✨ {fa.format(pricing.discountPercent)}٪ {pricing.customOfferLabel ?? "تخفیف ویژه اختصاصی"}
+                          </Badge>
+                        ) : hasCampaignDiscount && pricing.discountPercent ? (
                           <Badge color="crimson" variant="solid">
                             🍉 {fa.format(pricing.discountPercent)}٪ تخفیف یلدا
                           </Badge>
@@ -707,7 +759,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                           <Text
                             size="7"
                             weight="bold"
-                            color={hasCampaignDiscount ? "crimson" : hasFirstAnnualDiscount ? (isPro ? "violet" : "crimson") : undefined}
+                            color={hasCustomOffer || hasCampaignDiscount ? "crimson" : hasFirstAnnualDiscount ? (isPro ? "violet" : "crimson") : undefined}
                           >
                             {fa.format(pricing.payableToman)}
                           </Text>
@@ -730,7 +782,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                             </Text>
                             {pricing.savingsToman > 0 ? (
                               <Text as="div" size="1" color="green" weight="medium" mt="1">
-                                {fa.format(pricing.savingsToman)} تومان صرفه‌جویی ({hasFirstAnnualDiscount ? "طرح ویژه اولین اشتراک" : "تخفیف سالانه"})
+                                {fa.format(pricing.savingsToman)} تومان صرفه‌جویی ({hasCustomOffer ? (pricing.customOfferLabel ?? "تخفیف ویژه اختصاصی") : hasFirstAnnualDiscount ? "طرح ویژه اولین اشتراک" : "تخفیف سالانه"})
                               </Text>
                             ) : null}
                           </Box>
@@ -812,20 +864,22 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                           {isAnnual
                             ? hasActivePaid
                               ? `رزرو سالانه ${candidate.name}`
-                              : hasFirstAnnualDiscount && pricing.discountPercent
+                              : (hasCustomOffer || hasFirstAnnualDiscount) && pricing.discountPercent
                                 ? `خرید سالانه ${candidate.name} (${fa.format(pricing.discountPercent)}٪ تخفیف)`
                                 : hasCampaignDiscount
                                   ? `خرید سالانه ${candidate.name} (یلدا)`
                                   : current?.plan === candidate.id
                                     ? `تمدید سالانه ${candidate.name}`
                                     : `انتخاب سالانه ${candidate.name}`
-                            : hasActivePaid && hasCampaignDiscount
-                              ? `رزرو ${candidate.name} (یلدا)`
-                              : hasCampaignDiscount
-                                ? `خرید ${candidate.name} با تخفیف یلدا`
-                                : current?.plan === candidate.id
-                                  ? `تمدید ${candidate.name}`
-                                  : `انتخاب ${candidate.name}`}
+                            : hasCustomOffer && pricing.discountPercent
+                              ? `خرید ${candidate.name} (${fa.format(pricing.discountPercent)}٪ تخفیف ویژه)`
+                              : hasActivePaid && hasCampaignDiscount
+                                ? `رزرو ${candidate.name} (یلدا)`
+                                : hasCampaignDiscount
+                                  ? `خرید ${candidate.name} با تخفیف یلدا`
+                                  : current?.plan === candidate.id
+                                    ? `تمدید ${candidate.name}`
+                                    : `انتخاب ${candidate.name}`}
                         </Button>
                       ) : (
                         <Button size="3" className="w-full!" variant="soft" color="gray" disabled>
