@@ -29,6 +29,7 @@ from ..services.dongipay_service import (
 from ..services.logging_service import record_app_log
 from ..services.plan_pricing import capture_plan_offer, plan_term_days, price_toman_from_minor
 from ..services.subscription_service import entitlement_for_store, entitlement_for_user, list_plans, plan_payload
+from ..services.store_offers_service import list_active_store_custom_offers, resolve_store_custom_offer
 from ..services.store_service import owner_store_context
 from ..services.subscription_usage_service import SubscriptionUsage, subscription_usage
 
@@ -161,6 +162,7 @@ def checkout_status(current_user: CurrentUser, db: DbSession):
         "active_paid_until": active_paid_until.isoformat() if active_paid_until else None,
         "reserved_until": reserved_until.isoformat() if reserved_until else None,
         "reserved_grants": reserved_grants,
+        "custom_offers": list_active_store_custom_offers(db, store_id=store_id, as_of=now),
     }
 
 
@@ -214,6 +216,17 @@ def start_plan_checkout(
             best_price = int(campaign["discounted_toman"])
             discount_label = f"سالانه — {campaign['campaign_title']} ({campaign['discount_percent']}٪ تخفیف)"
             use_discount = True
+        custom_offer = resolve_store_custom_offer(
+            db,
+            store_id=store_id,
+            plan_id=plan_id,
+            billing_cycle="annual",
+            regular_toman=annual["annual_price_toman"],
+        )
+        if custom_offer and custom_offer["final_price_toman"] < best_price:
+            best_price = int(custom_offer["final_price_toman"])
+            discount_label = f"سالانه — {custom_offer['label']} ({custom_offer['discount_percent']}٪ تخفیف)"
+            use_discount = True
     else:
         term_days = monthly_term_days
         campaign = campaign_offer_for_plan(plan_id, regular_toman)
@@ -230,6 +243,17 @@ def start_plan_checkout(
         if campaign and campaign["discounted_toman"] < best_price:
             best_price = int(campaign["discounted_toman"])
             discount_label = f"{campaign['campaign_title']} ({campaign['discount_percent']}٪ تخفیف)"
+            use_discount = True
+        custom_offer = resolve_store_custom_offer(
+            db,
+            store_id=store_id,
+            plan_id=plan_id,
+            billing_cycle="monthly",
+            regular_toman=regular_toman,
+        )
+        if custom_offer and custom_offer["final_price_toman"] < best_price:
+            best_price = int(custom_offer["final_price_toman"])
+            discount_label = f"{custom_offer['label']} ({custom_offer['discount_percent']}٪ تخفیف)"
             use_discount = True
 
     amount_toman = int(best_price)
