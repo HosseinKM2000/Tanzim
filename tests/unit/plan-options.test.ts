@@ -81,5 +81,36 @@ describe("subscription plan presentation", () => {
     );
     expect(freeAnnual.isPaid).toBe(false);
     expect(freeAnnual.payableToman).toBe(0);
+
+    const vipCustomAnnual = resolvePlanCardPricing(
+      {
+        id: "vip",
+        price_toman: 4_950_000,
+        annual_price_toman: 59_400_000,
+        annual_first_purchase_price_toman: 41_580_000,
+        annual_discount_percent: 30,
+        annual_term_days: 365,
+      },
+      {
+        billingCycle: "annual",
+        firstPurchaseEligible: true,
+        customOffer: {
+          plan_id: "vip",
+          billing_cycle: "annual",
+          final_price_toman: 12_849_000,
+          discount_percent: 78,
+          label: "تخفیف ویژه اختصاصی",
+        },
+      },
+    );
+    expect(vipCustomAnnual).toMatchObject({
+      regularToman: 59_400_000,
+      payableToman: 12_849_000,
+      monthlyEquivalentToman: 1_070_750,
+      savingsToman: 46_551_000,
+      discountPercent: 78,
+      discountKind: "custom_offer",
+      termDays: 365,
+    });
   });
 });

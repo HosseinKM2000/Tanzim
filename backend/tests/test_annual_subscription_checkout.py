@@ -8,9 +8,11 @@ from sqlalchemy import select
 
 from app.database import Base, SessionLocal, engine
 from app.main import app
-from app.models import AppNotification, Store, StorePlanGrant, SubscriptionPayment, SubscriptionPlan
+from app.models import AppNotification, PlatformSetting, Store, StorePlanGrant, SubscriptionPayment, SubscriptionPlan
 from app.plans import ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT, ANNUAL_TERM_DAYS, annual_offer_for_plan
 from app.services.bootstrap_service import ensure_system_admin
+from app.services.platform_config_service import set_platform_setting
+from app.services.store_offers_service import STORE_CUSTOM_OFFERS_SETTING_KEY
 from app.services.subscription_service import entitlement_for_store, seed_default_plans
 
 
@@ -214,3 +216,95 @@ def test_monthly_checkout_without_body_remains_backwards_compatible():
         assert body["term_days"] == 30
         assert body["amount_toman"] == 555_000
         assert body["is_first_month_discount"] is True
+
+
+def test_store_custom_vip_annual_offer_is_tenant_isolated_exact_and_single_use():
+    client_a, headers_a, user_a = _setup_owner("vip-custom-a")
+    client_b, headers_b, _ = _setup_owner("vip-custom-b")
+    store_a = user_a["store_id"]
+
+    with SessionLocal() as db:
+        set_platform_setting(
+            db,
+            STORE_CUSTOM_OFFERS_SETTING_KEY,
+            [
+                {
+                    "id": f"vip-annual-{store_a}",
+                    "store_id": store_a,
+                    "plan_id": "vip",
+                    "billing_cycle": "annual",
+                    "final_price_toman": 12_849_000,
+                    "label": "تخفیف ویژه اختصاصی",
+                    "enabled": True,
+                    "single_use": True,
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
+                }
+            ],
+        )
+
+    try:
+        # Store A sees its exclusive VIP annual offer (78% off -> 12,849,000 Toman)
+        st_a = client_a.get("/api/plans/checkout-status", headers=headers_a)
+        assert st_a.status_code == 200
+        offers_a = st_a.json()["custom_offers"]
+        assert len(offers_a) == 1
+        assert offers_a[0]["plan_id"] == "vip"
+        assert offers_a[0]["billing_cycle"] == "annual"
+        assert offers_a[0]["regular_toman"] == 59_400_000
+        assert offers_a[0]["final_price_toman"] == 12_849_000
+        assert offers_a[0]["discount_percent"] == 78
+        assert offers_a[0]["savings_toman"] == 46_551_000
+        assert offers_a[0]["monthly_equivalent_toman"] == 1_070_750
+
+        # Store B MUST NOT see Store A's custom offer and pays standard 30% annual (41,580,000)
+        st_b = client_b.get("/api/plans/checkout-status", headers=headers_b)
+        assert st_b.status_code == 200
+        assert st_b.json()["custom_offers"] == []
+
+        dp_b = f"dp-b-{uuid.uuid4().hex[:8]}"
+        with patch(
+            "app.routers.plans.create_dongipay_payment",
+            return_value={"id": dp_b, "pay_url": "https://pdongi.ir/pay/b"},
+        ):
+            co_b = client_b.post("/api/plans/vip/checkout", headers=headers_b, json={"billing_cycle": "annual"})
+            assert co_b.status_code == 200
+            assert co_b.json()["amount_toman"] == 41_580_000
+
+        # Store A checks out VIP annual at exact 12,849,000 Toman and gets 365 days of VIP
+        dp_a1 = f"dp-a1-{uuid.uuid4().hex[:8]}"
+        with patch(
+            "app.routers.plans.create_dongipay_payment",
+            return_value={"id": dp_a1, "pay_url": "https://pdongi.ir/pay/a1"},
+        ), patch(
+            "app.routers.plans.verify_dongipay_payment",
+            return_value={"status": "verified", "ref_code": "REF-VIP-A1"},
+        ):
+            co_a1 = client_a.post("/api/plans/vip/checkout", headers=headers_a, json={"billing_cycle": "annual"})
+            assert co_a1.status_code == 200
+            assert co_a1.json()["amount_toman"] == 12_849_000
+            assert co_a1.json()["term_days"] == 365
+
+            ver_a1 = client_a.post("/api/plans/payments/verify", headers=headers_a, json={"dp_id": dp_a1})
+            assert ver_a1.status_code == 200
+            assert ver_a1.json()["verified"] is True
+            assert ver_a1.json()["term_days"] == 365
+
+        # Single-use offer is now consumed: Store A no longer sees it and renewal uses regular annual (59,400,000)
+        st_a_after = client_a.get("/api/plans/checkout-status", headers=headers_a)
+        assert st_a_after.status_code == 200
+        assert st_a_after.json()["custom_offers"] == []
+
+        dp_a2 = f"dp-a2-{uuid.uuid4().hex[:8]}"
+        with patch(
+            "app.routers.plans.create_dongipay_payment",
+            return_value={"id": dp_a2, "pay_url": "https://pdongi.ir/pay/a2"},
+        ):
+            co_a2 = client_a.post("/api/plans/vip/checkout", headers=headers_a, json={"billing_cycle": "annual"})
+            assert co_a2.status_code == 200
+            assert co_a2.json()["amount_toman"] == 59_400_000
+    finally:
+        with SessionLocal() as db:
+            row = db.scalar(select(PlatformSetting).where(PlatformSetting.key == STORE_CUSTOM_OFFERS_SETTING_KEY))
+            if row is not None:
+                db.delete(row)
+                db.commit()
