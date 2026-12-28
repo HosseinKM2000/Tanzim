@@ -1,0 +1,102 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const APP_DIR_NAME = "TanzimVoiceStudio";
+
+export function getConfigDir() {
+  const base = process.env.APPDATA || path.join(os.homedir(), ".config");
+  return path.join(base, APP_DIR_NAME);
+}
+
+export function getConfigPath() {
+  return path.join(getConfigDir(), "config.json");
+}
+
+function readEnvFile(filePath) {
+  const result = {};
+  if (!fs.existsSync(filePath)) return result;
+  const content = fs.readFileSync(filePath, "utf8");
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || !line.includes("=")) continue;
+    const eqIdx = line.indexOf("=");
+    const key = line.slice(0, eqIdx).trim();
+    const val = line.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
+    if (key) result[key] = val;
+  }
+  return result;
+}
+
+export function loadDefaultConfig(repoRoot) {
+  const rootEnv = repoRoot ? readEnvFile(path.join(repoRoot, ".env")) : {};
+  const backendEnv = repoRoot ? readEnvFile(path.join(repoRoot, "backend", ".env")) : {};
+  const mergedEnv = { ...backendEnv, ...rootEnv };
+
+  return {
+    provider: "dongi_multimodal", // dongi_multimodal | dongi_stt_chat | gemini_direct
+    dongiChatUrl:
+      process.env.DONGI_CHAT_PUBLIC_URL ||
+      mergedEnv.DONGI_CHAT_PUBLIC_URL ||
+      "https://api.chat.dongigpt.ir/api/v1/public/chat",
+    dongiLocalChatUrl:
+      process.env.DONGI_CHAT_URL ||
+      mergedEnv.DONGI_CHAT_URL ||
+      "http://127.0.0.1:8031/api/v1/public/chat",
+    useLocalFallback: false,
+    dongiSttUrl:
+      process.env.DONGI_STT_URL ||
+      mergedEnv.DONGI_STT_URL ||
+      "https://api.chat.dongigpt.ir/api/v1/public/transcribe",
+    dongiToken: process.env.DONGI_OCR_TOKEN || mergedEnv.DONGI_OCR_TOKEN || "",
+    dongiModel:
+      process.env.AI_AUDIO_MODEL ||
+      process.env.AI_VISION_MODEL ||
+      mergedEnv.AI_VISION_MODEL ||
+      "netarz-gemini-3.1-flash-lite",
+    geminiApiKey: process.env.GEMINI_API_KEY || mergedEnv.GEMINI_API_KEY || "",
+    geminiModel: process.env.GEMINI_AUDIO_MODEL || "gemini-2.5-flash",
+    industryContext: "لوازم یدکی خودرو (پژو، سمند، پراید، ۲۰۶، XU7P و قطعات مصرفی)",
+    unitPlacement: "description", // description | name_suffix
+    batchSize: 8,
+    convertAudioWithFfmpeg: true,
+    lastFolder: repoRoot && fs.existsSync(path.join(repoRoot, "voices"))
+      ? path.join(repoRoot, "voices")
+      : "",
+  };
+}
+
+export function loadConfig(repoRoot, customConfigPath) {
+  const defaults = loadDefaultConfig(repoRoot);
+  const cfgPath = customConfigPath || getConfigPath();
+  if (!fs.existsSync(cfgPath)) return defaults;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    return { ...defaults, ...parsed };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveConfig(nextConfig, repoRoot, customConfigPath) {
+  const current = loadConfig(repoRoot, customConfigPath);
+  const merged = { ...current, ...nextConfig };
+  // Preserve stored secrets if UI sends masked placeholder
+  if (nextConfig.dongiToken === "__KEEP__") merged.dongiToken = current.dongiToken;
+  if (nextConfig.geminiApiKey === "__KEEP__") merged.geminiApiKey = current.geminiApiKey;
+
+  const cfgPath = customConfigPath || getConfigPath();
+  fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+  fs.writeFileSync(cfgPath, JSON.stringify(merged, null, 2), "utf8");
+  return merged;
+}
+
+export function redactConfigForClient(cfg) {
+  return {
+    ...cfg,
+    hasDongiToken: Boolean(cfg.dongiToken),
+    hasGeminiApiKey: Boolean(cfg.geminiApiKey),
+    dongiToken: cfg.dongiToken ? "__KEEP__" : "",
+    geminiApiKey: cfg.geminiApiKey ? "__KEEP__" : "",
+  };
+}
