@@ -54,3 +54,5 @@ backend/coverage/
 # Local artifacts and QA captures
 marketing/.qa/
 .claude/
+tools/voice-inventory-studio/dist/
+

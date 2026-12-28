@@ -1,42 +1,18 @@
-import fs from "node:fs";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fromBlob, loadWorkbook, workbookToBytes } from "@office-kit/xlsx/io";
+import { addWorksheet, createWorkbook, getSheetByIndex } from "@office-kit/xlsx/workbook";
+import { getCell, getMaxRow, setCell, setColumnWidth, setFreezePanes } from "@office-kit/xlsx/worksheet";
 import { IMPORT_HEADERS, normalizePersianText, parseNonNegativeInt, validateInventoryRow } from "./processor.mjs";
 
-let cachedXlsxMods = null;
-
-async function loadXlsxModules(repoRoot) {
-  if (cachedXlsxMods) return cachedXlsxMods;
-  const distDir = path.join(repoRoot, "node_modules", "@office-kit", "xlsx", "dist");
-  if (fs.existsSync(path.join(distDir, "io.mjs"))) {
-    const [io, wb, ws] = await Promise.all([
-      import(pathToFileURL(path.join(distDir, "io.mjs")).href),
-      import(pathToFileURL(path.join(distDir, "workbook.mjs")).href),
-      import(pathToFileURL(path.join(distDir, "worksheet.mjs")).href),
-    ]);
-    cachedXlsxMods = { io, wb, ws };
-    return cachedXlsxMods;
-  }
-  const [io, wb, ws] = await Promise.all([
-    import("@office-kit/xlsx/io"),
-    import("@office-kit/xlsx/workbook"),
-    import("@office-kit/xlsx/worksheet"),
-  ]);
-  cachedXlsxMods = { io, wb, ws };
-  return cachedXlsxMods;
-}
-
-export async function exportTanzimXlsxBytes(items, repoRoot) {
-  const { io, wb, ws } = await loadXlsxModules(repoRoot);
-  const workbook = wb.createWorkbook();
-  const sheet = wb.addWorksheet(workbook, "محصولات");
+export async function exportTanzimXlsxBytes(items) {
+  const workbook = createWorkbook();
+  const sheet = addWorksheet(workbook, "محصولات");
 
   const widths = [34, 16, 12, 16, 16, 22, 26, 18];
   IMPORT_HEADERS.forEach((header, idx) => {
-    ws.setCell(sheet, 1, idx + 1, header);
-    ws.setColumnWidth(sheet, idx + 1, widths[idx]);
+    setCell(sheet, 1, idx + 1, header);
+    setColumnWidth(sheet, idx + 1, widths[idx]);
   });
-  ws.setFreezePanes(sheet, { rows: 1, cols: 0 });
+  setFreezePanes(sheet, { rows: 1, cols: 0 });
 
   items.forEach((item, idx) => {
     const rowNum = idx + 2;
@@ -49,28 +25,27 @@ export async function exportTanzimXlsxBytes(items, repoRoot) {
     const note = normalizePersianText(item.note || "");
     const barcode = normalizePersianText(item.barcode || "");
 
-    ws.setCell(sheet, rowNum, 1, name);
-    if (sku) ws.setCell(sheet, rowNum, 2, sku);
-    ws.setCell(sheet, rowNum, 3, qty);
-    if (salePrice !== null) ws.setCell(sheet, rowNum, 4, salePrice);
-    if (purchasePrice !== null) ws.setCell(sheet, rowNum, 5, purchasePrice);
-    if (description) ws.setCell(sheet, rowNum, 6, description);
-    if (note) ws.setCell(sheet, rowNum, 7, note);
-    if (barcode) ws.setCell(sheet, rowNum, 8, barcode);
+    setCell(sheet, rowNum, 1, name);
+    if (sku) setCell(sheet, rowNum, 2, sku);
+    setCell(sheet, rowNum, 3, qty);
+    if (salePrice !== null) setCell(sheet, rowNum, 4, salePrice);
+    if (purchasePrice !== null) setCell(sheet, rowNum, 5, purchasePrice);
+    if (description) setCell(sheet, rowNum, 6, description);
+    if (note) setCell(sheet, rowNum, 7, note);
+    if (barcode) setCell(sheet, rowNum, 8, barcode);
   });
 
-  const bytes = await io.workbookToBytes(workbook);
+  const bytes = await workbookToBytes(workbook);
   return Buffer.from(bytes);
 }
 
-export async function parseTanzimXlsxBuffer(buffer, repoRoot) {
-  const { io, wb, ws } = await loadXlsxModules(repoRoot);
-  const loaded = await io.loadWorkbook(io.fromBlob(new Blob([buffer])));
-  const sheet = wb.getSheetByIndex(loaded, 0);
+export async function parseTanzimXlsxBuffer(buffer) {
+  const loaded = await loadWorkbook(fromBlob(new Blob([buffer])));
+  const sheet = getSheetByIndex(loaded, 0);
   if (!sheet) throw new Error("فایل اکسل فاقد برگه معتبر است.");
 
   const headers = Array.from({ length: IMPORT_HEADERS.length + 2 }, (_, idx) => {
-    const cell = ws.getCell(sheet, 1, idx + 1);
+    const cell = getCell(sheet, 1, idx + 1);
     return cell ? String(cell.value ?? "").trim() : "";
   }).filter(Boolean);
 
@@ -79,13 +54,13 @@ export async function parseTanzimXlsxBuffer(buffer, repoRoot) {
     throw new Error("ستون‌های الزامی «نام محصول» و «تعداد» در فایل اکسل یافت نشد.");
   }
 
-  const maxRow = ws.getMaxRow(sheet);
+  const maxRow = getMaxRow(sheet);
   const rows = [];
   for (let r = 2; r <= maxRow; r += 1) {
     const cellText = (header) => {
       const idx = pos.get(header);
       if (idx == null) return "";
-      const c = ws.getCell(sheet, r, idx + 1);
+      const c = getCell(sheet, r, idx + 1);
       return c ? String(c.value ?? "").trim() : "";
     };
     const name = normalizePersianText(cellText("نام محصول"));

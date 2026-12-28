@@ -1,4 +1,5 @@
 import { prepareAudioPayload } from "./audio-utils.mjs";
+import { httpRequest } from "./http-client.mjs";
 import { normalizeAndMergeItems, normalizePersianText } from "./processor.mjs";
 
 const SINGLE_STEP_SYSTEM_PROMPT = `شما متخصص انبارداری و ثبت موجودی فروشگاه‌های ایرانی (به‌ویژه لوازم یدکی، ابزار، پوشاک و پخش عمده) برای سامانه «تنظیم» هستید.
@@ -6,7 +7,7 @@ const SINGLE_STEP_SYSTEM_PROMPT = `شما متخصص انبارداری و ثب�
 
 قوانین الزامی:
 1. هر فایل صوتی به ترتیب زمانی شماره‌گذاری شده است (مثلاً [1] VOICE_...). ابتدا متن دقیق هر فایل را در فیلد transcripts برگردانید.
-2. اصطلاحات تخصصی بازار ایران را دقیق بنویسید (مثلاً «خار رودری ۲۰۶ فوم‌دار»، «دیاق رادیات ۲۰۶ با لاستیک»، «بخار روغن XU7P»، «اورینگ ترموستات پژو»، «میکروسوئیچ سیم‌دار»).
+2. اصطلاحات تخصصی بازار ایران را دقیق بنویسید (مثلاً «خار رودری ۲۰۶ فوم‌دار»، «دیاق رادیات ۲۰۶ با لاستیک»، «بخار روغن XU7P»، «اورینگ ترموستات پژو»، «میکروسوئیچ سیم‌دار»، «گیره کاپوت پژو»).
 3. اگر گوینده در یک وویس خودش را اصلاح کرد (مثل «۲۰ بسته... معذرت ۱۰ بسته»)، فقط عدد اصلاح‌شده نهایی (10) را ثبت کنید و در review_reasons توضیح کوتاه بنویسید.
 4. اگر در وویس بعدی گفت «۵ بسته دیگه» یا «۵۰۰ عدد دیگه، جمعاً ۱۵۰۰ عدد» که ادامهٔ وویس قبلی است، آن را به عنوان ردیف جدید تکرار نکنید؛ مقدار را تجمیع کنید و نام هر دو فایل را در sources قرار دهید.
 5. اگر در یک وویس دو سایز/مدل جدا گفته شد (مثل «بخار روغن ایکس‌یو‌پی ۵ عدد بزرگ، ۵ عدد کوچک»)، آن‌ها را به دو ردیف جداگانه تفکیک کنید.
@@ -33,7 +34,7 @@ const SINGLE_STEP_SYSTEM_PROMPT = `شما متخصص انبارداری و ثب�
 }`;
 
 const CONSOLIDATE_TEXT_PROMPT = `شما متخصص انبارداری فارسی برای سامانه «تنظیم» هستید.
-فهرست زیر متن پیاده‌شدهٔ چند وویس انبارگردانی به ترتیب زمانی است.
+فهرست زیر متن پیاده‌شدهٔ چند وویس انبارگردانی به ترتیب زمانی است (ممکن است متن خام برخی واژه‌های تخصصی را اشتباه تایپ کرده باشد؛ آن‌ها را بر اساس صنف فروشگاه اصلاح کنید).
 آن‌ها را با رعایت دقیق قواعد زیر به یک JSON ساختاریافته تبدیل کنید:
 1. اصلاحات شفاهی داخل یک وویس (مثل «۲۰ بسته، معذرت ۱۰ بسته») را اعمال کنید و فقط مقدار نهایی را ثبت کنید.
 2. وویس‌های تکمیلی (مثل «۵ بسته دیگه» یا «۵۰۰ عدد دیگه جمعاً ۱۵۰۰») را با ردیف هم‌نام قبلی تجمیع کنید و همه فایل‌های منبع را در sources بیاورید.
@@ -86,11 +87,13 @@ function dongiChatCandidates(config) {
   const urls = [];
   if (config.useLocalFallback && config.dongiLocalChatUrl) urls.push(config.dongiLocalChatUrl);
   if (config.dongiChatUrl) urls.push(config.dongiChatUrl);
-  if (!config.useLocalFallback && config.dongiLocalChatUrl) urls.push(config.dongiLocalChatUrl);
+  if (config.useLocalFallback === false && !config.dongiChatUrl && config.dongiLocalChatUrl) {
+    urls.push(config.dongiLocalChatUrl);
+  }
   return Array.from(new Set(urls.filter(Boolean)));
 }
 
-async function callDongiChat(config, messages, { maxTokens = 2800, timeoutMs = 90000, fetchImpl = fetch } = {}) {
+async function callDongiChat(config, messages, { maxTokens = 3200, timeoutMs = 120000, fetchImpl = null } = {}) {
   if (!config.dongiToken) {
     throw new Error("توکن DongiGPT در تنظیمات وارد نشده است.");
   }
@@ -106,73 +109,66 @@ async function callDongiChat(config, messages, { maxTokens = 2800, timeoutMs = 9
 
   let lastError = null;
   for (const url of urls) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const resp = await fetchImpl(url, {
+      const resp = await httpRequest(url, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${config.dongiToken}`,
           "Content-Type": "application/json",
         },
         body,
-        signal: controller.signal,
+        timeoutMs,
+        fetchImpl,
       });
-      const text = await resp.text();
       if (!resp.ok) {
-        throw new Error(`خطای سرور DongiGPT (${resp.status}): ${text.slice(0, 260)}`);
+        throw new Error(`خطای سرور DongiGPT (${resp.status}): ${resp.text.slice(0, 260)}`);
       }
-      const data = JSON.parse(text);
+      const data = JSON.parse(resp.text);
       const reply = extractChatReply(data);
       if (!reply) throw new Error("پاسخ متنی از DongiGPT دریافت نشد.");
       return String(reply);
     } catch (err) {
       lastError = err;
-    } finally {
-      clearTimeout(timer);
     }
   }
   throw lastError || new Error("اتصال به DongiGPT برقرار نشد.");
 }
 
-async function callDongiStt(config, fileObj, { timeoutMs = 60000, fetchImpl = fetch } = {}) {
+async function callDongiStt(config, fileObj, { timeoutMs = 60000, fetchImpl = null } = {}) {
   if (!config.dongiToken) throw new Error("توکن DongiGPT در تنظیمات وارد نشده است.");
   if (!config.dongiSttUrl) throw new Error("آدرس اندپوینت تبدیل صوت به متن (STT) تنظیم نشده است.");
 
   const prepared = await prepareAudioPayload(fileObj.buffer, fileObj.name, {
     convertToMp3: Boolean(config.convertAudioWithFfmpeg),
   });
-  const form = new FormData();
   const outName = prepared.converted ? `${fileObj.name}.mp3` : fileObj.name;
-  form.append("file", new Blob([prepared.buffer], { type: prepared.mimeType }), outName);
-  form.append("language", "fa");
-  if (config.dongiModel) form.append("model", config.dongiModel);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const resp = await httpRequest(config.dongiSttUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.dongiToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      file_base64: prepared.buffer.toString("base64"),
+      filename: outName,
+      mime: prepared.mimeType,
+      language: "fa",
+    }),
+    timeoutMs,
+    fetchImpl,
+  });
+  if (!resp.ok) {
+    throw new Error(`خطای سرویس STT (${resp.status}): ${resp.text.slice(0, 240)}`);
+  }
   try {
-    const resp = await fetchImpl(config.dongiSttUrl, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${config.dongiToken}` },
-      body: form,
-      signal: controller.signal,
-    });
-    const text = await resp.text();
-    if (!resp.ok) {
-      throw new Error(`خطای سرویس STT (${resp.status}): ${text.slice(0, 240)}`);
-    }
-    try {
-      const parsed = JSON.parse(text);
-      return normalizePersianText(parsed.text || parsed.transcript || parsed.result || parsed.markdown || "");
-    } catch {
-      return normalizePersianText(text);
-    }
-  } finally {
-    clearTimeout(timer);
+    const parsed = JSON.parse(resp.text);
+    return normalizePersianText(parsed.text || parsed.transcript || parsed.result || parsed.markdown || "");
+  } catch {
+    return normalizePersianText(resp.text);
   }
 }
 
-async function callGeminiDirectAudioBatch(config, batchFiles, previousItemHint, { timeoutMs = 120000, fetchImpl = fetch } = {}) {
+async function callGeminiDirectAudioBatch(config, batchFiles, previousItemHint, { timeoutMs = 120000, fetchImpl = null } = {}) {
   if (!config.geminiApiKey) throw new Error("کلید API گوگل Gemini در تنظیمات وارد نشده است.");
   const model = config.geminiModel || "gemini-2.5-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`;
@@ -198,35 +194,29 @@ async function callGeminiDirectAudioBatch(config, batchFiles, previousItemHint, 
     });
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetchImpl(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SINGLE_STEP_SYSTEM_PROMPT }] },
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: "application/json",
-        },
-      }),
-      signal: controller.signal,
-    });
-    const text = await resp.text();
-    if (!resp.ok) {
-      throw new Error(`خطای Gemini API (${resp.status}): ${text.slice(0, 260)}`);
-    }
-    const data = JSON.parse(text);
-    const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("\n") || "";
-    return extractJsonFromLlmReply(reply);
-  } finally {
-    clearTimeout(timer);
+  const resp = await httpRequest(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SINGLE_STEP_SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        temperature: 0,
+        responseMimeType: "application/json",
+      },
+    }),
+    timeoutMs,
+    fetchImpl,
+  });
+  if (!resp.ok) {
+    throw new Error(`خطای Gemini API (${resp.status}): ${resp.text.slice(0, 260)}`);
   }
+  const data = JSON.parse(resp.text);
+  const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("\n") || "";
+  return extractJsonFromLlmReply(reply);
 }
 
-async function callDongiMultimodalBatch(config, batchFiles, previousItemHint, { fetchImpl = fetch } = {}) {
+async function callDongiMultimodalBatch(config, batchFiles, previousItemHint, { fetchImpl = null } = {}) {
   const userContent = [
     {
       type: "text",
@@ -261,27 +251,28 @@ async function callDongiMultimodalBatch(config, batchFiles, previousItemHint, { 
       { role: "system", content: SINGLE_STEP_SYSTEM_PROMPT },
       { role: "user", content: userContent },
     ],
-    { maxTokens: 3200, timeoutMs: 120000, fetchImpl },
+    { maxTokens: 3600, timeoutMs: 120000, fetchImpl },
   );
   return extractJsonFromLlmReply(reply);
 }
 
-export async function testProviderConnection(config, { fetchImpl = fetch } = {}) {
+export async function testProviderConnection(config, { fetchImpl = null } = {}) {
   if (config.provider === "gemini_direct") {
     if (!config.geminiApiKey) return { ok: false, message: "کلید Gemini API وارد نشده است." };
     const model = config.geminiModel || "gemini-2.5-flash";
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`;
-    const resp = await fetchImpl(url, {
+    const resp = await httpRequest(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: "فقط کلمه OK را برگردان." }] }],
         generationConfig: { maxOutputTokens: 16, temperature: 0 },
       }),
+      timeoutMs: 20000,
+      fetchImpl,
     });
     if (!resp.ok) {
-      const txt = await resp.text();
-      return { ok: false, message: `خطای اتصال به Gemini (${resp.status}): ${txt.slice(0, 180)}` };
+      return { ok: false, message: `خطای اتصال به Gemini (${resp.status}): ${resp.text.slice(0, 180)}` };
     }
     return { ok: true, message: `اتصال مستقیم به مدل ${model} با موفقیت برقرار شد.` };
   }
@@ -290,7 +281,7 @@ export async function testProviderConnection(config, { fetchImpl = fetch } = {})
     const reply = await callDongiChat(
       config,
       [{ role: "user", content: "فقط کلمه OK را برگردان." }],
-      { maxTokens: 16, timeoutMs: 15000, fetchImpl },
+      { maxTokens: 16, timeoutMs: 20000, fetchImpl },
     );
     return {
       ok: true,
@@ -301,17 +292,13 @@ export async function testProviderConnection(config, { fetchImpl = fetch } = {})
   }
 }
 
-/**
- * Orchestrates batch processing of voice files via DongiGPT (multimodal or STT+Chat) or direct Gemini.
- * Reports step progress via onProgress({ completed, total, message }).
- */
-export async function processVoiceBatch(voiceFiles, config, { onProgress, fetchImpl = fetch } = {}) {
+export async function processVoiceBatch(voiceFiles, config, { onProgress, fetchImpl = null } = {}) {
   if (!voiceFiles.length) throw new Error("هیچ فایل صوتی برای پردازش انتخاب نشده است.");
 
   const transcriptsByFile = new Map();
   const rawItems = [];
   const provider = config.provider || "dongi_multimodal";
-  const batchSize = Math.max(1, Math.min(20, Number(config.batchSize) || 8));
+  const batchSize = Math.max(1, Math.min(20, Number(config.batchSize) || 6));
 
   if (provider === "dongi_stt_chat") {
     const orderedTranscripts = [];
@@ -350,7 +337,7 @@ export async function processVoiceBatch(voiceFiles, config, { onProgress, fetchI
         { role: "system", content: CONSOLIDATE_TEXT_PROMPT },
         { role: "user", content: userText },
       ],
-      { maxTokens: 3200, timeoutMs: 90000, fetchImpl },
+      { maxTokens: 3600, timeoutMs: 120000, fetchImpl },
     );
     const parsed = extractJsonFromLlmReply(reply);
     for (const item of parsed.items || []) {

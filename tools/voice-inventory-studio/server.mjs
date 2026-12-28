@@ -19,9 +19,19 @@ import { buildMarkdownAuditReport, normalizeAndMergeItems, validateInventoryRow 
 import { buildTanzimCsvString, exportTanzimXlsxBytes, parseTanzimXlsxBuffer } from "./lib/xlsx-exporter.mjs";
 
 const execFileAsync = promisify(execFile);
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DEFAULT_REPO_ROOT = path.resolve(__dirname, "..", "..");
+
+function resolveModuleDir() {
+  try {
+    if (typeof __dirname === "string") return __dirname;
+    if (import.meta?.url) return path.dirname(fileURLToPath(import.meta.url));
+  } catch {
+    // Fallback when running as a Single Executable Application
+  }
+  return path.dirname(process.execPath);
+}
+
+const MODULE_DIR = resolveModuleDir();
+const DEFAULT_REPO_ROOT = path.resolve(MODULE_DIR, "..", "..");
 
 const STATIC_MIME = {
   ".html": "text/html; charset=utf-8",
@@ -110,7 +120,8 @@ function summarizeVoice(v) {
 export function createVoiceStudioServer({
   repoRoot = DEFAULT_REPO_ROOT,
   configPath,
-  fetchImpl = fetch,
+  fetchImpl = null,
+  embeddedAssets = null,
 } = {}) {
   const voices = new Map();
   const jobs = new Map();
@@ -153,8 +164,23 @@ export function createVoiceStudioServer({
       const urlObj = new URL(req.url || "/", "http://127.0.0.1");
       const pathname = urlObj.pathname;
 
-      // Static UI & local Vazirmatn font
+      // Static UI & local Vazirmatn font (supports embedded SEA assets OR disk files)
       if (req.method === "GET" && (pathname === "/" || pathname.startsWith("/ui/") || pathname === "/fonts/Vazirmatn-Variable.woff2")) {
+        const assetKey = pathname === "/" ? "/ui/index.html" : pathname;
+        const assetsMap = embeddedAssets || globalThis.__TANZIM_VOICE_ASSETS__;
+        if (assetsMap && assetsMap[assetKey]) {
+          const buf = Buffer.isBuffer(assetsMap[assetKey])
+            ? assetsMap[assetKey]
+            : Buffer.from(assetsMap[assetKey], "base64");
+          const ext = path.extname(assetKey).toLowerCase();
+          res.writeHead(200, {
+            "Content-Type": STATIC_MIME[ext] || "application/octet-stream",
+            "Content-Length": buf.length,
+          });
+          res.end(buf);
+          return;
+        }
+
         let filePath;
         if (pathname === "/fonts/Vazirmatn-Variable.woff2") {
           filePath = path.join(repoRoot, "public", "fonts", "vazirmatn", "Vazirmatn-Variable.woff2");
@@ -166,8 +192,8 @@ export function createVoiceStudioServer({
         } else {
           const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/ui\//, "");
           const safe = path.normalize(rel).replace(/^(\.\.[/\\])+/, "");
-          filePath = path.join(__dirname, "ui", safe);
-          if (!filePath.startsWith(path.join(__dirname, "ui")) || !fs.existsSync(filePath)) {
+          filePath = path.join(MODULE_DIR, "ui", safe);
+          if (!filePath.startsWith(path.join(MODULE_DIR, "ui")) || !fs.existsSync(filePath)) {
             res.writeHead(404);
             res.end("Not found");
             return;
@@ -179,22 +205,25 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Bootstrap info
       if (req.method === "GET" && pathname === "/api/bootstrap") {
         const cfg = loadConfig(repoRoot, configPath);
-        const defaultVoicesDir = path.join(repoRoot, "voices");
+        const candidates = [
+          cfg.lastFolder,
+          path.join(repoRoot, "voices"),
+          path.join(path.dirname(process.execPath), "voices"),
+        ].filter(Boolean);
+        const defaultVoicesDir = candidates.find((p) => fs.existsSync(p)) || "";
         sendJson(res, 200, {
           config: redactConfigForClient(cfg),
           ffmpegAvailable: await hasFfmpeg(),
           isWindows: process.platform === "win32",
-          defaultVoicesDir: fs.existsSync(defaultVoicesDir) ? defaultVoicesDir : "",
+          defaultVoicesDir,
           activeFolder,
           voices: sortedVoicesList().map(summarizeVoice),
         });
         return;
       }
 
-      // Save settings
       if (req.method === "POST" && pathname === "/api/config") {
         const body = await readJsonBody(req);
         const saved = saveConfig(body, repoRoot, configPath);
@@ -202,7 +231,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Test provider connection
       if (req.method === "POST" && pathname === "/api/test-connection") {
         const body = await readJsonBody(req);
         const current = loadConfig(repoRoot, configPath);
@@ -217,15 +245,13 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Native Windows folder picker
       if (req.method === "POST" && pathname === "/api/dialog/folder") {
         const cfg = loadConfig(repoRoot, configPath);
-        const selected = await pickFolderDialog(activeFolder || cfg.lastFolder || repoRoot);
+        const selected = await pickFolderDialog(activeFolder || cfg.lastFolder || process.cwd());
         sendJson(res, 200, { path: selected });
         return;
       }
 
-      // Load folder of voices
       if (req.method === "POST" && pathname === "/api/voices/load-folder") {
         const { folderPath, append = false } = await readJsonBody(req);
         const scanned = scanAudioFolder(folderPath);
@@ -249,7 +275,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Upload or record voices (base64 payload)
       if (req.method === "POST" && pathname === "/api/voices/upload") {
         const { files = [], append = true } = await readJsonBody(req, 120 * 1024 * 1024);
         if (!append) voices.clear();
@@ -277,7 +302,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Delete a single voice or clear all
       if (req.method === "DELETE" && pathname.startsWith("/api/voices/")) {
         const id = decodeURIComponent(pathname.slice("/api/voices/".length));
         if (id === "all") {
@@ -290,7 +314,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Stream audio for inline HTML5 player
       if (req.method === "GET" && pathname.startsWith("/api/audio/")) {
         const id = decodeURIComponent(pathname.slice("/api/audio/".length));
         const entry = voices.get(id);
@@ -310,7 +333,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Import existing Tanzim .xlsx for viewing/editing
       if (req.method === "POST" && pathname === "/api/import/xlsx") {
         const { dataBase64, filePath } = await readJsonBody(req, 30 * 1024 * 1024);
         let buffer;
@@ -322,12 +344,11 @@ export function createVoiceStudioServer({
           sendJson(res, 400, { error: "فایلی برای خواندن ارسال نشد." });
           return;
         }
-        const items = await parseTanzimXlsxBuffer(buffer, repoRoot);
+        const items = await parseTanzimXlsxBuffer(buffer);
         sendJson(res, 200, { ok: true, items });
         return;
       }
 
-      // Start AI processing job
       if (req.method === "POST" && pathname === "/api/process") {
         const body = await readJsonBody(req);
         const cfg = loadConfig(repoRoot, configPath);
@@ -394,7 +415,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Poll job status
       if (req.method === "GET" && pathname.startsWith("/api/jobs/")) {
         const jobId = decodeURIComponent(pathname.slice("/api/jobs/".length));
         const job = jobs.get(jobId);
@@ -406,7 +426,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Merge duplicates deterministically on demand
       if (req.method === "POST" && pathname === "/api/items/merge") {
         const { items = [], unitPlacement = "description" } = await readJsonBody(req);
         const merged = normalizeAndMergeItems(items, { unitPlacement });
@@ -414,7 +433,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Export Tanzim Excel (download bytes OR save via native Windows SaveFileDialog)
       if (req.method === "POST" && pathname === "/api/export/xlsx") {
         const { items = [], saveWithDialog = false, savePath = "", includeAuditAndCsv = true } = await readJsonBody(req);
         if (!Array.isArray(items) || !items.length) {
@@ -434,11 +452,11 @@ export function createVoiceStudioServer({
           return;
         }
 
-        const xlsxBuf = await exportTanzimXlsxBytes(items, repoRoot);
+        const xlsxBuf = await exportTanzimXlsxBytes(items);
 
         if (saveWithDialog || savePath) {
           const cfg = loadConfig(repoRoot, configPath);
-          const defaultDir = activeFolder || cfg.lastFolder || repoRoot;
+          const defaultDir = activeFolder || cfg.lastFolder || process.cwd();
           const stamp = new Date().toISOString().slice(0, 10);
           const targetPath = savePath || (await saveExcelDialog(`tanzim-voices-${stamp}.xlsx`, defaultDir));
           if (!targetPath) {
@@ -468,7 +486,6 @@ export function createVoiceStudioServer({
         return;
       }
 
-      // Clean shutdown when user clicks close in desktop UI
       if (req.method === "POST" && pathname === "/api/shutdown") {
         sendJson(res, 200, { ok: true });
         setTimeout(() => process.exit(0), 150);
@@ -485,17 +502,17 @@ export function createVoiceStudioServer({
   return server;
 }
 
-// Direct CLI execution: start server and optionally launch native Edge desktop window
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  const noLaunch = process.argv.includes("--no-launch");
+export function startDesktopApp({ embeddedAssets = null, noLaunch = false } = {}) {
   const requestedPort = Number(process.env.VOICE_STUDIO_PORT || 0);
-  const server = createVoiceStudioServer();
+  const server = createVoiceStudioServer({ embeddedAssets });
 
   server.listen(requestedPort, "127.0.0.1", () => {
     const addr = server.address();
     const port = typeof addr === "object" && addr ? addr.port : requestedPort;
     const url = `http://127.0.0.1:${port}/`;
-    console.log(`Tanzim Voice Inventory Studio listening on ${url}`);
+    if (process.stdout?.writable) {
+      console.log(`Tanzim Voice Inventory Studio listening on ${url}`);
+    }
 
     if (!noLaunch && process.platform === "win32") {
       const edgeCandidates = [
@@ -504,7 +521,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       ];
       const edgeExe = edgeCandidates.find((p) => fs.existsSync(p));
       const profileDir = path.join(
-        process.env.LOCALAPPDATA || process.env.TEMP || __dirname,
+        process.env.LOCALAPPDATA || process.env.TEMP || MODULE_DIR,
         "TanzimVoiceStudio",
         "EdgeAppProfile",
       );
@@ -520,7 +537,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
             "--disable-features=TranslateUI",
           ],
           () => {
-            // When the isolated desktop window exits, terminate the local backend cleanly
             server.close(() => process.exit(0));
           },
         );
@@ -530,4 +546,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       }
     }
   });
+  return server;
+}
+
+const isDirectRun = (() => {
+  try {
+    if (globalThis.__TANZIM_VOICE_SEA__) return false;
+    return Boolean(process.argv[1] && import.meta?.url && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+})();
+
+if (isDirectRun) {
+  startDesktopApp({ noLaunch: process.argv.includes("--no-launch") });
 }
