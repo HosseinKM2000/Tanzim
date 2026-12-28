@@ -52,34 +52,43 @@ export function loadDefaultConfig(repoRoot) {
   const rootEnv = repoRoot ? readEnvFile(path.join(repoRoot, ".env")) : {};
   const backendEnv = repoRoot ? readEnvFile(path.join(repoRoot, "backend", ".env")) : {};
   const mergedEnv = { ...backendEnv, ...rootEnv };
+  const templateCfg = repoRoot
+    ? readJsonSafe(path.join(repoRoot, "tools", "voice-inventory-studio", "config.default.json")) || {}
+    : {};
 
   return {
-    provider: "dongi_multimodal", // dongi_multimodal | dongi_stt_chat | gemini_direct
+    provider: templateCfg.provider || "dongi_multimodal",
     dongiChatUrl:
       process.env.DONGI_CHAT_PUBLIC_URL ||
       mergedEnv.DONGI_CHAT_PUBLIC_URL ||
+      templateCfg.dongiChatUrl ||
       "https://api.chat.dongigpt.ir/api/v1/public/chat",
     dongiLocalChatUrl:
       process.env.DONGI_CHAT_URL ||
       mergedEnv.DONGI_CHAT_URL ||
+      templateCfg.dongiLocalChatUrl ||
       "http://127.0.0.1:8031/api/v1/public/chat",
-    useLocalFallback: false,
+    useLocalFallback: Boolean(templateCfg.useLocalFallback),
     dongiSttUrl:
       process.env.DONGI_STT_URL ||
       mergedEnv.DONGI_STT_URL ||
+      templateCfg.dongiSttUrl ||
       "https://api.chat.dongigpt.ir/api/v1/public/transcribe",
     dongiToken: process.env.DONGI_OCR_TOKEN || mergedEnv.DONGI_OCR_TOKEN || "",
     dongiModel:
       process.env.AI_AUDIO_MODEL ||
       process.env.AI_VISION_MODEL ||
       mergedEnv.AI_VISION_MODEL ||
+      templateCfg.dongiModel ||
       "netarz-gemini-3.1-flash-lite",
     geminiApiKey: process.env.GEMINI_API_KEY || mergedEnv.GEMINI_API_KEY || "",
-    geminiModel: process.env.GEMINI_AUDIO_MODEL || "gemini-2.5-flash",
-    industryContext: "لوازم یدکی خودرو (پژو، سمند، پراید، ۲۰۶، XU7P و قطعات مصرفی)",
-    unitPlacement: "description", // description | name_suffix
-    batchSize: 6,
-    convertAudioWithFfmpeg: true,
+    geminiModel: process.env.GEMINI_AUDIO_MODEL || templateCfg.geminiModel || "gemini-2.5-flash",
+    industryContext:
+      templateCfg.industryContext ||
+      "لوازم یدکی خودرو (پژو، سمند، پراید، ۲۰۶، XU7P و قطعات مصرفی)",
+    unitPlacement: templateCfg.unitPlacement || "description",
+    batchSize: Number(templateCfg.batchSize) || 6,
+    convertAudioWithFfmpeg: templateCfg.convertAudioWithFfmpeg !== false,
     lastFolder:
       repoRoot && fs.existsSync(path.join(repoRoot, "voices"))
         ? path.join(repoRoot, "voices")
