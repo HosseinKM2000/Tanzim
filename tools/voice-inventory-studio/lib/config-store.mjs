@@ -13,10 +13,30 @@ export function getConfigPath() {
   return path.join(getConfigDir(), "config.json");
 }
 
+function getPortableConfigPath() {
+  try {
+    const exeDir = path.dirname(process.execPath);
+    const candidate = path.join(exeDir, "config.local.json");
+    return fs.existsSync(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+function readJsonSafe(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    const raw = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 function readEnvFile(filePath) {
   const result = {};
-  if (!fs.existsSync(filePath)) return result;
-  const content = fs.readFileSync(filePath, "utf8");
+  if (!filePath || !fs.existsSync(filePath)) return result;
+  const content = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("#") || !line.includes("=")) continue;
@@ -58,30 +78,26 @@ export function loadDefaultConfig(repoRoot) {
     geminiModel: process.env.GEMINI_AUDIO_MODEL || "gemini-2.5-flash",
     industryContext: "لوازم یدکی خودرو (پژو، سمند، پراید، ۲۰۶، XU7P و قطعات مصرفی)",
     unitPlacement: "description", // description | name_suffix
-    batchSize: 8,
+    batchSize: 6,
     convertAudioWithFfmpeg: true,
-    lastFolder: repoRoot && fs.existsSync(path.join(repoRoot, "voices"))
-      ? path.join(repoRoot, "voices")
-      : "",
+    lastFolder:
+      repoRoot && fs.existsSync(path.join(repoRoot, "voices"))
+        ? path.join(repoRoot, "voices")
+        : "",
   };
 }
 
 export function loadConfig(repoRoot, customConfigPath) {
   const defaults = loadDefaultConfig(repoRoot);
+  const portable = customConfigPath ? null : readJsonSafe(getPortableConfigPath());
   const cfgPath = customConfigPath || getConfigPath();
-  if (!fs.existsSync(cfgPath)) return defaults;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-    return { ...defaults, ...parsed };
-  } catch {
-    return defaults;
-  }
+  const saved = readJsonSafe(cfgPath);
+  return { ...defaults, ...(portable || {}), ...(saved || {}) };
 }
 
 export function saveConfig(nextConfig, repoRoot, customConfigPath) {
   const current = loadConfig(repoRoot, customConfigPath);
   const merged = { ...current, ...nextConfig };
-  // Preserve stored secrets if UI sends masked placeholder
   if (nextConfig.dongiToken === "__KEEP__") merged.dongiToken = current.dongiToken;
   if (nextConfig.geminiApiKey === "__KEEP__") merged.geminiApiKey = current.geminiApiKey;
 
