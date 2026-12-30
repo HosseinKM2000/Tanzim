@@ -225,10 +225,6 @@ select[aria-invalid="true"],
     width: 0;
   }
 
-  .app-shell-main > .voice-launcher {
-    position: absolute;
-  }
-
   .app-shell-frame > .app-bottom-navigation {
     display: none !important;
   }
@@ -9221,13 +9217,21 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 .device-lock-modal[open] { inset: 0; max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; padding: 1rem; border: 0; color: var(--gray-12); background: var(--color-background, Canvas); }
 .device-lock-modal::backdrop { background: Canvas; }
 
-.voice-launcher { right: max(1rem, env(safe-area-inset-right, 0px)); }
+.voice-launcher {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right, 0px));
+}
 .voice-launcher, .dashboard-support-link {
   bottom: var(--app-content-bottom-inset);
   min-height: 2.85rem;
 }
 html[data-keyboard-open="true"] .voice-launcher { display: none; }
 @media (min-width: 1200px) {
+  /* Follow the main pane throughout the sidebar width transition. */
+  .voice-launcher {
+    position: absolute;
+  }
+
   .voice-launcher, .dashboard-support-link {
     bottom: max(1.15rem, env(safe-area-inset-bottom, 0px));
   }

@@ -233,11 +233,11 @@ test("desktop sidebar collapses smoothly while tablet keeps bottom navigation", 
   const expectLauncherInsideMain = async () => {
     const launcher = page.locator(".voice-launcher");
     await expect(launcher).toBeVisible();
-    const gap = await launcher.evaluate(button =>
-      document.querySelector(".app-shell-main")!.getBoundingClientRect().right -
-      button.getBoundingClientRect().right,
-    );
-    expect(gap).toBeGreaterThan(0);
+    const gap = await launcher.evaluate(button => {
+      const menu = document.querySelector(".app-desktop-sidebar")!.getBoundingClientRect();
+      return menu.left - button.getBoundingClientRect().right;
+    });
+    expect(gap).toBeGreaterThanOrEqual(12);
   };
   await expectLauncherInsideMain();
   const sidebarMotion = await sidebar.evaluate((element) => {
@@ -302,15 +302,22 @@ test("desktop sidebar collapses smoothly while tablet keeps bottom navigation", 
   await sidebar.locator(".desktop-sidebar-brand").click();
   await expect(sidebar).toHaveAttribute("data-collapsed", "false");
   await expect(toggle).toBeVisible();
+  await expectLauncherInsideMain();
   await toggle.click();
   await expect(sidebar).toHaveAttribute("data-collapsed", "true");
 
   await page.reload();
   await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+  await expectLauncherInsideMain();
   await expect(sidebar.locator('.desktop-sidebar-link[href="/dashboard"]')).toHaveAttribute("title", "داشبورد");
 
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(sidebar).toBeHidden();
+  await expect(page.locator(".voice-launcher")).toHaveCSS("position", "fixed");
+  await page.setViewportSize({ width: 1200, height: 768 });
+  await expect(sidebar).toBeVisible();
+  await expectLauncherInsideMain();
+  await page.setViewportSize({ width: 1024, height: 768 });
   await expect(page.locator(".app-bottom-navigation")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
