@@ -121,10 +121,17 @@ public class MainActivity extends AppCompatActivity {
             filePathCallback = null;
         });
 
-    private final ActivityResultLauncher<String> cameraPermissionLauncher =
-        registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+    private final ActivityResultLauncher<String[]> webPermissionsLauncher =
+        registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), results -> {
             if (pendingWebPermissionRequest != null) {
-                if (granted) {
+                boolean allGranted = !results.isEmpty();
+                for (Boolean granted : results.values()) {
+                    if (granted == null || !granted) {
+                        allGranted = false;
+                        break;
+                    }
+                }
+                if (allGranted) {
                     pendingWebPermissionRequest.grant(pendingWebPermissionRequest.getResources());
                 } else {
                     pendingWebPermissionRequest.deny();
@@ -331,19 +338,26 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 mainHandler.post(() -> {
+                    java.util.List<String> missingPermissions = new java.util.ArrayList<>();
                     for (String res : request.getResources()) {
                         if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
                             if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
-                                    == PackageManager.PERMISSION_GRANTED) {
-                                request.grant(request.getResources());
-                            } else {
-                                pendingWebPermissionRequest = request;
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                                    != PackageManager.PERMISSION_GRANTED) {
+                                missingPermissions.add(Manifest.permission.CAMERA);
                             }
-                            return;
+                        } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                            if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                                    != PackageManager.PERMISSION_GRANTED) {
+                                missingPermissions.add(Manifest.permission.RECORD_AUDIO);
+                            }
                         }
                     }
-                    request.grant(request.getResources());
+                    if (missingPermissions.isEmpty()) {
+                        request.grant(request.getResources());
+                    } else {
+                        pendingWebPermissionRequest = request;
+                        webPermissionsLauncher.launch(missingPermissions.toArray(new String[0]));
+                    }
                 });
             }
 
