@@ -52,6 +52,7 @@ vi.mock("@/shared/lib/diagnostics/diagnostic-buffer", () => ({
   recordDiagnostic: vi.fn(),
 }));
 
+import { preferenceKey, savePreference } from "@/shared/lib/infrastructure/sync/sync-preference";
 import { registerSyncHandler, syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 
 function item(entity: string): SyncQueueItem {
@@ -65,6 +66,7 @@ function item(entity: string): SyncQueueItem {
 describe("synchronization orchestration", () => {
   beforeEach(() => {
     Object.values(mocks).forEach((mock) => mock.mockReset());
+    localStorage.clear();
     mocks.isOffline.mockReturnValue(false);
     mocks.isOnline.mockReturnValue(true);
     mocks.isAuthenticated.mockReturnValue(true);
@@ -77,6 +79,58 @@ describe("synchronization orchestration", () => {
     mocks.removeIfUnchanged.mockResolvedValue(true);
     mocks.getAll.mockResolvedValue([]);
     mocks.getStatus.mockReturnValue({ lastSyncedAt: null });
+  });
+
+  it("keeps all automatic triggers local until manual send without resetting rejections", async () => {
+    savePreference(preferenceKey()!, "manual");
+    mocks.getDue.mockResolvedValue([]);
+    await syncService.sync();
+    await syncService.syncWithinOutboxLock();
+    expect(mocks.getDue).not.toHaveBeenCalled();
+    expect(mocks.processMediaDue).not.toHaveBeenCalled();
+    await syncService.retry();
+    expect(mocks.getDue).toHaveBeenCalledWith(expect.any(Number), true);
+    expect(mocks.resetFailures).not.toHaveBeenCalled();
+    await syncService.sync();
+    expect(mocks.getDue).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the deadline across reloads, offline attempts and duplicate triggers", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      savePreference(preferenceKey()!, 5);
+      mocks.getDue.mockResolvedValue([]);
+      await syncService.sync();
+      expect(mocks.getDue).not.toHaveBeenCalled();
+      clock.mockReturnValue(301000);
+      mocks.isOffline.mockReturnValue(true);
+      await syncService.sync();
+      expect(mocks.getDue).not.toHaveBeenCalled();
+      mocks.isOffline.mockReturnValue(false);
+      await syncService.sync();
+      await syncService.sync();
+      expect(mocks.getDue).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("isolates delivery by actor and store and preserves required team confirmation", async () => {
+    savePreference(preferenceKey()!, "manual");
+    mocks.getDue.mockResolvedValue([]);
+    for (const user of [{ id: 1, store_id: 2 }, { id: 2, store_id: 1 }, { id: 1, store_id: 1, store_operating_mode: "team" }]) {
+      mocks.user.mockReturnValue(user);
+      await syncService.sync();
+    }
+    expect(mocks.getDue).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not bypass restore pause or entitlement when sending manually", async () => {
+    savePreference(preferenceKey()!, "manual");
+    syncService.pause();
+    await syncService.retry();
+    syncService.resume();
+    mocks.canUse.mockReturnValue(false);
+    await syncService.retry();
+    expect(mocks.getDue).not.toHaveBeenCalled();
   });
 
   it("leaves queued work untouched while offline", async () => {

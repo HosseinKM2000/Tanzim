@@ -257,7 +257,7 @@ export const queueService = {
     return (await queueStorage.getForEntity(entity, entityId)).length > 0;
   },
 
-  async getDue(now = Date.now()) {
+  async getDue(now = Date.now(), retryNow = false) {
     const items = await queueStorage.getAll();
     const heads = new Map<string, SyncQueueItem>();
     for (const item of items) {
@@ -271,7 +271,7 @@ export const queueService = {
           item.status === "retryable_error" ||
           (item.status === "in_flight" && item.nextAttemptAt <= now)) &&
         item.retryCount < MAX_RETRIES &&
-        item.nextAttemptAt <= now,
+        (item.nextAttemptAt <= now || (retryNow && item.status === "retryable_error")),
     );
   },
 

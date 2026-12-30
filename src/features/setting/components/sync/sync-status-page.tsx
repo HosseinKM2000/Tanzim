@@ -1,3 +1,4 @@
+import { SyncDelivery } from "./sync-delivery";
 import { getSyncIndicator, SyncStateIcon, syncDiagnosticCode, syncErrorMessage } from "@/features/app/layout/connection-status";
 import { Button } from "@/shared/ui/button/button";
 import type { SyncQueueItem } from "@/shared/lib/infrastructure/storage/types";
@@ -253,6 +254,8 @@ export function SyncStatusPage() {
           <Box><Text size="1" color="gray">آخرین همگام‌سازی</Text><Text as="div" weight="bold" mt="1">{formatTime(status.lastSyncedAt)}</Text></Box>
         </Grid>
       </section>
+
+      <SyncDelivery />
 
       {status.error && (
         <Callout.Root color="red" mt="5" role="alert">

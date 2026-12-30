@@ -17,6 +17,7 @@ import { mediaOperationBlocked, mediaTransferService } from "../media/media-tran
 import { recordDiagnostic } from "@/shared/lib/diagnostics/diagnostic-buffer";
 import { logAppOperation } from "@/shared/lib/diagnostics/remote-logger";
 import { summarizeOutbox } from "./outbox-diagnostics";
+import { isDue, preferenceKey, readPreference, savePreference } from "./sync-preference";
 import { fetchRecordedOperationResult } from "./sync-operation-resolution";
 
 export type SyncHandlerResult = {
@@ -209,7 +210,7 @@ async function processGroup(entity: string, items: SyncQueueItem[]) {
   }
 }
 
-async function runSync() {
+async function runSync(manual = false) {
   if (syncService.isPaused()) {
     syncStatusStore.set({ state: "idle", pending: await queueService.count(), error: "SYNC_PAUSED_FOR_RESTORE" });
     return;
@@ -219,6 +220,12 @@ async function runSync() {
     return;
   }
 
+  const account = captureSyncAccountContext();
+  const key = preferenceKey();
+  if (!manual && !isDue(readPreference(key))) {
+    await syncService.refreshPending();
+    return;
+  }
   if (!accessState.canAccess()) {
     syncStatusStore.set({
       state: "failed",
@@ -247,6 +254,16 @@ async function runSync() {
   }
 
   const pendingAtStart = await queueService.count();
+  assertSyncAccountCurrent(account);
+  const preference = readPreference(key);
+  if (syncService.isPaused() || key !== preferenceKey() || (!manual && !isDue(preference))) return;
+  if (key && typeof preference.mode === "number") savePreference(key, preference.mode);
+  // A mode change stops the next batch without abandoning in-flight acknowledgements.
+  const canContinue = () => {
+    assertSyncAccountCurrent(account);
+    return !syncService.isPaused() && key === preferenceKey() &&
+      (manual || readPreference(key).mode === preference.mode);
+  };
   syncStatusStore.set({ state: "syncing", pending: pendingAtStart, error: null });
 
   let changed = false;
@@ -261,12 +278,13 @@ async function runSync() {
   // replay or persist a terminal current-policy rejection. Holding it locally
   // until a later renewal would silently replay stale intent under a new
   // commercial state.
-  while (networkService.isOnline()) {
+  while (networkService.isOnline() && canContinue()) {
     // Binary transfer has its own retry lifecycle. Its failure never prevents
     // unrelated operational records from draining.
     await mediaTransferService.processDue().catch(() => undefined);
     await mediaTransferService.recoverBlockedOperations?.().catch(() => undefined);
-    const items = (await queueService.getDue()).filter(
+    if (!canContinue()) break;
+    const items = (await queueService.getDue(Date.now(), manual)).filter(
       (item) => !attemptedThisRun.has(item.operationId),
     );
     if (items.length === 0) break;
@@ -287,6 +305,7 @@ async function runSync() {
     );
     for (const [entity, group] of orderedGroups) {
       for (let offset = 0; offset < group.length; offset += BATCH_SIZE) {
+        if (!canContinue()) break;
         const batch = group.slice(offset, offset + BATCH_SIZE);
         claimedThisRun += batch.length;
         groupsProcessed += 1;
@@ -299,7 +318,7 @@ async function runSync() {
     }
   }
 
-  if (networkService.isOnline()) {
+  if (networkService.isOnline() && canContinue()) {
     for (const handler of inboundHandlers.values()) {
       try {
         await handler();
@@ -311,7 +330,12 @@ async function runSync() {
     }
   }
 
+  assertSyncAccountCurrent(account);
   const queued = await queueService.getAll();
+  if (!canContinue()) {
+    syncStatusStore.set({ state: "idle", pending: queued.length });
+    return;
+  }
   const outbox = summarizeOutbox(queued);
   const terminal = queued.find(
     (item) => item.status === "fatal_error" || item.status === "dead_letter",
@@ -448,15 +472,23 @@ export const syncService = {
     return localStorage.getItem(`tanzim:${userId}:sync-paused`) != null;
   },
 
-  async sync() {
+  async sync(manual = false) {
+    const requestedBy = accessState.user()?.id ? captureSyncAccountContext() : null;
+    if (manual && !requestedBy) return;
+    const execute = async () => {
+      if (requestedBy && !isSyncAccountCurrent(requestedBy)) return;
+      await runSync(manual);
+    };
     const coordinatedRun = async () => {
-      if (!navigator.locks) return runSync();
+      if (!navigator.locks) return execute();
+      if (manual) return navigator.locks.request("tanzim-outbox-sync", execute);
       await navigator.locks.request(
         "tanzim-outbox-sync",
         { ifAvailable: true },
-        async (lock) => { if (lock) await runSync(); },
+        async (lock) => { if (lock) await execute(); },
       );
     };
+    if (manual && running) await running;
     return startSync(coordinatedRun);
   },
 
@@ -470,8 +502,8 @@ export const syncService = {
   },
 
   async retry() {
-    await queueService.resetFailures();
-    return this.sync();
+    // Only bypass retryable backoff. Never resurrect terminal/rejected work.
+    return this.sync(true);
   },
 
   async resolveAccessDeniedOutcome(item: SyncQueueItem) {
