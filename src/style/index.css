@@ -2260,13 +2260,12 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 .sync-edit-progress {
   color: var(--amber-11);
   stroke-dashoffset: 100;
-  animation: sync-edit-progress 500ms linear;
+  animation: sync-edit-progress 900ms ease-in-out;
 }
 
 @keyframes sync-edit-progress {
-  0% { stroke-dashoffset: 100; }
-  70% { stroke-dashoffset: 0; opacity: 1; }
-  100% { stroke-dashoffset: 0; opacity: 0; }
+  0%, 100% { stroke-dashoffset: 100; }
+  55% { stroke-dashoffset: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
