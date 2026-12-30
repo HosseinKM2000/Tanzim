@@ -8,6 +8,7 @@ const state = {
   activeVoiceId: null,
   highlightedVoiceName: null,
   processing: false,
+  pickingFolder: false,
   recording: false,
   mediaRecorder: null,
   recordedChunks: [],
@@ -49,11 +50,18 @@ function hideBanner() {
   $("statusBanner").classList.add("hidden");
 }
 
+const studioWindow = new EventSource("/api/window");
+
 async function api(url, options = {}) {
-  const resp = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
+  let resp;
+  try {
+    resp = await fetch(url, {
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+    });
+  } catch {
+    throw new Error('ارتباط با برنامه روی ویندوز قطع شده است. فایل اجرایی را دوباره باز کنید و از پنجره جدید استفاده کنید.');
+  }
   const ct = resp.headers.get("content-type") || "";
   if (ct.includes("application/json")) {
     const data = await resp.json();
@@ -124,7 +132,7 @@ function renderVoices() {
         <p class="empty-desc">پشتیبانی از OGG، M4A، MP3، WAV و ضبط مستقیم میکروفون</p>
         <button id="btnEmptyPickFolder" class="btn btn-secondary btn-sm" type="button">انتخاب پوشه از ویندوز</button>
       </div>`;
-    $("btnEmptyPickFolder")?.addEventListener("click", handlePickFolder);
+    $("btnEmptyPickFolder")?.addEventListener("click", () => $("btnPickFolder").click());
     $("playerDock").classList.add("hidden");
     return;
   }
@@ -302,18 +310,36 @@ async function loadFolder(folderPath) {
     state.voices = res.voices;
     state.activeVoiceId = null;
     renderVoices();
-    showBanner(`${faNum(res.voices.length)} فایل صوتی از پوشه بارگذاری شد.`);
+    if (res.voices.length) {
+      showBanner(`${faNum(res.voices.length)} فایل صوتی از پوشه (و زیرپوشه‌ها) بارگذاری شد.`);
+    } else {
+      showBanner(
+        "در پوشه انتخاب‌شده هیچ فایل صوتی پشتیبانی‌شده‌ای پیدا نشد. فرمت‌های قابل قبول: OGG، OPUS، MP3، WAV، M4A، AAC، WEBM، FLAC",
+        { tone: "warn" },
+      );
+    }
   } catch (err) {
     showBanner(err.message, { tone: "error" });
   }
 }
 
 async function handlePickFolder() {
+  if (state.pickingFolder) return;
+  state.pickingFolder = true;
+  showBanner("پنجره انتخاب پوشه در ویندوز باز شد؛ پوشه حاوی وویس‌ها را انتخاب کنید...");
   try {
     const res = await api("/api/dialog/folder", { method: "POST", body: "{}" });
-    if (res.path) await loadFolder(res.path);
+    if (res.busy) return;
+    if (!res.path) {
+      hideBanner();
+      return;
+    }
+    showBanner("در حال خواندن فایل‌های صوتی پوشه...");
+    await loadFolder(res.path);
   } catch (err) {
     showBanner(err.message, { tone: "error" });
+  } finally {
+    state.pickingFolder = false;
   }
 }
 
@@ -326,30 +352,87 @@ function fileToBase64(file) {
   });
 }
 
-async function uploadAudioFiles(fileList) {
-  const files = Array.from(fileList || []);
-  if (!files.length) return;
+const AUDIO_FILE_RE = /\.(ogg|opus|mp3|wav|m4a|aac|webm|flac)$/i;
+const UPLOAD_CHUNK_BYTES = 25 * 1024 * 1024;
+
+async function uploadAudioFiles(fileList, { sourceKind = "upload" } = {}) {
+  const files = Array.from(fileList || []).filter((f) => AUDIO_FILE_RE.test(f.name || ""));
+  if (!files.length) {
+    showBanner("فایل صوتی پشتیبانی‌شده‌ای انتخاب نشد. فرمت‌های قابل قبول: OGG، OPUS، MP3، WAV، M4A، AAC، WEBM، FLAC", {
+      tone: "warn",
+    });
+    return;
+  }
   showBanner(`در حال افزودن ${faNum(files.length)} فایل صوتی...`);
   try {
-    const payload = [];
+    let addedTotal = 0;
+    let payload = [];
+    let chunkBytes = 0;
+
+    const flushChunk = async () => {
+      if (!payload.length) return;
+      const res = await api("/api/voices/upload", {
+        method: "POST",
+        body: JSON.stringify({ files: payload, append: sourceKind !== "folder" || addedTotal > 0 }),
+      });
+      if (sourceKind === "folder") state.activeFolder = files[0].webkitRelativePath.split("/")[0];
+      addedTotal += res.addedCount || 0;
+      state.voices = res.voices;
+      payload = [];
+      chunkBytes = 0;
+      renderVoices();
+    };
+
     for (const f of files) {
+      const dataBase64 = await fileToBase64(f);
       payload.push({
         name: f.name,
         lastModified: f.lastModified,
-        dataBase64: await fileToBase64(f),
-        sourceKind: "upload",
+        dataBase64,
+        sourceKind,
       });
+      chunkBytes += f.size || 0;
+      if (chunkBytes >= UPLOAD_CHUNK_BYTES) await flushChunk();
     }
-    const res = await api("/api/voices/upload", {
-      method: "POST",
-      body: JSON.stringify({ files: payload, append: true }),
-    });
-    state.voices = res.voices;
-    renderVoices();
-    showBanner(`${faNum(res.addedCount)} فایل صوتی به صف اضافه شد.`);
+    await flushChunk();
+
+    if (addedTotal) {
+      showBanner(`${faNum(addedTotal)} فایل صوتی به صف اضافه شد.`);
+    } else {
+      showBanner("هیچ فایل صوتی جدیدی اضافه نشد.", { tone: "warn" });
+    }
   } catch (err) {
     showBanner(err.message, { tone: "error" });
   }
+}
+
+async function collectDroppedAudioFiles(dataTransfer) {
+  const items = Array.from(dataTransfer?.items || []);
+  const entries = items
+    .map((item) => (typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null))
+    .filter(Boolean);
+  if (!entries.length) {
+    return Array.from(dataTransfer?.files || []).filter((f) => AUDIO_FILE_RE.test(f.name || ""));
+  }
+
+  const out = [];
+  const readEntry = async (entry) => {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      if (AUDIO_FILE_RE.test(file.name || "")) out.push(file);
+      return;
+    }
+    if (entry.isDirectory) {
+      const reader = entry.createReader();
+      while (true) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const child of batch) await readEntry(child);
+      }
+    }
+  };
+  for (const entry of entries) await readEntry(entry);
+  return out;
 }
 
 async function handleToggleRecording() {
@@ -469,7 +552,7 @@ async function handleExportXlsx() {
           includeAuditAndCsv,
         }),
       });
-      if (res.cancelled) return;
+      if (res.cancelled || res.busy) return;
       showBanner(`فایل اکسل آماده ورود به تنظیم ذخیره شد: ${res.savedPath}`);
     } else {
       const resp = await api("/api/export/xlsx", {
@@ -560,7 +643,15 @@ async function init() {
   renderGrid();
 
   // Bind command bar actions
-  $("btnPickFolder").addEventListener("click", handlePickFolder);
+  $("btnPickFolder").addEventListener("click", () => {
+    if ("webkitdirectory" in $("folderInput")) $("folderInput").click();
+    else handlePickFolder();
+  });
+  $("folderInput").addEventListener("change", (event) => {
+    const files = Array.from(event.target.files);
+    event.target.value = "";
+    if (files.length) uploadAudioFiles(files, { sourceKind: "folder" });
+  });
   $("btnAddFiles").addEventListener("click", () => $("fileInput").click());
   $("fileInput").addEventListener("change", (e) => {
     uploadAudioFiles(e.target.files);
@@ -654,8 +745,17 @@ async function init() {
       dropZone.classList.remove("drag-over");
     }),
   );
-  dropZone.addEventListener("drop", (e) => {
-    if (e.dataTransfer?.files?.length) uploadAudioFiles(e.dataTransfer.files);
+  dropZone.addEventListener("drop", async (e) => {
+    try {
+      const dropped = await collectDroppedAudioFiles(e.dataTransfer);
+      if (!dropped.length) {
+        showBanner("در فایل‌ها یا پوشه رهاشده هیچ فایل صوتی پشتیبانی‌شده‌ای پیدا نشد.", { tone: "warn" });
+        return;
+      }
+      uploadAudioFiles(dropped, { sourceKind: "upload" });
+    } catch (err) {
+      showBanner(`خواندن فایل‌های رهاشده ممکن نشد: ${err.message}`, { tone: "error" });
+    }
   });
 
   // Settings Modal
@@ -684,14 +784,20 @@ async function init() {
 
   $("settingsForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const res = await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify(collectSettingsFromForm()),
-    });
-    state.config = res.config;
-    updateProviderBadge();
-    closeSettingsModal();
-    showBanner("تنظیمات ذخیره شد.");
+    try {
+      const res = await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify(collectSettingsFromForm()),
+      });
+      state.config = res.config;
+      updateProviderBadge();
+      closeSettingsModal();
+      showBanner("تنظیمات ذخیره شد.");
+    } catch (error) {
+      const box = $("testResultBox");
+      box.className = "test-result err";
+      box.textContent = error.message;
+    }
   });
 }
 

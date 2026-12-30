@@ -19,6 +19,26 @@ test("extractVoiceTimestampSortKey sorts WhatsApp/Telegram voice names chronolog
   assert.ok(a < b);
 });
 
+test("scanAudioFolder finds supported audio files recursively and ignores other files", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tanzim-vs-scan-"));
+  try {
+    fs.mkdirSync(path.join(tmpDir, "export", "voice_messages"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, "VOICE_20261203_162132_631.ogg"), Buffer.from("a"));
+    fs.writeFileSync(path.join(tmpDir, "export", "note.mp3"), Buffer.from("b"));
+    fs.writeFileSync(path.join(tmpDir, "export", "voice_messages", "PTT-20261203-WA0001.opus"), Buffer.from("c"));
+    fs.writeFileSync(path.join(tmpDir, "export", "readme.txt"), "ignore me");
+    fs.writeFileSync(path.join(tmpDir, ".hidden.ogg"), Buffer.from("d"));
+
+    const files = scanAudioFolder(tmpDir);
+    assert.deepEqual(
+      files.map((f) => f.name).sort(),
+      ["PTT-20261203-WA0001.opus", "VOICE_20261203_162132_631.ogg", "note.mp3"],
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test("normalizeAndMergeItems merges duplicate Persian names and normalizes Arabic glyphs", () => {
   const merged = normalizeAndMergeItems([
     { name: "اورينگ ترموستات پژو", quantity: "۵", unit: "بسته", sources: ["v1.ogg"] },
