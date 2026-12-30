@@ -52,14 +52,16 @@ def ingest_client_logs(
         try:
             from ..models import User
             from ..security import decode_access_token
+            from ..services.store_service import membership_for_store_context
 
             token_data = decode_access_token(auth_header.split(" ", 1)[1].strip())
-            sub = token_data.get("sub") if isinstance(token_data, dict) else None
-            if sub:
+            sub = token_data.get("sub") if isinstance(token_data, dict) else token_data
+            if sub and str(sub).isdigit():
                 u = db.get(User, int(sub))
                 if u is not None:
                     resolved_user_id = u.id
-                    resolved_store_id = u.active_store_id
+                    membership = membership_for_store_context(db, u)
+                    resolved_store_id = membership.store_id if membership is not None else u.active_store_id
         except Exception:
             pass
 

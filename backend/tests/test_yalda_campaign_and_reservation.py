@@ -24,9 +24,14 @@ def _setup_store_owner(tag: str) -> tuple[TestClient, dict[str, str], dict]:
     with SessionLocal() as db:
         seed_default_plans(db)
         ensure_system_admin(db)
-        for plan_id in ("personal", "pro", "vip"):
+        for plan_id, price_minor in (
+            ("personal", 3_500_000),
+            ("pro", 6_000_000),
+            ("vip", 10_000_000),
+        ):
             plan = db.get(SubscriptionPlan, plan_id)
             assert plan is not None
+            plan.price_minor = price_minor
             plan.is_offer_available = True
         db.commit()
 
@@ -94,11 +99,11 @@ def test_existing_subscriber_gets_yalda_discount_and_stacked_reservation():
         assert plans_res.status_code == 200
         by_id = {p["id"]: p for p in plans_res.json()}
         assert by_id["personal"]["campaign_discount_percent"] == 68
-        assert by_id["personal"]["campaign_price_toman"] == 318_400
+        assert by_id["personal"]["campaign_price_toman"] == 112_000
         assert by_id["pro"]["campaign_discount_percent"] == 62
-        assert by_id["pro"]["campaign_price_toman"] == 946_200
+        assert by_id["pro"]["campaign_price_toman"] == 228_000
         assert by_id["vip"]["campaign_discount_percent"] == 62
-        assert by_id["vip"]["campaign_price_toman"] == 1_881_000
+        assert by_id["vip"]["campaign_price_toman"] == 380_000
 
         # First Yalda purchase (different plan: personal while on pro!) must be reserved after base_expiry.
         dp1 = f"dp-yalda-1-{uuid.uuid4().hex[:8]}"
@@ -111,7 +116,7 @@ def test_existing_subscriber_gets_yalda_discount_and_stacked_reservation():
         ):
             co1 = client.post("/api/plans/personal/checkout", headers=headers)
             assert co1.status_code == 200, co1.text
-            assert co1.json()["amount_toman"] == 318_400
+            assert co1.json()["amount_toman"] == 112_000
 
             v1 = client.post("/api/plans/payments/verify", headers=headers, json={"dp_id": dp1})
             assert v1.status_code == 200, v1.text
@@ -130,7 +135,7 @@ def test_existing_subscriber_gets_yalda_discount_and_stacked_reservation():
         ):
             co2 = client.post("/api/plans/vip/checkout", headers=headers)
             assert co2.status_code == 200, co2.text
-            assert co2.json()["amount_toman"] == 1_881_000
+            assert co2.json()["amount_toman"] == 380_000
 
             v2 = client.post("/api/plans/payments/verify", headers=headers, json={"dp_id": dp2})
             assert v2.status_code == 200, v2.text
@@ -162,4 +167,4 @@ def test_existing_subscriber_gets_yalda_discount_and_stacked_reservation():
         assert abs((grants[0].starts_at.replace(tzinfo=timezone.utc) - base_expiry).total_seconds()) < 2
         assert abs((grants[1].starts_at.replace(tzinfo=timezone.utc) - grants[0].ends_at.replace(tzinfo=timezone.utc)).total_seconds()) < 2
         payments = list(db.scalars(select(SubscriptionPayment).where(SubscriptionPayment.store_id == store.id)))
-        assert {p.amount_toman for p in payments} == {318_400, 1_881_000}
+        assert {p.amount_toman for p in payments} == {112_000, 380_000}

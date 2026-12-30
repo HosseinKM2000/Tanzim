@@ -1,12 +1,14 @@
 import csv
 import io
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload, selectinload
 
 from ..deps import CurrentUser, DbSession, require_capability
+from ..services.activity_log_formatter import log_operational_event
+from ..services.central_logger_service import format_fa_number
 from ..services.store_authorization import StorePermission, require_store_permission, effective_permissions, project_inventory_item
 from ..services.store_service import active_store_context
 from ..models import InventoryItem, InventoryTransaction
@@ -22,6 +24,7 @@ router = APIRouter(prefix="/export", tags=["export"])
 # =========================
 @router.get("/inventory/json", response_model=list[InventoryOut])
 def export_inventory_json(
+    request: Request,
     current_user: CurrentUser,
     db: DbSession,
 ):
@@ -34,8 +37,14 @@ def export_inventory_json(
             InventoryItem.deleted_at.is_(None),
         ).order_by(InventoryItem.created_at.desc(), InventoryItem.id.desc())
     ).all()
+    projected = [project_inventory_item(db, current_user, item) for item in items]
+    log_operational_event(
+        db, current_user, event_type="inventory", title="📤 دریافت خروجی JSON انبار",
+        extra_fields={"📦 تعداد کالا": f"{format_fa_number(len(projected))} کالا"},
+        path="/api/export/inventory/json", request=request,
+    )
 
-    return [project_inventory_item(db, current_user, item) for item in items]
+    return projected
 
 
 # =========================
@@ -43,6 +52,7 @@ def export_inventory_json(
 # =========================
 @router.get("/inventory/csv")
 def export_inventory_csv(
+    request: Request,
     current_user: CurrentUser,
     db: DbSession,
 ):
@@ -105,6 +115,11 @@ def export_inventory_csv(
         ])
 
     output.seek(0)
+    log_operational_event(
+        db, current_user, event_type="inventory", title="📤 دریافت خروجی CSV/اکسل انبار",
+        extra_fields={"📦 تعداد کالا": f"{format_fa_number(len(items))} کالا"},
+        path="/api/export/inventory/csv", request=request,
+    )
 
     return StreamingResponse(
         output,
@@ -156,6 +171,11 @@ def export_transactions_csv(
         ])
 
     output.seek(0)
+    log_operational_event(
+        db, current_user, event_type="inventory", title="📤 دریافت خروجی CSV/اکسل انبار",
+        extra_fields={"📦 تعداد کالا": f"{format_fa_number(len(items))} کالا"},
+        path="/api/export/inventory/csv", request=request,
+    )
 
     return StreamingResponse(
         output,

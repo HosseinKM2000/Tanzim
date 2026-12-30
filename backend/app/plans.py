@@ -37,8 +37,8 @@ PLAN_CATALOG: dict[str, dict[str, Any]] = {
     },
     "personal": {
         "label": "پلاس",
-        "price_minor": 9_950_000,
-        "first_month_price_minor": 5_550_000,
+        "price_minor": 3_500_000,
+        "first_month_price_minor": 2_500_000,
         "currency": "IRR",
         "duration_days": 30,
         "limits": {"inventory_items": 3000, "catalog_items": 1000, "devices": None, "active_personnel": 0},
@@ -51,8 +51,8 @@ PLAN_CATALOG: dict[str, dict[str, Any]] = {
     },
     "pro": {
         "label": "پرو",
-        "price_minor": 24_900_000,
-        "first_month_price_minor": 18_500_000,
+        "price_minor": 6_000_000,
+        "first_month_price_minor": 4_500_000,
         "currency": "IRR",
         "duration_days": 30,
         "limits": {"inventory_items": 15000, "catalog_items": 5000, "devices": None, "active_personnel": 0},
@@ -65,8 +65,8 @@ PLAN_CATALOG: dict[str, dict[str, Any]] = {
     },
     "vip": {
         "label": "بیزینس",
-        "price_minor": 49_500_000,
-        "first_month_price_minor": 38_500_000,
+        "price_minor": 10_000_000,
+        "first_month_price_minor": 7_900_000,
         "currency": "IRR",
         "duration_days": 30,
         "limits": {"inventory_items": 50000, "catalog_items": 15000, "devices": None, "active_personnel": 9},
@@ -110,6 +110,7 @@ YALDA_CAMPAIGN: dict[str, Any] = {
     "title": "جشنواره ویژه شب یلدا",
     "badge_prefix": "تخفیف یلدا",
     "enabled": True,
+    "starts_at": datetime(2026, 12, 18, 0, 0, 0, tzinfo=timezone.utc),
     "ends_at": datetime(2026, 12, 23, 20, 29, 59, tzinfo=timezone.utc),  # پایان ۲ دی ۱۴۰۵ (۲۳:۵۹:۵۹ تهران)
     "discount_percent_by_plan": {
         "personal": 68,  # پلاس (ماهانه)
@@ -117,6 +118,22 @@ YALDA_CAMPAIGN: dict[str, Any] = {
         "vip": 62,       # بیزینس
     },
 }
+
+SPECIAL_CAMPAIGN: dict[str, Any] = {
+    "id": "special-40-14051009",
+    "title": "تخفیف ویژه ۴۰ درصدی فقط تا پایان امروز",
+    "badge_prefix": "تخفیف ویژه امروز",
+    "enabled": True,
+    "starts_at": datetime(2026, 12, 29, 20, 30, 0, tzinfo=timezone.utc),  # شروع ۹ دی ۱۴۰۵ (۰۰:۰۰:۰۰ تهران)
+    "ends_at": datetime(2026, 12, 30, 20, 29, 59, tzinfo=timezone.utc),   # پایان ۹ دی ۱۴۰۵ (۲۳:۵۹:۵۹ تهران)
+    "discount_percent_by_plan": {
+        "personal": 40,  # پلاس
+        "pro": 40,       # پرو
+        "vip": 40,       # بیزینس
+    },
+}
+
+CAMPAIGNS: tuple[dict[str, Any], ...] = (YALDA_CAMPAIGN, SPECIAL_CAMPAIGN)
 
 
 def annual_offer_for_plan(
@@ -142,15 +159,24 @@ def annual_offer_for_plan(
 
 
 def active_campaign(*, as_of: datetime | None = None) -> dict[str, Any] | None:
-    if not YALDA_CAMPAIGN.get("enabled"):
-        return None
     now = as_of or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    ends_at = YALDA_CAMPAIGN["ends_at"]
-    if now >= ends_at:
-        return None
-    return YALDA_CAMPAIGN
+    for campaign in CAMPAIGNS:
+        if not campaign.get("enabled"):
+            continue
+        starts_at = campaign.get("starts_at")
+        if starts_at is not None:
+            if starts_at.tzinfo is None:
+                starts_at = starts_at.replace(tzinfo=timezone.utc)
+            if now < starts_at:
+                continue
+        ends_at = campaign["ends_at"]
+        if ends_at.tzinfo is None:
+            ends_at = ends_at.replace(tzinfo=timezone.utc)
+        if now < ends_at:
+            return campaign
+    return None
 
 
 def campaign_offer_for_plan(
@@ -171,6 +197,7 @@ def campaign_offer_for_plan(
     return {
         "campaign_id": campaign["id"],
         "campaign_title": campaign["title"],
+        "badge_prefix": campaign.get("badge_prefix", "تخفیف ویژه"),
         "discount_percent": int(percent),
         "discounted_toman": discounted,
         "ends_at": campaign["ends_at"],

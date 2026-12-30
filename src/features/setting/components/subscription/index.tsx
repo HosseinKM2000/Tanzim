@@ -195,7 +195,15 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
   const firstMonthEligible = Boolean(checkoutStatus.data?.first_month_eligible === true && checkoutStatus.data.gateway_ready && user?.is_store_owner);
   const annualFirstPurchaseDiscountPercent =
     checkoutStatus.data?.annual_first_purchase_discount_percent ?? DEFAULT_ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT;
-  const campaignMaxDiscount = campaign ? Math.max(0, ...Object.values(campaign.discounts)) : 0;
+  const campaignDiscountValues = campaign ? Object.values(campaign.discounts).filter((v) => v > 0) : [];
+  const campaignMaxDiscount = campaignDiscountValues.length > 0 ? Math.max(...campaignDiscountValues) : 0;
+  const campaignUniformDiscount =
+    campaignDiscountValues.length > 0 && new Set(campaignDiscountValues).size === 1
+      ? campaignDiscountValues[0]
+      : null;
+  const isYaldaCampaign = campaign?.id?.startsWith("yalda") ?? false;
+  const campaignEmoji = isYaldaCampaign ? "🍉" : "🔥";
+  const campaignBadgePrefix = campaign?.badge_prefix ?? (isYaldaCampaign ? "تخفیف یلدا" : "تخفیف ویژه امروز");
   const customAnnualMaxDiscount = customOffers
     .filter((o) => o.billing_cycle === "annual")
     .reduce((max, o) => Math.max(max, o.discount_percent), 0);
@@ -204,7 +212,8 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
     campaignMaxDiscount,
     firstMonthEligible ? annualFirstPurchaseDiscountPercent : 0,
   ) || null;
-  const annualSwitchPrefixUpTo = customAnnualMaxDiscount > 0 || campaignMaxDiscount > 0;
+  const annualSwitchPrefixUpTo =
+    customAnnualMaxDiscount > 0 || (campaignMaxDiscount > 0 && campaignUniformDiscount == null);
   const faNumber = new Intl.NumberFormat("fa-IR");
   const expired = access.status === "expired";
   const verifying = access.requiresOnlineVerification;
@@ -444,8 +453,16 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
               }}
             >
               <Callout.Text>
-                <strong>🍉 {campaign.title}: ۶۸٪ تخفیف روی پلن ماهانه (پلاس) و ۶۲٪ تخفیف روی بقیه پلن‌ها (پرو و بیزینس)!</strong>
-                {" "}اعتبار جشنواره تا {date(campaign.ends_at)} است.
+                <strong>
+                  {campaignEmoji} {campaign.title}:{" "}
+                  {campaignUniformDiscount != null
+                    ? `${faNumber.format(campaignUniformDiscount)}٪ تخفیف ویژه روی همه طرح‌های ماهانه و سالانه (پلاس، پرو و بیزینس)!`
+                    : `${faNumber.format(campaign.discounts.personal ?? campaignMaxDiscount)}٪ تخفیف روی طرح پلاس و ${faNumber.format(campaign.discounts.pro ?? campaignMaxDiscount)}٪ تخفیف روی طرح‌های پرو و بیزینس!`}
+                </strong>
+                {" "}
+                {campaign.id === "special-40-14051009"
+                  ? `فقط تا پایان امروز (${date(campaign.ends_at)} ساعت ۲۳:۵۹) فرصت دارید.`
+                  : `اعتبار پیشنهاد تا ${date(campaign.ends_at)} است.`}
                 {hasActivePaid
                   ? " اگر همین حالا اشتراک فعال دارید، خرید جدید شما به‌صورت خودکار رزرو شده و بلافاصله پس از پایان اشتراک فعلی فعال می‌شود."
                   : " کاربرانی که قبلاً اشتراک خریده‌اند نیز می‌توانند با همین تخفیف خرید کرده و اشتراک خود را برای پایان دوره فعلی رزرو کنند."}
@@ -510,7 +527,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
           </Box>
           {campaign ? (
             <Badge color="crimson" variant="solid" size="2">
-              🍉 تخفیف ویژه یلدا فعال است
+              {campaignEmoji} {campaignBadgePrefix} فعال است
             </Badge>
           ) : firstMonthEligible ? (
             <Badge color="crimson" variant="soft" size="2">
@@ -725,7 +742,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                           </Badge>
                         ) : hasCampaignDiscount && pricing.discountPercent ? (
                           <Badge color="crimson" variant="solid">
-                            🍉 {fa.format(pricing.discountPercent)}٪ تخفیف یلدا
+                            {campaignEmoji} {fa.format(pricing.discountPercent)}٪ {campaignBadgePrefix}
                           </Badge>
                         ) : hasFirstAnnualDiscount && pricing.discountPercent ? (
                           <Badge color="crimson" variant="solid">
@@ -782,7 +799,7 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                             </Text>
                             {pricing.savingsToman > 0 ? (
                               <Text as="div" size="1" color="green" weight="medium" mt="1">
-                                {fa.format(pricing.savingsToman)} تومان صرفه‌جویی ({hasCustomOffer ? (pricing.customOfferLabel ?? "تخفیف ویژه اختصاصی") : hasFirstAnnualDiscount ? "طرح ویژه اولین اشتراک" : "تخفیف سالانه"})
+                                {fa.format(pricing.savingsToman)} تومان صرفه‌جویی ({hasCustomOffer ? (pricing.customOfferLabel ?? "تخفیف ویژه اختصاصی") : hasCampaignDiscount ? campaignBadgePrefix : hasFirstAnnualDiscount ? "طرح ویژه اولین اشتراک" : "تخفیف سالانه"})
                               </Text>
                             ) : null}
                           </Box>
@@ -810,7 +827,9 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                         <Text as="div" size="1" color="gray" mt="1">
                           {hasActivePaid
                             ? "رزرو خودکار برای پس از پایان اشتراک فعلی"
-                            : `ویژه جشنواره یلدا تا ${date(candidate.campaign_ends_at)}`}
+                            : campaign?.id === "special-40-14051009"
+                              ? `فقط تا پایان امروز (${date(candidate.campaign_ends_at)} ساعت ۲۳:۵۹)`
+                              : `ویژه ${campaign?.title ?? "پیشنهاد ویژه"} تا ${date(candidate.campaign_ends_at)}`}
                         </Text>
                       </Box>
                     ) : hasFirstMonthDiscount && pricing.payableToman != null && pricing.regularToman != null ? (
@@ -864,19 +883,17 @@ export default function SubscriptionSettings({ selectedPlan, renew, paymentId, i
                           {isAnnual
                             ? hasActivePaid
                               ? `رزرو سالانه ${candidate.name}`
-                              : (hasCustomOffer || hasFirstAnnualDiscount) && pricing.discountPercent
+                              : (hasCustomOffer || hasCampaignDiscount || hasFirstAnnualDiscount) && pricing.discountPercent
                                 ? `خرید سالانه ${candidate.name} (${fa.format(pricing.discountPercent)}٪ تخفیف)`
-                                : hasCampaignDiscount
-                                  ? `خرید سالانه ${candidate.name} (یلدا)`
-                                  : current?.plan === candidate.id
-                                    ? `تمدید سالانه ${candidate.name}`
-                                    : `انتخاب سالانه ${candidate.name}`
+                                : current?.plan === candidate.id
+                                  ? `تمدید سالانه ${candidate.name}`
+                                  : `انتخاب سالانه ${candidate.name}`
                             : hasCustomOffer && pricing.discountPercent
                               ? `خرید ${candidate.name} (${fa.format(pricing.discountPercent)}٪ تخفیف ویژه)`
-                              : hasActivePaid && hasCampaignDiscount
-                                ? `رزرو ${candidate.name} (یلدا)`
-                                : hasCampaignDiscount
-                                  ? `خرید ${candidate.name} با تخفیف یلدا`
+                              : hasActivePaid && hasCampaignDiscount && pricing.discountPercent
+                                ? `رزرو ${candidate.name} (${fa.format(pricing.discountPercent)}٪ تخفیف)`
+                                : hasCampaignDiscount && pricing.discountPercent
+                                  ? `خرید ${candidate.name} (${fa.format(pricing.discountPercent)}٪ تخفیف)`
                                   : current?.plan === candidate.id
                                     ? `تمدید ${candidate.name}`
                                     : `انتخاب ${candidate.name}`}

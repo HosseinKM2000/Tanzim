@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from ..deps import CurrentUser, DbSession
 from ..models import Industry, InventoryItem, Store, StoreMembership, StoreRole, User
 from ..schemas import UserOut
+from ..services.activity_log_formatter import log_operational_event
 from ..services.authorization_service import is_admin
 from ..services.catalog_provisioning_service import provision_industry_inventory
 from ..services.store_service import StoreContext, attach_store_context, owner_store_context
@@ -57,18 +58,27 @@ class PriceDisplayUnitIn(BaseModel):
 
 
 @router.patch("/active/price-display-unit", response_model=UserOut)
-def update_price_display_unit(payload: PriceDisplayUnitIn, current_user: CurrentUser, db: DbSession):
+def update_price_display_unit(payload: PriceDisplayUnitIn, request: Request, current_user: CurrentUser, db: DbSession):
     """Change presentation only; stored operational amounts are never rewritten."""
     if payload.price_display_unit not in {"TOMAN", "RIAL"}:
         raise HTTPException(status_code=422, detail="PRICE_DISPLAY_UNIT_INVALID")
     context = owner_store_context(db, current_user)
+    previous_unit = context.store.price_display_unit or "TOMAN"
     context.store.price_display_unit = payload.price_display_unit
     context.store.currency_unit = payload.price_display_unit.lower()
     context.store.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(current_user)
     attach_store_context(db, current_user)
-    return UserOut.model_validate(current_user)
+    response_out = UserOut.model_validate(current_user)
+    if previous_unit != payload.price_display_unit:
+        unit_fa = {"TOMAN": "تومان", "RIAL": "ریال"}
+        log_operational_event(
+            db, current_user, event_type="admin", title="💱 تغییر واحد نمایش قیمت",
+            extra_fields={"واحد قیمت": f"{unit_fa.get(previous_unit, previous_unit)} ← {unit_fa.get(payload.price_display_unit, payload.price_display_unit)}"},
+            path="/api/profiles/active/price-display-unit", request=request,
+        )
+    return response_out
 
 
 def _owned_active_count(db: DbSession, user_id: int) -> int:
@@ -261,7 +271,7 @@ def create_profile(payload: ProfileCreateIn, current_user: CurrentUser, db: DbSe
 
 
 @router.post("/{store_id}/switch", response_model=ProfileMutationOut)
-def switch_profile(store_id: int, current_user: CurrentUser, db: DbSession):
+def switch_profile(store_id: int, request: Request, current_user: CurrentUser, db: DbSession):
     membership = db.scalar(
         select(StoreMembership).where(
             StoreMembership.user_id == current_user.id,
@@ -283,8 +293,14 @@ def switch_profile(store_id: int, current_user: CurrentUser, db: DbSession):
     db.commit()
     db.refresh(current_user)
     attach_store_context(db, current_user)
-
-    return ProfileMutationOut(
+    result_out = ProfileMutationOut(
         profile=_serialize_profile(db, membership, store.id),
         user=UserOut.model_validate(current_user),
     )
+    log_operational_event(
+        db, current_user, event_type="admin", title="🔀 جابه‌جایی پروفایل فعال",
+        extra_fields={"نام پروفایل": store.name},
+        path=f"/api/profiles/{store_id}/switch", request=request,
+    )
+
+    return result_out

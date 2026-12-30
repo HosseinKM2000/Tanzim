@@ -153,6 +153,7 @@ def checkout_status(current_user: CurrentUser, db: DbSession):
                 "active": True,
                 "id": campaign["id"],
                 "title": campaign["title"],
+                "badge_prefix": campaign.get("badge_prefix", "تخفیف ویژه"),
                 "ends_at": campaign["ends_at"].isoformat(),
                 "discounts": campaign["discount_percent_by_plan"],
             }
