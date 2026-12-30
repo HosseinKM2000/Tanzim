@@ -2,6 +2,11 @@
 @import "./tokens/colors.css";
 @import "./tokens/fonts.css";
 
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -104,6 +109,7 @@ html { font-size: 16px; }
   padding-bottom: var(--app-content-bottom-inset);
   scroll-padding-bottom: var(--app-content-bottom-inset);
   scroll-padding-top: 1rem;
+  overscroll-behavior-y: contain;
 }
 
 .app-shell-frame[data-nav-hidden="true"] .app-shell-content,
