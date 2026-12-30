@@ -10,8 +10,8 @@ android {
         applicationId 'ir.tanzimapp.android'
         minSdk 23
         targetSdk 35
-        versionCode 16
-        versionName '2.7.0'
+        versionCode 19
+        versionName '2.8.1'
     }
 
     buildFeatures {
@@ -51,6 +51,5 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.core:core:1.15.0'
     implementation 'androidx.activity:activity:1.9.3'
-    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
     implementation 'androidx.work:work-runtime:2.10.1'
 }

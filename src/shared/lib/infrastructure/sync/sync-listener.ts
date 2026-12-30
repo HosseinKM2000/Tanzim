@@ -5,6 +5,8 @@ import { entitlementService } from "@/shared/access/entitlement-service";
 import { queryClient } from "@/shared/api/query-client";
 import { planKeys } from "@/features/setting/query/query-keys";
 
+import { isDue, preferenceKey, readPreference } from "./sync-preference";
+
 let started = false;
 
 /** A synchronization runs at least this often while the application is open. */
@@ -65,6 +67,11 @@ export function startSyncListeners() {
     if (event.data?.type === BACKGROUND_SYNC_TAG) void verifyThenSync();
   });
   window.setInterval(syncWhenPeriodDue, PERIODIC_CHECK_INTERVAL_MS);
+  window.setInterval(() => {
+    if (networkService.isOffline()) return;
+    const preference = readPreference(preferenceKey());
+    if (typeof preference.mode === "number" && isDue(preference)) void verifyThenSync();
+  }, 30_000);
 
   void verifyThenSync();
   void requestBackgroundSync();

@@ -29,19 +29,39 @@ export type ReservedGrantSummary = {
   ends_at: string;
 };
 
+export type BillingCycle = "monthly" | "annual";
+
+export type StoreCustomOffer = {
+  id: string;
+  plan_id: string;
+  billing_cycle: BillingCycle;
+  regular_toman: number;
+  final_price_toman: number;
+  discount_percent: number;
+  discount_percent_exact?: number;
+  savings_toman: number;
+  monthly_equivalent_toman: number;
+  label: string;
+  expires_at?: string | null;
+};
+
 export type CheckoutStatus = {
   gateway_ready: boolean;
   first_month_eligible: boolean;
+  annual_first_purchase_discount_percent?: number;
+  annual_term_days?: number;
   campaign?: {
     active: boolean;
     id: string;
     title: string;
+    badge_prefix?: string;
     ends_at: string;
     discounts: Record<string, number>;
   } | null;
   active_paid_until?: string | null;
   reserved_until?: string | null;
   reserved_grants?: ReservedGrantSummary[];
+  custom_offers?: StoreCustomOffer[];
 };
 
 export type PlanCheckoutResponse = {
@@ -50,6 +70,8 @@ export type PlanCheckoutResponse = {
   dp_id: string;
   pay_url: string;
   plan_id: string;
+  billing_cycle?: BillingCycle;
+  term_days?: number;
   amount_toman: number;
   is_first_month_discount: boolean;
 };
@@ -58,6 +80,8 @@ export type PlanVerifyResponse = {
   verified: boolean;
   status?: string;
   plan_id: string;
+  billing_cycle?: BillingCycle;
+  term_days?: number;
   amount_toman: number;
   ref_code?: string | null;
   reserved?: boolean;
@@ -66,8 +90,11 @@ export type PlanVerifyResponse = {
 };
 
 export const getCheckoutStatus = () => apiFetch<CheckoutStatus>("/plans/checkout-status");
-export const startPlanCheckout = (planId: string) =>
-  apiFetch<PlanCheckoutResponse>(`/plans/${planId}/checkout`, { method: "POST" });
+export const startPlanCheckout = (planId: string, billingCycle: BillingCycle = "monthly") =>
+  apiFetch<PlanCheckoutResponse>(`/plans/${planId}/checkout`, {
+    method: "POST",
+    json: { billing_cycle: billingCycle },
+  });
 export const verifyPlanPayment = (dpId: string) =>
   apiFetch<PlanVerifyResponse>("/plans/payments/verify", {
     method: "POST",

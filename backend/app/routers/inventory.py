@@ -1,8 +1,16 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, status, Query
+from fastapi import APIRouter, HTTPException, Request, status, Query
 from sqlalchemy import select, func
 from sqlalchemy.orm import joinedload
+from ..services.activity_log_formatter import (
+    log_inventory_transaction,
+    log_operational_event,
+    log_product_deleted,
+    log_product_updated,
+    snapshot_product,
+)
+from ..services.central_logger_service import format_fa_number
 from ..services.inventory_service import (
     get_inventory_item_or_404,
     update_inventory_item as apply_inventory_update,
@@ -104,6 +112,7 @@ def get_inventory_item(
 def update_inventory_item(
     item_id: int,
     payload: InventoryUpdate,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ) -> InventoryItem:
@@ -121,6 +130,7 @@ def update_inventory_item(
         item_id,
         current_user.store_id,
     )
+    before_snap = snapshot_product(db, item)
 
     apply_inventory_update(
         item,
@@ -129,6 +139,7 @@ def update_inventory_item(
 
     db.commit()
     db.refresh(item)
+    log_product_updated(db, current_user, before_snap, item, path=f"/api/inventory/{item_id}", request=request)
 
     return project_inventory_item(db, current_user, item)
 
@@ -136,6 +147,7 @@ def update_inventory_item(
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_inventory_item(
     item_id: int,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ):
@@ -151,15 +163,18 @@ def delete_inventory_item(
             detail="CATALOG_BACKED_PRODUCT_DELETE_FORBIDDEN",
         )
 
+    before_snap = snapshot_product(db, item)
     item.deleted_at = datetime.now(timezone.utc)
 
     db.commit()
+    log_product_deleted(db, current_user, before_snap, path=f"/api/inventory/{item_id}", request=request)
 
 
 @router.post("/{item_id}/transaction", response_model=TransactionOut)
 def create_transaction(
     item_id: int,
     payload: TransactionCreate,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ) -> InventoryTransaction:
@@ -205,6 +220,18 @@ def create_transaction(
     db.add(transaction)
     db.commit()
     db.refresh(transaction)
+    log_inventory_transaction(
+        db,
+        current_user,
+        item,
+        tx_type=payload.type,
+        quantity=payload.quantity,
+        before_quantity=before_quantity,
+        after_quantity=after_quantity,
+        note=payload.note,
+        path=f"/api/inventory/{item_id}/transaction",
+        request=request,
+    )
 
     return transaction
 
@@ -238,6 +265,7 @@ def list_transactions(
 @router.patch("/{item_id}/hide", response_model=InventoryOut)
 def hide_inventory_item(
     item_id: int,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ) -> dict:
@@ -246,11 +274,16 @@ def hide_inventory_item(
         item_id,
         current_user.store_id,
     )
+    before_snap = snapshot_product(db, item)
 
     item.is_hidden = True
 
     db.commit()
     db.refresh(item)
+    log_product_updated(
+        db, current_user, before_snap, item,
+        path=f"/api/inventory/{item_id}/hide", request=request, title="👁️ مخفی‌سازی کالا در انبار",
+    )
 
     return project_inventory_item(db, current_user, item)
 
@@ -258,6 +291,7 @@ def hide_inventory_item(
 @router.patch("/{item_id}/restore", response_model=InventoryOut)
 def restore_inventory_item(
     item_id: int,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ) -> dict:
@@ -266,12 +300,17 @@ def restore_inventory_item(
         item_id,
         current_user.store_id,
     )
+    before_snap = snapshot_product(db, item)
 
     item.is_hidden = False
     item.deleted_at = None
 
     db.commit()
     db.refresh(item)
+    log_product_updated(
+        db, current_user, before_snap, item,
+        path=f"/api/inventory/{item_id}/restore", request=request, title="♻️ بازیابی کالا در انبار",
+    )
 
     return project_inventory_item(db, current_user, item)
 
@@ -279,6 +318,7 @@ def restore_inventory_item(
 @router.delete("/{item_id}/force", response_model=MessageResponse)
 def force_delete_inventory_item(
     item_id: int,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ):
@@ -294,8 +334,13 @@ def force_delete_inventory_item(
             detail="CATALOG_BACKED_PRODUCT_DELETE_FORBIDDEN",
         )
 
+    before_snap = snapshot_product(db, item)
     db.delete(item)
     db.commit()
+    log_product_deleted(
+        db, current_user, before_snap,
+        path=f"/api/inventory/{item_id}/force", request=request, permanent=True,
+    )
 
     return MessageResponse(
         message="آیتم برای همیشه حذف شد"
@@ -305,9 +350,11 @@ def force_delete_inventory_item(
 @router.post("/sync", response_model=MessageResponse)
 def bulk_sync_inventory(
     payload: InventoryBulkSync,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ):
+    updated_count = 0
     for sync_item in payload.items:
         item = db.get(InventoryItem, sync_item.id)
 
@@ -325,8 +372,19 @@ def bulk_sync_inventory(
         item.sale_price = sync_item.price
         item.custom_label = sync_item.custom_label
         item.note = sync_item.note
+        updated_count += 1
 
     db.commit()
+    if updated_count > 0:
+        log_operational_event(
+            db,
+            current_user,
+            event_type="inventory",
+            title="✏️ به‌روزرسانی گروهی موجودی",
+            extra_fields={"🔢 تعداد کالاهای ویرایش‌شده": f"{format_fa_number(updated_count)} کالا"},
+            path="/api/inventory/sync",
+            request=request,
+        )
 
     return MessageResponse(
         message="همگام‌سازی با موفقیت انجام شد"

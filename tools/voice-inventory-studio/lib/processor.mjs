@@ -202,5 +202,12 @@ export function buildMarkdownAuditReport(items, voices = []) {
       `| ${idx + 1} | ${esc(item.name)} | ${item.quantity} | ${esc(item.unit || "")} | ${esc(item.description)} | ${esc(srcs)} | ${esc(notes)} |`,
     );
   });
+  const failedVoices = (voices || []).filter((v) => v && v.error);
+  if (failedVoices.length) {
+    lines.push("", "## وویس‌های ناموفق (نیازمند بررسی دستی)", "");
+    for (const fv of failedVoices) {
+      lines.push(`- \`${fv.name}\`: ${fv.error}`);
+    }
+  }
   return lines.join("\n") + "\n";
 }

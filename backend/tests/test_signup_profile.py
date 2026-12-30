@@ -138,6 +138,14 @@ def test_signup_normalizes_equivalent_mobile_forms_and_profile_enforces_uniquene
     assert completed.json()["email"] == "profile@example.com"
     assert completed.json()["phone"] == "09911111111"
     assert completed.json()["store_name"] == "Profile Store"
+    footer = {"invoice_address": "Test Street", "invoice_account": "0012-3456"}
+    assert client.patch("/api/auth/me", headers=headers, json=footer).status_code == 200
+    profile = client.get("/api/auth/me", headers=headers).json()
+    assert all(profile[k] == v for k, v in footer.items())
+    assert client.patch("/api/auth/me", headers=headers, json={"invoice_account": "invalid"}).status_code == 422
+    cleared = client.patch("/api/auth/me", headers=headers, json={"invoice_account": ""})
+    assert cleared.json()["invoice_account"] is None
+    assert cleared.json()["invoice_address"] == "Test Street"
     with SessionLocal() as db:
         store = db.scalar(select(Store).where(Store.owner_user_id == minimal.json()["user"]["id"]))
         assert store.name == "Profile Store"

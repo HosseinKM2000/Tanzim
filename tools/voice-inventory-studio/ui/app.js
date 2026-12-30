@@ -140,7 +140,10 @@ function renderVoices() {
   list.innerHTML = "";
   for (const v of state.voices) {
     const el = document.createElement("div");
-    el.className = "voice-item" + (v.id === state.activeVoiceId ? " is-active" : "");
+    el.className =
+      "voice-item" +
+      (v.id === state.activeVoiceId ? " is-active" : "") +
+      (v.status === "error" ? " is-error" : "");
     el.innerHTML = `
       <div class="voice-item-top">
         <button class="voice-play-btn" type="button" title="پخش صدا" aria-label="پخش">▶</button>
@@ -148,7 +151,7 @@ function renderVoices() {
         ${v.recordedTime ? `<span class="voice-time">${v.recordedTime}</span>` : ""}
         <button class="voice-remove" type="button" title="حذف از صف" aria-label="حذف">×</button>
       </div>
-      ${v.transcript ? `<div class="voice-transcript-preview">${escapeHtml(v.transcript)}</div>` : ""}
+      ${v.error ? `<div class="voice-error-preview">خطا: ${escapeHtml(v.error)}</div>` : v.transcript ? `<div class="voice-transcript-preview">${escapeHtml(v.transcript)}</div>` : ""}
     `;
 
     el.addEventListener("click", (e) => {
@@ -519,11 +522,24 @@ async function handleProcessVoices() {
       if (job.status === "done") {
         state.items = job.result.items || [];
         state.voices = job.result.voices || state.voices;
+        const failedFiles = job.result.failedFiles || [];
+        const stats = job.result.stats || {};
         renderVoices();
         renderGrid();
-        showBanner(
-          `پردازش کامل شد: ${faNum(state.items.length)} قلم کالا از ${faNum(state.voices.length)} وویس آماده شد.`,
-        );
+        const extraNotes = [];
+        if (stats.repairedJsonCount) extraNotes.push(`${faNum(stats.repairedJsonCount)} پاسخ اصلاح خودکار شد`);
+        if (stats.splits) extraNotes.push(`${faNum(stats.splits)} تقسیم دسته خودکار`);
+        const suffix = extraNotes.length ? ` (${extraNotes.join("، ")})` : "";
+        if (failedFiles.length) {
+          showBanner(
+            `پردازش با هشدار انجام شد: ${faNum(state.items.length)} کالا استخراج شد اما ${faNum(failedFiles.length)} وویس ناموفق بود و در صف مشخص شده است.${suffix}`,
+            { tone: "warn" },
+          );
+        } else {
+          showBanner(
+            `پردازش کامل شد: ${faNum(state.items.length)} قلم کالا از ${faNum(state.voices.length)} وویس آماده شد.${suffix}`,
+          );
+        }
         break;
       }
     }
@@ -589,7 +605,7 @@ function openSettingsModal() {
   $("cfgDongiSttUrl").value = cfg.dongiSttUrl || "";
   $("cfgUseLocal").checked = Boolean(cfg.useLocalFallback);
   $("cfgConvertFfmpeg").checked = cfg.convertAudioWithFfmpeg !== false;
-  $("cfgBatchSize").value = cfg.batchSize || 8;
+  $("cfgBatchSize").value = cfg.batchSize || 4;
   $("cfgGeminiKey").value = cfg.hasGeminiApiKey ? "__KEEP__" : "";
   $("cfgGeminiModel").value = cfg.geminiModel || "gemini-2.5-flash";
   $("cfgIndustry").value = cfg.industryContext || "";
@@ -612,7 +628,7 @@ function collectSettingsFromForm() {
     dongiSttUrl: $("cfgDongiSttUrl").value.trim(),
     useLocalFallback: $("cfgUseLocal").checked,
     convertAudioWithFfmpeg: $("cfgConvertFfmpeg").checked,
-    batchSize: Number($("cfgBatchSize").value) || 8,
+    batchSize: Number($("cfgBatchSize").value) || 4,
     geminiApiKey: $("cfgGeminiKey").value.trim(),
     geminiModel: $("cfgGeminiModel").value.trim(),
     industryContext: $("cfgIndustry").value.trim(),

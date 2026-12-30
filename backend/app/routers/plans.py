@@ -1,16 +1,24 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..config import settings
 from ..deps import CurrentUser, DbSession
 from ..models import AppNotification, Store, StoreMembership, StorePlanGrant, SubscriptionPayment, SubscriptionPlan
-from ..plans import PLAN_CATALOG, active_campaign, campaign_offer_for_plan
+from ..plans import (
+    ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT,
+    ANNUAL_TERM_DAYS,
+    PLAN_CATALOG,
+    active_campaign,
+    annual_offer_for_plan,
+    campaign_offer_for_plan,
+)
 from ..schemas import EntitlementOut, PlanDefinitionOut, PlanOfferOut
 from ..services.dongipay_service import (
     create_dongipay_payment,
@@ -21,10 +29,15 @@ from ..services.dongipay_service import (
 from ..services.logging_service import record_app_log
 from ..services.plan_pricing import capture_plan_offer, plan_term_days, price_toman_from_minor
 from ..services.subscription_service import entitlement_for_store, entitlement_for_user, list_plans, plan_payload
+from ..services.store_offers_service import list_active_store_custom_offers, resolve_store_custom_offer
 from ..services.store_service import owner_store_context
 from ..services.subscription_usage_service import SubscriptionUsage, subscription_usage
 
 router = APIRouter(prefix="/plans", tags=["plans"])
+
+
+class PlanCheckoutIn(BaseModel):
+    billing_cycle: Literal["monthly", "annual"] = "monthly"
 
 
 class PlanCheckoutOut(BaseModel):
@@ -33,6 +46,8 @@ class PlanCheckoutOut(BaseModel):
     dp_id: str
     pay_url: str
     plan_id: str
+    billing_cycle: Literal["monthly", "annual"] = "monthly"
+    term_days: int
     amount_toman: int
     is_first_month_discount: bool
 
@@ -131,11 +146,14 @@ def checkout_status(current_user: CurrentUser, db: DbSession):
         "first_month_eligible": is_first_month_eligible(
             db, store_id=store_id, user_id=current_user.id
         ),
+        "annual_first_purchase_discount_percent": ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT,
+        "annual_term_days": ANNUAL_TERM_DAYS,
         "campaign": (
             {
                 "active": True,
                 "id": campaign["id"],
                 "title": campaign["title"],
+                "badge_prefix": campaign.get("badge_prefix", "تخفیف ویژه"),
                 "ends_at": campaign["ends_at"].isoformat(),
                 "discounts": campaign["discount_percent_by_plan"],
             }
@@ -145,6 +163,7 @@ def checkout_status(current_user: CurrentUser, db: DbSession):
         "active_paid_until": active_paid_until.isoformat() if active_paid_until else None,
         "reserved_until": reserved_until.isoformat() if reserved_until else None,
         "reserved_grants": reserved_grants,
+        "custom_offers": list_active_store_custom_offers(db, store_id=store_id, as_of=now),
     }
 
 
@@ -156,16 +175,22 @@ def plan_offer(plan_id: str, _: CurrentUser, db: DbSession):
 
 
 @router.post("/{plan_id}/checkout", response_model=PlanCheckoutOut)
-def start_plan_checkout(plan_id: str, current_user: CurrentUser, db: DbSession):
+def start_plan_checkout(
+    plan_id: str,
+    current_user: CurrentUser,
+    db: DbSession,
+    payload: PlanCheckoutIn | None = Body(default=None),
+):
     context = owner_store_context(db, current_user)
     if context.membership.temporary_password_required:
         raise HTTPException(428, detail="TEMPORARY_PASSWORD_CHANGE_REQUIRED")
     if plan_id not in {"personal", "pro", "vip"}:
         raise HTTPException(422, detail="این طرح قابل خرید آنلاین نیست.")
+    billing_cycle: Literal["monthly", "annual"] = payload.billing_cycle if payload is not None else "monthly"
     offer = capture_plan_offer(db, plan_id)
     plan = db.get(SubscriptionPlan, plan_id)
-    term_days = plan_term_days(offer.term_count, offer.term_unit)
-    if term_days is None:
+    monthly_term_days = plan_term_days(offer.term_count, offer.term_unit)
+    if monthly_term_days is None:
         raise HTTPException(409, detail="PLAN_DURATION_INVALID")
 
     store_id = context.store.id
@@ -173,28 +198,71 @@ def start_plan_checkout(plan_id: str, current_user: CurrentUser, db: DbSession):
         raise HTTPException(403, detail="مالکیت فروشگاه برای خرید اشتراک لازم است.")
 
     regular_toman = offer.amount_toman
-    campaign = campaign_offer_for_plan(plan_id, regular_toman)
-    first_month_minor = PLAN_CATALOG.get(plan_id, {}).get("first_month_price_minor")
-    first_month_toman = price_toman_from_minor(first_month_minor) if first_month_minor is not None else None
     eligible = is_first_month_eligible(db, store_id=store_id, user_id=current_user.id)
 
-    best_price = regular_toman
-    discount_label = "ماهانه"
-    use_discount = False
-    if eligible and first_month_toman and first_month_toman < best_price:
-        best_price = int(first_month_toman)
-        discount_label = "تخفیف ماه اول"
-        use_discount = True
-    if campaign and campaign["discounted_toman"] < best_price:
-        best_price = int(campaign["discounted_toman"])
-        discount_label = f"{campaign['campaign_title']} ({campaign['discount_percent']}٪ تخفیف)"
-        use_discount = True
+    if billing_cycle == "annual":
+        annual = annual_offer_for_plan(plan_id, regular_toman)
+        if annual is None:
+            raise HTTPException(422, detail="طرح سالانه برای این پلن تعریف نشده است.")
+        term_days = annual["annual_term_days"]
+        best_price = annual["annual_price_toman"]
+        discount_label = "سالانه"
+        use_discount = False
+        if eligible and annual["annual_first_purchase_price_toman"] < best_price:
+            best_price = annual["annual_first_purchase_price_toman"]
+            discount_label = f"سالانه — طرح ویژه اولین اشتراک ({annual['annual_discount_percent']}٪ تخفیف)"
+            use_discount = True
+        campaign = campaign_offer_for_plan(plan_id, annual["annual_price_toman"])
+        if campaign and campaign["discounted_toman"] < best_price:
+            best_price = int(campaign["discounted_toman"])
+            discount_label = f"سالانه — {campaign['campaign_title']} ({campaign['discount_percent']}٪ تخفیف)"
+            use_discount = True
+        custom_offer = resolve_store_custom_offer(
+            db,
+            store_id=store_id,
+            plan_id=plan_id,
+            billing_cycle="annual",
+            regular_toman=annual["annual_price_toman"],
+        )
+        if custom_offer and custom_offer["final_price_toman"] < best_price:
+            best_price = int(custom_offer["final_price_toman"])
+            discount_label = f"سالانه — {custom_offer['label']} ({custom_offer['discount_percent']}٪ تخفیف)"
+            use_discount = True
+    else:
+        term_days = monthly_term_days
+        campaign = campaign_offer_for_plan(plan_id, regular_toman)
+        first_month_minor = PLAN_CATALOG.get(plan_id, {}).get("first_month_price_minor")
+        first_month_toman = price_toman_from_minor(first_month_minor) if first_month_minor is not None else None
+
+        best_price = regular_toman
+        discount_label = "ماهانه"
+        use_discount = False
+        if eligible and first_month_toman and first_month_toman < best_price:
+            best_price = int(first_month_toman)
+            discount_label = "تخفیف ماه اول"
+            use_discount = True
+        if campaign and campaign["discounted_toman"] < best_price:
+            best_price = int(campaign["discounted_toman"])
+            discount_label = f"{campaign['campaign_title']} ({campaign['discount_percent']}٪ تخفیف)"
+            use_discount = True
+        custom_offer = resolve_store_custom_offer(
+            db,
+            store_id=store_id,
+            plan_id=plan_id,
+            billing_cycle="monthly",
+            regular_toman=regular_toman,
+        )
+        if custom_offer and custom_offer["final_price_toman"] < best_price:
+            best_price = int(custom_offer["final_price_toman"])
+            discount_label = f"{custom_offer['label']} ({custom_offer['discount_percent']}٪ تخفیف)"
+            use_discount = True
 
     amount_toman = int(best_price)
     if amount_toman <= 0:
         raise HTTPException(422, detail="مبلغ طرح معتبر نیست.")
 
-    order_ref = f"tz_{store_id}_{plan_id}_{uuid.uuid4().hex[:12]}"
+    cycle_tag = "y" if billing_cycle == "annual" else "m"
+    order_ref = f"tz_{store_id}_{plan_id}_{cycle_tag}_{uuid.uuid4().hex[:10]}"
     payment = SubscriptionPayment(
         order_ref=order_ref,
         user_id=current_user.id,
@@ -231,7 +299,13 @@ def start_plan_checkout(plan_id: str, current_user: CurrentUser, db: DbSession):
             message=str(exc.detail),
             user_id=current_user.id,
             store_id=store_id,
-            details={"plan_id": plan_id, "order_ref": order_ref, "amount_toman": amount_toman},
+            details={
+                "plan_id": plan_id,
+                "billing_cycle": billing_cycle,
+                "term_days": term_days,
+                "order_ref": order_ref,
+                "amount_toman": amount_toman,
+            },
             notify_telegram=True,
         )
         raise
@@ -244,10 +318,17 @@ def start_plan_checkout(plan_id: str, current_user: CurrentUser, db: DbSession):
         level="info",
         source="payment",
         event="dongipay.checkout_created",
-        message=f"درخواست پرداخت {plan.name} به مبلغ {amount_toman:,} تومان ایجاد شد.",
+        message=f"درخواست پرداخت {'سالانه ' if billing_cycle == 'annual' else ''}{plan.name} به مبلغ {amount_toman:,} تومان ایجاد شد.",
         user_id=current_user.id,
         store_id=store_id,
-        details={"plan_id": plan_id, "dp_id": payment.dp_id, "order_ref": order_ref, "discount": use_discount},
+        details={
+            "plan_id": plan_id,
+            "billing_cycle": billing_cycle,
+            "term_days": term_days,
+            "dp_id": payment.dp_id,
+            "order_ref": order_ref,
+            "discount": use_discount,
+        },
         notify_telegram=True,
     )
     return {
@@ -256,6 +337,8 @@ def start_plan_checkout(plan_id: str, current_user: CurrentUser, db: DbSession):
         "dp_id": payment.dp_id,
         "pay_url": payment.pay_url,
         "plan_id": payment.plan_id,
+        "billing_cycle": billing_cycle,
+        "term_days": term_days,
         "amount_toman": payment.amount_toman,
         "is_first_month_discount": payment.is_first_month_discount,
     }
@@ -281,6 +364,10 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
     if membership is None or membership.temporary_password_required:
         raise HTTPException(403, detail="STORE_OWNER_REQUIRED")
 
+    resolved_term_days = payment.term_days or 30
+    resolved_cycle = "annual" if resolved_term_days >= 360 else "monthly"
+    cycle_fa = "سالانه " if resolved_cycle == "annual" else ""
+
     if payment.status == "verified":
         existing_grant = db.scalar(
             select(StorePlanGrant).where(StorePlanGrant.request_id == f"dp_{payment.dp_id}")
@@ -290,6 +377,8 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
         return {
             "verified": True,
             "plan_id": payment.plan_id,
+            "billing_cycle": resolved_cycle,
+            "term_days": resolved_term_days,
             "amount_toman": payment.amount_toman,
             "ref_code": payment.ref_code,
             "reserved": was_reserved,
@@ -329,7 +418,7 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
 
     reserved = False
     grant_starts_at = now
-    grant_ends_at = now + timedelta(days=payment.term_days or 30)
+    grant_ends_at = now + timedelta(days=resolved_term_days)
     if payment.store_id is not None:
         store = db.scalar(select(Store).where(Store.id == payment.store_id).with_for_update())
         if store is None:
@@ -343,13 +432,13 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
             if reserve_after is not None and reserve_after > now:
                 reserved = True
                 grant_starts_at = reserve_after
-                grant_ends_at = reserve_after + timedelta(days=payment.term_days or 30)
+                grant_ends_at = reserve_after + timedelta(days=resolved_term_days)
             plan_row = db.get(SubscriptionPlan, payment.plan_id)
             plan_title = plan_row.name if plan_row else payment.plan_id
             grant_reason = (
-                f"رزرو اشتراک {plan_title} از طریق دُنگی‌پی (کد پیگیری: {payment.ref_code or payment.dp_id}) — فعال‌سازی پس از پایان اشتراک فعلی"
+                f"رزرو اشتراک {cycle_fa}{plan_title} ({resolved_term_days} روز) از طریق دُنگی‌پی (کد پیگیری: {payment.ref_code or payment.dp_id}) — فعال‌سازی پس از پایان اشتراک فعلی"
                 if reserved
-                else f"خرید اشتراک از طریق دُنگی‌پی (کد پیگیری: {payment.ref_code or payment.dp_id})"
+                else f"خرید اشتراک {cycle_fa}{plan_title} ({resolved_term_days} روز) از طریق دُنگی‌پی (کد پیگیری: {payment.ref_code or payment.dp_id})"
             )
             db.add(
                 StorePlanGrant(
@@ -367,15 +456,15 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
                 AppNotification(
                     user_id=current_user.id,
                     title=(
-                        f"اشتراک {plan_title} برای شما رزرو شد"
+                        f"اشتراک {cycle_fa}{plan_title} برای شما رزرو شد"
                         if reserved
-                        else f"اشتراک {plan_title} فعال شد"
+                        else f"اشتراک {cycle_fa}{plan_title} فعال شد"
                     ),
                     body=(
                         f"پرداخت شما با کد پیگیری {payment.ref_code or payment.dp_id} با موفقیت ثبت شد. "
-                        "این اشتراک بلافاصله پس از پایان اشتراک فعلی شما به‌صورت خودکار فعال می‌شود."
+                        f"این اشتراک ({resolved_term_days} روز) بلافاصله پس از پایان اشتراک فعلی شما به‌صورت خودکار فعال می‌شود."
                         if reserved
-                        else f"پرداخت شما با کد پیگیری {payment.ref_code or payment.dp_id} تأیید شد و اشتراک {plan_title} هم‌اکنون فعال است."
+                        else f"پرداخت شما با کد پیگیری {payment.ref_code or payment.dp_id} تأیید شد و اشتراک {cycle_fa}{plan_title} ({resolved_term_days} روز) هم‌اکنون فعال است."
                     ),
                     kind="success",
                     action_url="/setting/subscription",
@@ -391,9 +480,9 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
         source="payment",
         event="dongipay.payment_verified",
         message=(
-            f"پرداخت اشتراک {payment.plan_id} به مبلغ {payment.amount_toman:,} تومان تأیید و رزرو شد."
+            f"پرداخت اشتراک {cycle_fa}{payment.plan_id} ({resolved_term_days} روز) به مبلغ {payment.amount_toman:,} تومان تأیید و رزرو شد."
             if reserved
-            else f"پرداخت اشتراک {payment.plan_id} به مبلغ {payment.amount_toman:,} تومان با موفقیت تأیید شد."
+            else f"پرداخت اشتراک {cycle_fa}{payment.plan_id} ({resolved_term_days} روز) به مبلغ {payment.amount_toman:,} تومان با موفقیت تأیید شد."
         ),
         user_id=current_user.id,
         store_id=payment.store_id,
@@ -401,6 +490,8 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
             "dp_id": payment.dp_id,
             "ref_code": payment.ref_code,
             "plan_id": payment.plan_id,
+            "billing_cycle": resolved_cycle,
+            "term_days": resolved_term_days,
             "reserved": reserved,
             "starts_at": grant_starts_at.isoformat(),
             "ends_at": grant_ends_at.isoformat(),
@@ -410,6 +501,8 @@ def verify_plan_payment(payload: PaymentVerifyIn, current_user: CurrentUser, db:
     return {
         "verified": True,
         "plan_id": payment.plan_id,
+        "billing_cycle": resolved_cycle,
+        "term_days": resolved_term_days,
         "amount_toman": payment.amount_toman,
         "ref_code": payment.ref_code,
         "reserved": reserved,

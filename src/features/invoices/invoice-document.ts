@@ -9,6 +9,8 @@ import { invoiceDateText, invoiceSerial, toPersianDigits } from "./invoice-numbe
 export type InvoiceDocument = {
   id: number;
   storeName: string;
+  invoiceAddress?: string;
+  invoiceAccount?: string;
   typeLabel: string;
   statusNote: string | null;
   reference: string;
@@ -54,6 +56,8 @@ export function buildInvoiceDocument(invoice: Invoice): InvoiceDocument {
   return {
     id: invoice.id,
     storeName,
+    invoiceAddress: accessState.user()?.invoice_address?.trim() || undefined,
+    invoiceAccount: accessState.user()?.invoice_account?.trim() || undefined,
     typeLabel,
     statusNote,
     reference: invoice.post_operation_id || String(invoice.id),

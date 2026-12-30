@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { shellVersionFromUserAgent, shouldOfferAndroidUpdate } from "@/features/android-update/android-shell";
 
@@ -29,5 +31,30 @@ describe("android shell update offer", () => {
       shellVersion: null,
       remoteVersion: 8,
     })).toBe(false);
+  });
+});
+
+describe("android shell scroll safety", () => {
+  it("does not wrap the SPA WebView in SwipeRefreshLayout and prevents browser pull-to-refresh", () => {
+    const root = process.cwd();
+    const layoutXml = fs.readFileSync(
+      path.join(root, "android", "src", "main", "res", "layout", "activity_main.xml"),
+      "utf8",
+    );
+    const mainActivity = fs.readFileSync(
+      path.join(root, "android", "src", "main", "java", "ir", "tanzimapp", "android", "MainActivity.java"),
+      "utf8",
+    );
+    const globalCss = fs.readFileSync(
+      path.join(root, "src", "style", "index.css"),
+      "utf8",
+    );
+
+    expect(layoutXml).not.toContain("SwipeRefreshLayout");
+    expect(layoutXml).toContain('android:overScrollMode="never"');
+    expect(mainActivity).not.toContain("SwipeRefreshLayout");
+    expect(mainActivity).not.toContain("webView.reload()");
+    expect(mainActivity).toContain("OVER_SCROLL_NEVER");
+    expect(globalCss).toContain("overscroll-behavior-y: none;");
   });
 });

@@ -67,3 +67,224 @@ export function sortPlansByPrice<T extends { id: string; price_toman: number | n
     return first.id.localeCompare(second.id, "fa");
   });
 }
+
+export const DEFAULT_ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT = 30;
+export const DEFAULT_ANNUAL_TERM_DAYS = 365;
+
+export type ResolvedCardPricing = {
+  isPaid: boolean;
+  billingCycle: "monthly" | "annual";
+  regularToman: number | null;
+  payableToman: number | null;
+  monthlyEquivalentToman: number | null;
+  savingsToman: number;
+  discountPercent: number | null;
+  discountKind: "none" | "first_month" | "first_annual" | "campaign" | "custom_offer";
+  customOfferLabel?: string | null;
+  customOfferExpiresAt?: string | null;
+  termDays: number | null;
+};
+
+export type CustomOfferLike = {
+  plan_id: string;
+  billing_cycle: "monthly" | "annual";
+  final_price_toman: number;
+  discount_percent: number;
+  label?: string | null;
+  expires_at?: string | null;
+};
+
+type PricingPlanLike = {
+  id: string;
+  price_toman: number | null;
+  first_month_price_toman?: number | null;
+  discount_percent?: number | null;
+  annual_price_toman?: number | null;
+  annual_first_purchase_price_toman?: number | null;
+  annual_discount_percent?: number | null;
+  annual_term_days?: number | null;
+  campaign_price_toman?: number | null;
+  campaign_discount_percent?: number | null;
+  duration?: number | null;
+  duration_unit?: "day" | "month" | "year" | null;
+};
+
+function roundTo100Toman(value: number): number {
+  return Math.round(value / 100) * 100;
+}
+
+export function resolvePlanCardPricing(
+  plan: PricingPlanLike,
+  options: {
+    billingCycle: "monthly" | "annual";
+    firstPurchaseEligible: boolean;
+    campaignDiscounts?: Record<string, number> | null;
+    customOffer?: CustomOfferLike | null;
+  },
+): ResolvedCardPricing {
+  const { billingCycle, firstPurchaseEligible, campaignDiscounts, customOffer } = options;
+  if (plan.id === "free") {
+    return {
+      isPaid: false,
+      billingCycle,
+      regularToman: 0,
+      payableToman: 0,
+      monthlyEquivalentToman: 0,
+      savingsToman: 0,
+      discountPercent: null,
+      discountKind: "none",
+      customOfferLabel: null,
+      customOfferExpiresAt: null,
+      termDays: null,
+    };
+  }
+
+  const matchingCustom =
+    customOffer &&
+    customOffer.plan_id === plan.id &&
+    customOffer.billing_cycle === billingCycle
+      ? customOffer
+      : null;
+
+  if (billingCycle === "annual") {
+    const regularAnnual =
+      plan.annual_price_toman ?? (plan.price_toman != null ? plan.price_toman * 12 : null);
+    const annualDiscountPercent =
+      plan.annual_discount_percent ?? DEFAULT_ANNUAL_FIRST_PURCHASE_DISCOUNT_PERCENT;
+    const firstAnnual =
+      plan.annual_first_purchase_price_toman ??
+      (regularAnnual != null
+        ? roundTo100Toman((regularAnnual * (100 - annualDiscountPercent)) / 100)
+        : null);
+    const campaignPct = campaignDiscounts?.[plan.id] ?? null;
+    const campaignAnnual =
+      regularAnnual != null && campaignPct && campaignPct > 0 && campaignPct < 100
+        ? roundTo100Toman((regularAnnual * (100 - campaignPct)) / 100)
+        : null;
+
+    let payable = regularAnnual;
+    let discountKind: ResolvedCardPricing["discountKind"] = "none";
+    let discountPercent: number | null = null;
+    let customOfferLabel: string | null = null;
+    let customOfferExpiresAt: string | null = null;
+
+    if (
+      firstPurchaseEligible &&
+      firstAnnual != null &&
+      payable != null &&
+      firstAnnual < payable
+    ) {
+      payable = firstAnnual;
+      discountKind = "first_annual";
+      discountPercent = annualDiscountPercent;
+    }
+
+    if (
+      campaignAnnual != null &&
+      payable != null &&
+      campaignAnnual < payable &&
+      campaignPct != null
+    ) {
+      payable = campaignAnnual;
+      discountKind = "campaign";
+      discountPercent = campaignPct;
+    }
+
+    if (
+      matchingCustom &&
+      payable != null &&
+      matchingCustom.final_price_toman < payable
+    ) {
+      payable = matchingCustom.final_price_toman;
+      discountKind = "custom_offer";
+      discountPercent = matchingCustom.discount_percent;
+      customOfferLabel = matchingCustom.label ?? "تخفیف ویژه اختصاصی";
+      customOfferExpiresAt = matchingCustom.expires_at ?? null;
+    }
+
+    const savingsToman =
+      regularAnnual != null && payable != null && payable < regularAnnual
+        ? regularAnnual - payable
+        : 0;
+    const monthlyEquivalentToman = payable != null ? Math.floor(payable / 12) : null;
+
+    return {
+      isPaid: true,
+      billingCycle: "annual",
+      regularToman: regularAnnual,
+      payableToman: payable,
+      monthlyEquivalentToman,
+      savingsToman,
+      discountPercent,
+      discountKind,
+      customOfferLabel,
+      customOfferExpiresAt,
+      termDays: plan.annual_term_days ?? DEFAULT_ANNUAL_TERM_DAYS,
+    };
+  }
+
+  const regularMonthly = plan.price_toman;
+  let payable = regularMonthly;
+  let discountKind: ResolvedCardPricing["discountKind"] = "none";
+  let discountPercent: number | null = null;
+  let customOfferLabel: string | null = null;
+  let customOfferExpiresAt: string | null = null;
+
+  if (
+    firstPurchaseEligible &&
+    plan.first_month_price_toman != null &&
+    payable != null &&
+    plan.first_month_price_toman < payable
+  ) {
+    payable = plan.first_month_price_toman;
+    discountKind = "first_month";
+    discountPercent =
+      plan.discount_percent ??
+      (regularMonthly ? Math.round(((regularMonthly - payable) * 100) / regularMonthly) : null);
+  }
+
+  if (
+    plan.campaign_price_toman != null &&
+    plan.campaign_discount_percent != null &&
+    payable != null &&
+    plan.campaign_price_toman < payable
+  ) {
+    payable = plan.campaign_price_toman;
+    discountKind = "campaign";
+    discountPercent = plan.campaign_discount_percent;
+  }
+
+  if (
+    matchingCustom &&
+    payable != null &&
+    matchingCustom.final_price_toman < payable
+  ) {
+    payable = matchingCustom.final_price_toman;
+    discountKind = "custom_offer";
+    discountPercent = matchingCustom.discount_percent;
+    customOfferLabel = matchingCustom.label ?? "تخفیف ویژه اختصاصی";
+    customOfferExpiresAt = matchingCustom.expires_at ?? null;
+  }
+
+  const savingsToman =
+    regularMonthly != null && payable != null && payable < regularMonthly
+      ? regularMonthly - payable
+      : 0;
+
+  return {
+    isPaid: true,
+    billingCycle: "monthly",
+    regularToman: regularMonthly,
+    payableToman: payable,
+    monthlyEquivalentToman: payable,
+    savingsToman,
+    discountPercent,
+    discountKind,
+    customOfferLabel,
+    customOfferExpiresAt,
+    termDays:
+      plan.duration != null && plan.duration_unit
+        ? plan.duration * ({ day: 1, month: 30, year: 365 }[plan.duration_unit])
+        : 30,
+  };
+}

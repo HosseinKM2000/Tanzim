@@ -9,6 +9,6 @@
   "geminiModel": "gemini-2.5-flash",
   "industryContext": "لوازم یدکی خودرو (پژو، سمند، پراید، ۲۰۶، XU7P و قطعات مصرفی)",
   "unitPlacement": "description",
-  "batchSize": 6,
+  "batchSize": 4,
   "convertAudioWithFfmpeg": true
 }

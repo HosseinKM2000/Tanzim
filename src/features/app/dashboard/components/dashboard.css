@@ -16,9 +16,7 @@
   position: fixed;
   z-index: 40;
   left: max(1rem, env(safe-area-inset-left, 0px));
-  bottom: var(--app-content-bottom-inset);
   display: inline-flex;
-  min-height: 2.85rem;
   align-items: center;
   gap: .45rem;
   padding: .5rem .85rem;
@@ -34,11 +32,6 @@
 .dashboard-support-link:hover { background: #0d5549; }
 .dashboard-support-link:focus-visible { outline: 2px solid var(--teal-9); outline-offset: 3px; }
 html[data-keyboard-open="true"] .dashboard-support-link { display: none; }
-@media (min-width: 1200px) {
-  .dashboard-support-link {
-    bottom: max(1.15rem, env(safe-area-inset-bottom, 0px));
-  }
-}
 
 .dashboard-alerts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-top: var(--dashboard-gap); }
 .dashboard-section { margin-top: clamp(.9rem, 1.8vw, 1.4rem); }

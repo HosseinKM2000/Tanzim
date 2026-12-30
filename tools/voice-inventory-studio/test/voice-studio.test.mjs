@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { processVoiceBatch } from "../lib/ai-client.mjs";
 import { extractVoiceTimestampSortKey, scanAudioFolder } from "../lib/audio-utils.mjs";
+import { parseLlmJsonReply, validateLlmBatchPayload } from "../lib/json-repair.mjs";
 import { IMPORT_HEADERS, normalizeAndMergeItems } from "../lib/processor.mjs";
 import { buildTanzimCsvString, exportTanzimXlsxBytes, parseTanzimXlsxBuffer } from "../lib/xlsx-exporter.mjs";
 import { createVoiceStudioServer } from "../server.mjs";
@@ -230,4 +231,176 @@ test("Voice Studio HTTP server supports config, upload, processing, and xlsx exp
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("parseLlmJsonReply repairs missing commas, trailing commas, and raw newlines", () => {
+  const broken = `\`\`\`json
+{
+  "transcripts": [
+    { "file": "v1.ogg", "text": "خار رودری
+پژو ۱۰ بسته" }
+    { "file": "v2.ogg", "text": "بوش هلالی ۵ بسته" },
+  ],
+  "items": [
+    {
+      "name": "خار رودری پژو"
+      "quantity": 10
+      "unit": "بسته",
+      "sources": ["v1.ogg"],
+      "needs_review": false,
+      "review_reasons": [],
+    }
+    {
+      "name": "بوش هلالی",
+      "quantity": 5,
+      "unit": "بسته",
+      "sources": ["v2.ogg"],
+      "needs_review": false,
+      "review_reasons": []
+    }
+  ]
+}
+\`\`\``;
+  const { data, repaired } = parseLlmJsonReply(broken);
+  assert.equal(repaired, true);
+  assert.equal(data.items.length, 2);
+  assert.equal(data.items[0].name, "خار رودری پژو");
+  assert.equal(data.items[0].quantity, 10);
+  assert.equal(validateLlmBatchPayload(data, { expectedFiles: ["v1.ogg", "v2.ogg"], requireTranscripts: true }).valid, true);
+});
+
+test("parseLlmJsonReply detects truncated JSON so callers split instead of losing items", () => {
+  const truncated = `{"transcripts":[{"file":"v1.ogg","text":"تست"}],"items":[{"name":"کالای ۱","quantity":5`;
+  assert.throws(() => parseLlmJsonReply(truncated), (err) => err.code === "TRUNCATED_JSON");
+});
+
+test("processVoiceBatch splits truncated 4-voice batch recursively and recovers all items", async () => {
+  const batchSizesSeen = [];
+  const mockFetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    const audioParts = body.messages[1].content.filter((c) => c.type === "input_audio");
+    const fileNames = body.messages[1].content
+      .filter((c) => c.type === "text" && c.text.startsWith("["))
+      .map((c) => c.text.match(/فایل:\s*(\S+)/)[1]);
+    batchSizesSeen.push(audioParts.length);
+
+    // Simulate oversized batch (>2 files) returning truncated JSON
+    if (audioParts.length > 2) {
+      return new Response(
+        JSON.stringify({ reply: `{"transcripts":[{"file":"${fileNames[0]}","text":"ناقص"}],"items":[{"name":"کالا"` }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        reply: JSON.stringify({
+          transcripts: fileNames.map((fn) => ({ file: fn, text: `کالای ${fn} ۳ بسته` })),
+          items: fileNames.map((fn) => ({
+            name: `کالای ${fn}`,
+            quantity: 3,
+            unit: "بسته",
+            sources: [fn],
+            needs_review: false,
+            review_reasons: [],
+          })),
+        }),
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  const files = ["v1.ogg", "v2.ogg", "v3.ogg", "v4.ogg"].map((name, idx) => ({
+    id: `id_${idx}`,
+    name,
+    recordedTime: `10:00:0${idx}`,
+    buffer: Buffer.from("fake-ogg"),
+  }));
+
+  const result = await processVoiceBatch(
+    files,
+    {
+      provider: "dongi_multimodal",
+      dongiChatUrl: "https://api.chat.dongigpt.ir/api/v1/public/chat",
+      dongiToken: "tok",
+      dongiModel: "netarz-gemini-3.1-flash-lite",
+      batchSize: 4,
+      convertAudioWithFfmpeg: false,
+    },
+    { fetchImpl: mockFetch, retryDelayMs: 0 },
+  );
+
+  assert.deepEqual(batchSizesSeen, [4, 2, 2]);
+  assert.equal(result.items.length, 4);
+  assert.equal(result.failedFiles.length, 0);
+  assert.equal(result.stats.splits, 1);
+});
+
+test("processVoiceBatch isolates a persistently failing voice without losing other items", async () => {
+  const mockFetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    const content = body.messages[1].content;
+    if (!Array.isArray(content)) {
+      // LLM repair call returns unparseable text too
+      return new Response(JSON.stringify({ reply: "not json" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    const fileNames = content
+      .filter((c) => c.type === "text" && c.text.startsWith("["))
+      .map((c) => c.text.match(/فایل:\s*(\S+)/)[1]);
+
+    if (fileNames.includes("bad.ogg")) {
+      return new Response(JSON.stringify({ reply: "totally broken {{{ response" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    return new Response(
+      JSON.stringify({
+        reply: JSON.stringify({
+          transcripts: fileNames.map((fn) => ({ file: fn, text: `محصول ${fn} ۵ بسته` })),
+          items: fileNames.map((fn) => ({
+            name: `محصول ${fn}`,
+            quantity: 5,
+            unit: "بسته",
+            sources: [fn],
+            needs_review: false,
+            review_reasons: [],
+          })),
+        }),
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  const files = ["ok1.ogg", "bad.ogg", "ok2.ogg"].map((name, idx) => ({
+    id: `id_${idx}`,
+    name,
+    recordedTime: `10:00:0${idx}`,
+    buffer: Buffer.from("fake-ogg"),
+  }));
+
+  const result = await processVoiceBatch(
+    files,
+    {
+      provider: "dongi_multimodal",
+      dongiChatUrl: "https://api.chat.dongigpt.ir/api/v1/public/chat",
+      dongiToken: "tok",
+      dongiModel: "netarz-gemini-3.1-flash-lite",
+      batchSize: 3,
+      convertAudioWithFfmpeg: false,
+    },
+    { fetchImpl: mockFetch, retryDelayMs: 0 },
+  );
+
+  assert.equal(result.items.length, 2);
+  assert.deepEqual(
+    result.items.map((x) => x.name),
+    ["محصول ok1.ogg", "محصول ok2.ogg"],
+  );
+  assert.equal(result.failedFiles.length, 1);
+  assert.equal(result.failedFiles[0].name, "bad.ogg");
 });

@@ -13,10 +13,17 @@ const buildId = (process.env.TANZIM_BUILD_ID || process.env.GITHUB_SHA || genera
 function stampServiceWorker() {
   return {
     name: "stamp-service-worker",
+    transformIndexHtml(html: string) {
+      return html.replace("</head>", `<meta name="tanzim-build" content="${buildId}"></head>`);
+    },
     closeBundle() {
       const workerPath = new URL("./dist/sw.js", import.meta.url);
       const source = readFileSync(workerPath, "utf8");
-      writeFileSync(workerPath, source.replaceAll("__TANZIM_BUILD_ID__", buildId));
+      const manifest = JSON.parse(readFileSync(new URL("./dist/.vite/manifest.json", import.meta.url), "utf8")) as Record<string, { file: string; css?: string[]; assets?: string[] }>;
+      const assets = [...new Set(Object.values(manifest).flatMap(entry => [entry.file, ...entry.css ?? [], ...entry.assets ?? []]))];
+      if (!assets.length) throw new Error("Missing offline assets");
+      writeFileSync(workerPath, source.replaceAll("__TANZIM_BUILD_ID__", buildId)
+        .replace("/* build assets */ []", JSON.stringify(assets)));
     },
   };
 }

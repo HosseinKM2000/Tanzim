@@ -157,6 +157,12 @@ export type SubscriptionPlan = {
   first_month_price_minor?: number | null;
   first_month_price_toman?: number | null;
   discount_percent?: number | null;
+  annual_price_toman?: number | null;
+  annual_first_purchase_price_toman?: number | null;
+  annual_discount_percent?: number | null;
+  annual_savings_toman?: number | null;
+  annual_monthly_equivalent_toman?: number | null;
+  annual_term_days?: number | null;
   campaign_id?: string | null;
   campaign_title?: string | null;
   campaign_discount_percent?: number | null;

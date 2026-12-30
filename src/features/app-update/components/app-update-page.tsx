@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { PageGuide } from "@/features/app/layout/page-guide";
 import { accessState } from "@/shared/access/access-state";
 import { useEntitlementAccess } from "@/shared/access/use-entitlement";
@@ -21,6 +22,18 @@ const persianVersion = (value: string) => value.replace(/\d/g, (digit) => "۰۱�
 
 export function AppUpdatePage() {
   const update = useAppUpdate();
+  const [saving, setSaving] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState("");
+  async function saveOffline() {
+    setSaving(true);
+    setOfflineNotice("");
+    try {
+      const version = await appUpdateService.saveOffline();
+      setOfflineNotice(`نسخه ${persianVersion(version)} برای استفاده آفلاین ذخیره و بررسی شد.`);
+    } catch {
+      setOfflineNotice("ذخیره کامل نشد. اتصال اینترنت و فضای خالی دستگاه را بررسی و دوباره تلاش کنید.");
+    } finally { setSaving(false); }
+  }
   const access = useEntitlementAccess();
   const isChecking = update.status === "checking" || update.status === "installing";
   const isApplying = update.status === "applying";
@@ -114,7 +127,16 @@ export function AppUpdatePage() {
           <Button size="3" variant={ready ? "soft" : "solid"} onClick={() => void appUpdateService.checkForUpdate()} loading={isChecking} leftIcon={<ReloadIcon />}>
             بررسی دوباره
           </Button>
+          <Button size="3" variant="soft" onClick={() => void saveOffline()} loading={saving}
+            disabled={!import.meta.env.PROD || !("serviceWorker" in navigator) || isApplying} leftIcon={<DownloadIcon />}>
+            ذخیره آخرین نسخه برای استفاده آفلاین
+          </Button>
         </Flex>
+        <Text as="p" role="status" size="2" color="gray" mt="3">
+          {offlineNotice || (!import.meta.env.PROD || !("serviceWorker" in navigator)
+            ? "ذخیره آفلاین فقط در نسخه منتشرشده و مرورگر سازگار فعال است."
+            : "هنگام اتصال، نسخه کامل برنامه به‌صورت خودکار برای استفاده آفلاین ذخیره می‌شود.")}
+        </Text>
         <Text as="div" size="1" color="gray" mt="3">
           {update.lastCheckedAt ? `آخرین بررسی: ${formatJalaliDateTime(update.lastCheckedAt)}` : "هنوز بررسی آنلاین انجام نشده است."}
         </Text>

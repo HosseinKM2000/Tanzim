@@ -49,7 +49,6 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.Constraints;
@@ -79,7 +78,6 @@ public class MainActivity extends AppCompatActivity {
     private static final int UPDATE_NOTIFICATION_ID = 1001;
 
     private WebView webView;
-    private SwipeRefreshLayout swipeRefresh;
     private LinearLayout offlineOverlay;
 
     // In-app update banner views
@@ -121,10 +119,17 @@ public class MainActivity extends AppCompatActivity {
             filePathCallback = null;
         });
 
-    private final ActivityResultLauncher<String> cameraPermissionLauncher =
-        registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+    private final ActivityResultLauncher<String[]> webPermissionsLauncher =
+        registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), results -> {
             if (pendingWebPermissionRequest != null) {
-                if (granted) {
+                boolean allGranted = !results.isEmpty();
+                for (Boolean granted : results.values()) {
+                    if (granted == null || !granted) {
+                        allGranted = false;
+                        break;
+                    }
+                }
+                if (allGranted) {
                     pendingWebPermissionRequest.grant(pendingWebPermissionRequest.getResources());
                 } else {
                     pendingWebPermissionRequest.deny();
@@ -186,7 +191,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void bindViews() {
         webView = findViewById(R.id.webView);
-        swipeRefresh = findViewById(R.id.swipeRefresh);
         offlineOverlay = findViewById(R.id.offlineOverlay);
         Button retryBtn = findViewById(R.id.retryBtn);
 
@@ -197,8 +201,7 @@ public class MainActivity extends AppCompatActivity {
         updateDismissBtn = findViewById(R.id.updateDismissBtn);
         updateProgressBar = findViewById(R.id.updateProgressBar);
 
-        swipeRefresh.setColorSchemeColors(Color.parseColor("#5B21B6"), Color.parseColor("#FBBF24"));
-        swipeRefresh.setOnRefreshListener(() -> webView.reload());
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         retryBtn.setOnClickListener(v -> {
             offlineOverlay.setVisibility(View.GONE);
@@ -314,14 +317,12 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                swipeRefresh.setRefreshing(false);
                 CookieManager.getInstance().flush();
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame() && !isNetworkAvailable()) {
-                    swipeRefresh.setRefreshing(false);
                     offlineOverlay.setVisibility(View.VISIBLE);
                 }
             }
@@ -331,19 +332,26 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 mainHandler.post(() -> {
+                    java.util.List<String> missingPermissions = new java.util.ArrayList<>();
                     for (String res : request.getResources()) {
                         if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
                             if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
-                                    == PackageManager.PERMISSION_GRANTED) {
-                                request.grant(request.getResources());
-                            } else {
-                                pendingWebPermissionRequest = request;
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                                    != PackageManager.PERMISSION_GRANTED) {
+                                missingPermissions.add(Manifest.permission.CAMERA);
                             }
-                            return;
+                        } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                            if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                                    != PackageManager.PERMISSION_GRANTED) {
+                                missingPermissions.add(Manifest.permission.RECORD_AUDIO);
+                            }
                         }
                     }
-                    request.grant(request.getResources());
+                    if (missingPermissions.isEmpty()) {
+                        request.grant(request.getResources());
+                    } else {
+                        pendingWebPermissionRequest = request;
+                        webPermissionsLauncher.launch(missingPermissions.toArray(new String[0]));
+                    }
                 });
             }
 
