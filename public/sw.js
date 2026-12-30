@@ -119,6 +119,24 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  if (event.data?.type === "tanzim-inspect-offline" && event.ports[0]) {
+    const port = event.ports[0];
+    event.waitUntil((async () => {
+      try {
+        const keys = await caches.has(CACHE_NAME)
+          ? await (await caches.open(CACHE_NAME)).keys() : [];
+        const urls = new Set(keys.map(key => key.url));
+        const stored = RESOURCES.filter(url => urls.has(url)).length;
+        port.postMessage({
+          build: BUILD_ID, stored, total: RESOURCES.length,
+          ready: urls.has(READY_MARKER) && stored === RESOURCES.length,
+        });
+      } catch {
+        port.postMessage(null);
+      }
+    })());
+    return;
+  }
   if (event.data?.type === "tanzim-save-offline") {
     const port = event.ports[0];
     if (!port) return;

@@ -43,6 +43,7 @@ import { Route as SettingProductsRouteImport } from './routes/setting/products'
 import { Route as SettingPersonnelRouteImport } from './routes/setting/personnel'
 import { Route as SettingPermissionsRouteImport } from './routes/setting/permissions'
 import { Route as SettingIndustryRouteImport } from './routes/setting/industry'
+import { Route as SettingHealthRouteImport } from './routes/setting/health'
 import { Route as SettingExportRouteImport } from './routes/setting/export'
 import { Route as SettingCategoriesRouteImport } from './routes/setting/categories'
 import { Route as SettingCatalogsRouteImport } from './routes/setting/catalogs'
@@ -255,6 +256,11 @@ const SettingPermissionsRoute = SettingPermissionsRouteImport.update({
 const SettingIndustryRoute = SettingIndustryRouteImport.update({
   id: '/industry',
   path: '/industry',
+  getParentRoute: () => SettingRouteRoute,
+} as any)
+const SettingHealthRoute = SettingHealthRouteImport.update({
+  id: '/health',
+  path: '/health',
   getParentRoute: () => SettingRouteRoute,
 } as any)
 const SettingExportRoute = SettingExportRouteImport.update({
@@ -515,6 +521,7 @@ export interface FileRoutesByFullPath {
   '/setting/catalogs': typeof SettingCatalogsRoute
   '/setting/categories': typeof SettingCategoriesRoute
   '/setting/export': typeof SettingExportRoute
+  '/setting/health': typeof SettingHealthRoute
   '/setting/industry': typeof SettingIndustryRoute
   '/setting/permissions': typeof SettingPermissionsRoute
   '/setting/personnel': typeof SettingPersonnelRoute
@@ -588,6 +595,7 @@ export interface FileRoutesByTo {
   '/setting/catalogs': typeof SettingCatalogsRoute
   '/setting/categories': typeof SettingCategoriesRoute
   '/setting/export': typeof SettingExportRoute
+  '/setting/health': typeof SettingHealthRoute
   '/setting/industry': typeof SettingIndustryRoute
   '/setting/permissions': typeof SettingPermissionsRoute
   '/setting/personnel': typeof SettingPersonnelRoute
@@ -668,6 +676,7 @@ export interface FileRoutesById {
   '/setting/catalogs': typeof SettingCatalogsRoute
   '/setting/categories': typeof SettingCategoriesRoute
   '/setting/export': typeof SettingExportRoute
+  '/setting/health': typeof SettingHealthRoute
   '/setting/industry': typeof SettingIndustryRoute
   '/setting/permissions': typeof SettingPermissionsRoute
   '/setting/personnel': typeof SettingPersonnelRoute
@@ -748,6 +757,7 @@ export interface FileRouteTypes {
     | '/setting/catalogs'
     | '/setting/categories'
     | '/setting/export'
+    | '/setting/health'
     | '/setting/industry'
     | '/setting/permissions'
     | '/setting/personnel'
@@ -821,6 +831,7 @@ export interface FileRouteTypes {
     | '/setting/catalogs'
     | '/setting/categories'
     | '/setting/export'
+    | '/setting/health'
     | '/setting/industry'
     | '/setting/permissions'
     | '/setting/personnel'
@@ -900,6 +911,7 @@ export interface FileRouteTypes {
     | '/setting/catalogs'
     | '/setting/categories'
     | '/setting/export'
+    | '/setting/health'
     | '/setting/industry'
     | '/setting/permissions'
     | '/setting/personnel'
@@ -1200,6 +1212,13 @@ declare module '@tanstack/react-router' {
       path: '/industry'
       fullPath: '/setting/industry'
       preLoaderRoute: typeof SettingIndustryRouteImport
+      parentRoute: typeof SettingRouteRoute
+    }
+    '/setting/health': {
+      id: '/setting/health'
+      path: '/health'
+      fullPath: '/setting/health'
+      preLoaderRoute: typeof SettingHealthRouteImport
       parentRoute: typeof SettingRouteRoute
     }
     '/setting/export': {
@@ -1655,6 +1674,7 @@ interface SettingRouteRouteChildren {
   SettingCatalogsRoute: typeof SettingCatalogsRoute
   SettingCategoriesRoute: typeof SettingCategoriesRoute
   SettingExportRoute: typeof SettingExportRoute
+  SettingHealthRoute: typeof SettingHealthRoute
   SettingIndustryRoute: typeof SettingIndustryRoute
   SettingPermissionsRoute: typeof SettingPermissionsRoute
   SettingPersonnelRoute: typeof SettingPersonnelRoute
@@ -1679,6 +1699,7 @@ const SettingRouteRouteChildren: SettingRouteRouteChildren = {
   SettingCatalogsRoute: SettingCatalogsRoute,
   SettingCategoriesRoute: SettingCategoriesRoute,
   SettingExportRoute: SettingExportRoute,
+  SettingHealthRoute: SettingHealthRoute,
   SettingIndustryRoute: SettingIndustryRoute,
   SettingPermissionsRoute: SettingPermissionsRoute,
   SettingPersonnelRoute: SettingPersonnelRoute,

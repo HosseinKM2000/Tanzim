@@ -59,6 +59,55 @@ test("PWA manifest and service worker are served", async ({ request }) => {
   expect(source).not.toContain("precacheApplication().then(() => self.skipWaiting())");
 });
 
+test("offline health detects a missing file, repairs it and exports a private report offline", async ({ page, context }, testInfo) => {
+  test.setTimeout(100_000);
+  const user = {
+    id: 7001, store_id: 7101, membership_id: 7201, industry_id: 1, username: "private-profile",
+    first_name: "Test", last_name: "Owner", plan: "free", role: "USER", is_active: true,
+    is_admin: false, is_system_admin: false, is_store_owner: true, store_operating_mode: "solo",
+    store_policy_version: 1, created_at: "2026-11-04T00:00:00Z",
+  };
+  await page.addInitScript(({ user, dark }) => {
+    sessionStorage.setItem("tanzim-offline-ready-notified", "1");
+    localStorage.setItem("inventory-appearance", dark ? "dark" : "light");
+    localStorage.setItem("access_token", JSON.stringify("private-test-token"));
+    localStorage.setItem("inventory-last-user", JSON.stringify(user));
+  }, { user, dark: Boolean(testInfo.project.use.isMobile) });
+  await page.route("**/api/**", route => route.fulfill({ json: route.request().url().endsWith("/auth/me") ? user : {} }));
+  await page.addLocatorHandler(page.locator(".guided-tour-close"), close => close.click());
+  await page.goto("/setting");
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 35000 }).toBe(true);
+  await page.locator('a[href="/setting/health"]').first().click();
+  const health = page.locator(".device-health");
+  await expect(health.locator("h2")).toContainText("فایل‌های آفلاین آماده‌اند");
+  await expect(health.locator("h2")).toBeInViewport({ ratio: 1 });
+  await expect(health.getByRole("button", { name: "بررسی دوباره" })).toBeVisible();
+  expect(await health.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  if (testInfo.project.use.isMobile) {
+    const summary = await health.locator(".dh-summary").boundingBox();
+    const button = await health.locator(".dh-summary button").boundingBox();
+    expect(button!.width).toBeGreaterThan(summary!.width * .75);
+  }
+  await testInfo.attach("health", { body: await page.screenshot({ scale: "css" }), contentType: "image/png" });
+  expect(await page.evaluate(async () => {
+    const build = document.querySelector<HTMLMetaElement>('meta[name="tanzim-build"]')!.content;
+    return (await caches.open("tanzim-app-" + build)).delete("/favicon-16.png", { ignoreVary: true });
+  })).toBe(true);
+  await health.getByRole("button", { name: "بررسی دوباره" }).click();
+  await expect(health.locator("h2")).toContainText("کامل نیست");
+  await health.getByRole("button", { name: "ترمیم فایل‌ها" }).click();
+  await expect(health.locator("h2")).toContainText("فایل‌های آفلاین آماده‌اند", { timeout: 20000 });
+  await context.setOffline(true);
+  await page.reload();
+  await expect(health.locator("h2")).toContainText("فایل‌های آفلاین آماده‌اند");
+  await expect(health.getByRole("button", { name: "ترمیم فایل‌ها" })).toBeDisabled();
+  const download = page.waitForEvent("download");
+  await health.getByRole("button", { name: "دریافت گزارش" }).click();
+  const report = await (await import("node:fs/promises")).readFile(await (await download).path(), "utf8");
+  expect(JSON.parse(report)).toMatchObject({ online: false, ready: true });
+  expect(report).not.toMatch(/private-profile|private-test-token|store_id|membership_id|payload/);
+});
+
 test("prepares unvisited core routes and local inventory for an offline cold page", async ({ page, context }) => {
   const userId = 9001;
   await page.route("http://localhost:8000/api/**", (route) => route.abort());

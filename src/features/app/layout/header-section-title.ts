@@ -37,6 +37,7 @@ const SUBSECTION_TITLES: Record<string, string> = {
   "/setting/permissions": "دسترسی‌ها",
   "/setting/subscription": "اشتراک من",
   "/setting/update": "بروزرسانی",
+  "/setting/health": "سلامت برنامه",
   "/tools/invoices": "فاکتورها",
   "/tools/counterparties": "طرف‌حساب‌ها",
   "/tools/scanner": "اسکنر",
