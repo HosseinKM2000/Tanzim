@@ -3,11 +3,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy import func, select
 
 from ..config import settings
 from ..deps import CurrentProductCreator, CurrentProductDeleter, CurrentProductReader, DbSession, require_capability
+from ..services.activity_log_formatter import (
+    log_product_created,
+    log_product_deleted,
+    log_product_updated,
+    snapshot_product,
+)
 from ..services.store_authorization import StorePermission, require_store_permission, project_inventory_item
 from ..models import BarcodeReservation, CatalogFamily, CatalogProduct, CatalogProductFamily, Category, InventoryItem, InventoryTransaction, InvoiceLine, ProductBarcode, ProductSku, Store
 from sqlalchemy.orm import joinedload, selectinload
@@ -176,6 +182,7 @@ def list_products(
 
 @router.post("", response_model=InventoryOut, status_code=status.HTTP_201_CREATED)
 async def create_product(
+    request: Request,
     current_user: CurrentProductCreator,
     db: DbSession,
     name: Annotated[str, Form(min_length=1)],
@@ -259,12 +266,14 @@ async def create_product(
     store.has_historical_inventory_usage = True
     db.commit()
     db.refresh(product)
+    log_product_created(db, current_user, product, path="/api/products", request=request)
     return project_inventory_item(db, current_user, product)
 
 
 @router.patch("/{product_id}", response_model=InventoryOut)
 async def update_product(
     product_id: int,
+    request: Request,
     current_user: CurrentProductReader,
     db: DbSession,
     name: Annotated[str | None, Form()] = None,
@@ -295,6 +304,7 @@ async def update_product(
     if purchase_price is not None:
         require_store_permission(db, current_user, StorePermission.PURCHASE_PRICE_CHANGE)
     product = _get_owned_product(db, product_id, current_user.store_id)
+    before_snap = snapshot_product(db, product)
     store = db.get(Store, current_user.store_id)
     if store is None:
         raise HTTPException(status_code=404, detail="STORE_NOT_FOUND")
@@ -345,14 +355,16 @@ async def update_product(
 
     db.commit()
     db.refresh(product)
+    log_product_updated(db, current_user, before_snap, product, path=f"/api/products/{product_id}", request=request)
     return project_inventory_item(db, current_user, product)
 
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_product(
-    product_id: int, current_user: CurrentProductDeleter, db: DbSession
+    product_id: int, request: Request, current_user: CurrentProductDeleter, db: DbSession
 ) -> None:
     product = _get_owned_product(db, product_id, current_user.store_id)
+    before_snap = snapshot_product(db, product)
     if product.is_catalog_backed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -414,6 +426,7 @@ def delete_product(
         if private_catalog is not None:
             db.delete(private_catalog)
     db.commit()
+    log_product_deleted(db, current_user, before_snap, path=f"/api/products/{product_id}", request=request)
 
 
 @router.get("/stats", response_model=InventoryStats)

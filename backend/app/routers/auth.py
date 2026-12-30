@@ -317,6 +317,7 @@ def me(
 )
 def update_me(
     payload: UserUpdate,
+    request: Request,
     current_user: CurrentUser,
     db: DbSession,
 ):
@@ -333,11 +334,44 @@ def update_me(
             detail="Username already exists",
         )
 
-    return update_user(
+    before_fields = {
+        "first_name": current_user.first_name,
+        "last_name": current_user.last_name,
+        "username": current_user.username,
+        "store_name": getattr(current_user, "store_name", None),
+        "price_display_unit": getattr(current_user, "price_display_unit", None),
+    }
+    updated = update_user(
         db=db,
         user=current_user,
         payload=payload,
     )
+    response_out = UserOut.model_validate(updated)
+    try:
+        from ..services.activity_log_formatter import log_operational_event
+        changes: list[str] = []
+        if payload.first_name is not None and payload.first_name != before_fields["first_name"]:
+            changes.append(f"نام: «{before_fields['first_name'] or '-'}» ← «{response_out.first_name or '-'}»")
+        if payload.last_name is not None and payload.last_name != before_fields["last_name"]:
+            changes.append(f"نام خانوادگی: «{before_fields['last_name'] or '-'}» ← «{response_out.last_name or '-'}»")
+        if payload.username is not None and payload.username != before_fields["username"]:
+            changes.append(f"نام کاربری: «{before_fields['username']}» ← «{response_out.username}»")
+        new_store_name = response_out.store_name
+        if new_store_name and new_store_name != before_fields["store_name"]:
+            changes.append(f"نام فروشگاه: «{before_fields['store_name'] or '-'}» ← «{new_store_name}»")
+        new_unit = response_out.price_display_unit
+        if new_unit and new_unit != before_fields["price_display_unit"]:
+            unit_fa = {"TOMAN": "تومان", "RIAL": "ریال"}
+            changes.append(f"واحد قیمت: {unit_fa.get(str(before_fields['price_display_unit']), '-')} ← {unit_fa.get(str(new_unit), str(new_unit))}")
+        if changes:
+            log_operational_event(
+                db, updated, event_type="admin", title="✏️ ویرایش مشخصات پروفایل و فروشگاه",
+                extra_fields={"📝 تغییرات": "\n" + "\n".join(f"• {c}" for c in changes)},
+                path="/api/auth/me", request=request,
+            )
+    except Exception:
+        logger.exception("Failed to log profile update")
+    return response_out
 
 # =========================================================
 # CHANGE PASSWORD
@@ -377,14 +411,28 @@ def update_password(
 )
 def set_industry(
     payload: IndustrySelect,
+    request: Request,
     current_user: CurrentUser,
     db: DbSession,
 ):
-    return provision_industry_inventory(
+    res = provision_industry_inventory(
         db=db,
         user=current_user,
         industry_id=payload.industry_id,
     )
+    response_out = UserOut.model_validate(res)
+    try:
+        from ..models import Industry
+        from ..services.activity_log_formatter import log_operational_event
+        ind = db.get(Industry, payload.industry_id)
+        log_operational_event(
+            db, res, event_type="admin", title="🏭 انتخاب حوزه کاری فروشگاه",
+            extra_fields={"حوزه کاری": ind.name if ind else f"#{payload.industry_id}"},
+            path="/api/auth/industry", request=request,
+        )
+    except Exception:
+        logger.exception("Failed to log industry selection")
+    return response_out
 
 @router.post("/logout")
 def logout_endpoint(

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 
 from ..deps import CurrentProductReader, CurrentUser, CurrentWritableUser, DbSession
@@ -14,6 +14,7 @@ from ..schemas import (
     ProductSkuReplace,
     ProductSkuRetire,
 )
+from ..services.activity_log_formatter import log_operational_event, snapshot_product_by_id
 from ..services.activity_service import record_store_activity
 from ..services.product_identification_service import (
     SKU_NORMALIZATION_VERSION,
@@ -50,7 +51,7 @@ def read_settings(current_user: CurrentUser, db: DbSession):
 
 
 @router.patch("", response_model=IdentificationSettingsOut)
-def update_settings(payload: IdentificationSettingsUpdate, current_user: CurrentUser, db: DbSession):
+def update_settings(payload: IdentificationSettingsUpdate, request: Request, current_user: CurrentUser, db: DbSession):
     context = owner_store_context(db, current_user)
     before = _output(get_identification_settings(db, context.store.id)).model_dump(mode="json")
     updated = update_identification_settings(
@@ -72,6 +73,11 @@ def update_settings(payload: IdentificationSettingsUpdate, current_user: Current
     )
     db.commit()
     db.refresh(updated)
+    log_operational_event(
+        db, current_user, event_type="inventory", title="⚙️ تغییر تنظیمات کد کالا (SKU)",
+        extra_fields={"🔖 حالت کدگذاری": updated.sku_mode, "پیشوند": updated.sku_prefix or "-"},
+        path="/api/store/product-identification", request=request,
+    )
     return _output(updated)
 
 
@@ -95,6 +101,7 @@ def list_product_skus(product_id: int, current_user: CurrentProductReader, db: D
 def create_product_sku(
     product_id: int,
     payload: ProductSkuCreate,
+    request: Request,
     response: Response,
     current_user: CurrentWritableUser,
     db: DbSession,
@@ -124,6 +131,13 @@ def create_product_sku(
         response.status_code = status.HTTP_200_OK
     db.commit()
     db.refresh(sku)
+    if created:
+        prod = snapshot_product_by_id(db, context.store.id, product_id) or {}
+        log_operational_event(
+            db, current_user, event_type="inventory", title="🔖 ثبت کد کالا (SKU)",
+            extra_fields={"📦 نام کالا": prod.get("name") or f"کالای #{product_id}", "🔖 کد کالا": sku.raw_value},
+            path=f"/api/store/product-identification/products/{product_id}/skus", status_code=201, request=request,
+        )
     return sku
 
 
@@ -152,6 +166,7 @@ def resolve_product_sku(
 def retire_product_sku(
     sku_id: int,
     payload: ProductSkuRetire,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ):
@@ -173,6 +188,12 @@ def retire_product_sku(
     )
     db.commit()
     db.refresh(sku)
+    prod = snapshot_product_by_id(db, context.store.id, sku.product_id) or {}
+    log_operational_event(
+        db, current_user, event_type="inventory", title="🔖 بازنشانی کد کالا (SKU)",
+        extra_fields={"📦 نام کالا": prod.get("name") or f"کالای #{sku.product_id}", "🔖 کد کالا": sku.raw_value},
+        path=f"/api/store/product-identification/skus/{sku_id}/retire", request=request,
+    )
     return sku
 
 
@@ -180,6 +201,7 @@ def retire_product_sku(
 def replace_product_sku(
     sku_id: int,
     payload: ProductSkuReplace,
+    request: Request,
     current_user: CurrentWritableUser,
     db: DbSession,
 ):
@@ -206,4 +228,13 @@ def replace_product_sku(
         },
     )
     db.commit()
+    prod = snapshot_product_by_id(db, context.store.id, replacement.product_id) or {}
+    log_operational_event(
+        db, current_user, event_type="inventory", title="🔖 جایگزینی کد کالا (SKU)",
+        extra_fields={
+            "📦 نام کالا": prod.get("name") or f"کالای #{replacement.product_id}",
+            "🔖 تغییر کد": f"«{retired.raw_value}» ← «{replacement.raw_value}»",
+        },
+        path=f"/api/store/product-identification/skus/{sku_id}/replace", request=request,
+    )
     return {"retired": ProductSkuOut.model_validate(retired), "replacement": ProductSkuOut.model_validate(replacement)}
