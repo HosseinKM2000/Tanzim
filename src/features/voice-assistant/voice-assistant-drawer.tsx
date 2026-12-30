@@ -295,7 +295,7 @@ export function VoiceAssistantFab() {
           background: "linear-gradient(135deg, #6d28d9 0%, #4f46e5 100%)",
           boxShadow: "0 10px 26px rgba(109, 40, 217, 0.38)",
         }}
-        className="voice-launcher fixed z-40 flex items-center gap-1.5 rounded-full px-3.5 text-white transition hover:scale-105 active:scale-95"
+        className="voice-launcher z-40 flex items-center gap-1.5 rounded-full px-3.5 text-white transition hover:scale-105 active:scale-95"
       >
         <Mic size={20} />
         <span className="hidden text-xs font-bold sm:inline">دستیار صوتی</span>
