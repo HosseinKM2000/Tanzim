@@ -200,6 +200,7 @@ function summarizeVoice(v) {
     sourceKind: v.sourceKind,
     transcript: v.transcript || "",
     status: v.status || "ready",
+    error: v.error || null,
   };
 }
 
@@ -506,15 +507,21 @@ export function createVoiceStudioServer({
               const v = voices.get(tr.id);
               if (v) {
                 v.transcript = tr.text;
-                v.status = "done";
+                v.error = tr.error || null;
+                v.status = tr.error ? "error" : "done";
               }
             }
             job.status = "done";
             job.completed = job.total;
-            job.message = `تکمیل شد: ${result.items.length} قلم کالا استخراج شد.`;
+            const failCount = (result.failedFiles || []).length;
+            job.message = failCount
+              ? `تکمیل با هشدار: ${result.items.length} قلم کالا استخراج شد و ${failCount} وویس خطا داشت.`
+              : `تکمیل شد: ${result.items.length} قلم کالا استخراج شد.`;
             job.result = {
               items: result.items,
               voices: sortedVoicesList().map(summarizeVoice),
+              failedFiles: result.failedFiles || [],
+              stats: result.stats || null,
             };
           } catch (err) {
             job.status = "error";

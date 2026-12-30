@@ -406,6 +406,19 @@ select {
   background: var(--accent-soft);
 }
 
+.voice-item.is-error {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.voice-error-preview {
+  font-size: 11.5px;
+  color: var(--danger);
+  padding-right: 34px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
 .voice-item-top {
   display: flex;
   align-items: center;
