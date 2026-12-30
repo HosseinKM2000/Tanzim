@@ -8,6 +8,11 @@ import type { SyncStatus } from "@/shared/lib/infrastructure/sync/sync-status";
 const syncServiceMocks = vi.hoisted(() => ({ retry: vi.fn() }));
 
 let online = true;
+let manual = false;
+vi.mock("@/shared/lib/infrastructure/sync/sync-preference", () => ({
+  preferenceKey: () => "test",
+  readPreference: () => ({ mode: manual ? "manual" : "instant" }),
+}));
 let status: SyncStatus = {
   state: "idle",
   pending: 0,
@@ -35,12 +40,37 @@ describe("header connection status", () => {
     vi.useFakeTimers();
     syncServiceMocks.retry.mockReset();
     online = true;
+    manual = false;
     status = { state: "idle", pending: 0, lastSyncedAt: null, error: null };
   });
 
   afterEach(() => {
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
+  });
+
+  it.each(["offline", "manual", "instant"])("shows queued edits in %s mode without moving the icon", mode => {
+    online = mode !== "offline";
+    manual = mode === "manual";
+    const { container } = renderStatus();
+    const badge = container.querySelector(".sync-status-badge")!;
+    const icon = badge.querySelector(".sync-status-icon");
+    const edit = () => { act(() => { window.dispatchEvent(new Event("tanzim:queue-edit")); }); };
+    expect(badge.querySelector(".sync-edit-progress")).toBeNull();
+    edit();
+    const ring = badge.querySelector(".sync-edit-progress");
+    if (mode === "instant") {
+      expect(ring).toBeNull();
+      return;
+    }
+    expect(ring?.parentElement).toBe(badge);
+    edit();
+    const restarted = badge.querySelector(".sync-edit-progress")!;
+    expect(restarted).not.toBe(ring);
+    expect(badge.querySelector(".sync-status-icon")).toBe(icon);
+    expect(badge).toHaveAttribute("aria-expanded", "false");
+    fireEvent.animationEnd(restarted);
+    expect(badge.querySelector(".sync-edit-progress")).toBeNull();
   });
 
   it.each(["online", "offline"])("keeps a single collapsed icon for %s edits and still opens on click", mode => {

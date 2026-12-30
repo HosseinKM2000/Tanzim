@@ -1,3 +1,4 @@
+import Dexie from "dexie";
 import { queueStorage } from "../storage/queue-storage";
 import { syncResourceKey, type QueueAction, type SyncQueueItem } from "../storage/types";
 import { accessState } from "@/shared/access/access-state";
@@ -242,6 +243,13 @@ export const queueService = {
       policyVersion,
     });
     void requestBackgroundSync();
+    // Compacted edits also deserve feedback, but only after the write commits.
+    if (typeof window !== "undefined") {
+      const notify = () => { window.dispatchEvent(new Event("tanzim:queue-edit")); };
+      const transaction = Dexie.currentTransaction;
+      if (transaction) transaction.on("complete", notify);
+      else notify();
+    }
     return options.operationId ?? compactable?.operationId;
   },
 
