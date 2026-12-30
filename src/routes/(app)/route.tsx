@@ -8,6 +8,7 @@ import { PermissionOnboardingCard } from "@/features/permissions/components/perm
 import { InteractiveGuidedTour } from "@/features/onboarding/guided-tour";
 import { AndroidUpdateBanner } from "@/features/android-update/android-update-banner";
 import { ForceUpdateGate } from "@/features/app-update/components/force-update-gate";
+import { VoiceAssistantFab } from "@/features/voice-assistant/voice-assistant-drawer";
 
 import { accessState } from "@/shared/access/access-state";
 import { isAuthenticated as hasAuthToken } from "@/shared/api/token-store";
@@ -80,6 +81,7 @@ function ProtectedLayout() {
         </div>
       </div>
       {showOperationalNav && <NavMenu />}
+      {showOperationalNav && <VoiceAssistantFab />}
       <InteractiveGuidedTour active={showOperationalNav} />
     </div>
   );
