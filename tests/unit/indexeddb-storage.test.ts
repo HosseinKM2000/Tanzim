@@ -9,6 +9,7 @@ import { product } from "../helpers/product";
 import { localMutationStorage } from "@/shared/lib/infrastructure/storage/local-mutation-storage";
 import { isAccessDeniedOutcomeUnresolved, queueService } from "@/shared/lib/infrastructure/sync/queue.service";
 import { inventoryService } from "@/features/app/inventory/services/inventory-service";
+import { healthReport, readHealth } from "@/features/app-update/services/health";
 
 function user(id: number): User {
   return {
@@ -41,6 +42,26 @@ describe("IndexedDB repositories", () => {
       db.syncQueue.clear(),
       db.syncMetadata.clear(),
     ]);
+  });
+
+  it("isolates health metrics by actor and store and excludes operational data from exports", async () => {
+    accessState.saveUser({ ...user(1), store_id: 91, is_store_owner: true });
+    await localMutationStorage.inventory(() => db.inventoryItems.put({
+      ...product({ id: 901 }), local_key: "1:91:901", local_user_id: 1, local_store_id: 91,
+    }));
+    await queueService.enqueue("product", 901, "UPDATE", { id: 901, note: "private-message" });
+    const [item] = await db.syncQueue.toArray();
+    await db.syncQueue.bulkAdd([
+      { ...item, id: "another-store", storeId: 92 },
+      { ...item, id: "another-person", ownerUserId: 2 },
+      { ...item, id: "blocked", status: "fatal_error", lastError: "private-error" },
+    ]);
+    const health = await readHealth(1, 91);
+    expect(health.queue).toEqual({ pending: 1, blocked: 1 });
+    expect(health.writeMs).not.toBeNull();
+    expect(healthReport(health, false, "1", "build")).not.toMatch(/private-|operationId|ownerUserId|storeId/);
+    accessState.saveUser({ ...user(1), store_id: 92, is_store_owner: true });
+    expect((await readHealth(1, 92)).writeMs).toBeNull();
   });
 
   it("keeps a prior-attempt access denial as non-retrying unresolved evidence", async () => {

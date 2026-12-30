@@ -36,11 +36,22 @@ function storageFailureCode(error: unknown): LocalStorageFailureCode | null {
   return null;
 }
 
+// Keep only the most recent successful transaction duration in this tab.
+let lastWrite: { user: number; store: number; ms: number } | undefined;
+
+export function lastLocalWriteMs() {
+  const actor = accessState.user();
+  return lastWrite && actor?.id === lastWrite.user && actor.store_id === lastWrite.store
+    ? lastWrite.ms : null;
+}
+
 async function run<T>(
   tables: Parameters<typeof db.transaction>[1][],
   operation: () => Promise<T>,
 ): Promise<T> {
-  const userId = accessState.user()?.id;
+  const actor = accessState.user();
+  const userId = actor?.id;
+  const start = performance.now();
   const execute = async () => {
     if (userId) {
       const keys = [`tanzim:${userId}:restore-maintenance`, `tanzim:${userId}:mode-activation-maintenance`];
@@ -61,10 +72,13 @@ async function run<T>(
     return withIdbRetry(() => db.transaction("rw", tables, operation));
   };
   try {
-    if (userId && navigator.locks) {
-      return await navigator.locks.request(`tanzim-local-mutations:${userId}`, execute);
+    const result = userId && navigator.locks
+      ? await navigator.locks.request(`tanzim-local-mutations:${userId}`, execute)
+      : await execute();
+    if (userId && actor?.store_id) {
+      lastWrite = { user: userId, store: actor.store_id, ms: Math.round(performance.now() - start) };
     }
-    return await execute();
+    return result;
   } catch (error) {
     const code = storageFailureCode(error);
     if (code) throw new LocalStorageWriteError(code, error);
