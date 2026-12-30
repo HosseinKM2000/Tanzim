@@ -87,7 +87,7 @@ export function loadDefaultConfig(repoRoot) {
       templateCfg.industryContext ||
       "لوازم یدکی خودرو (پژو، سمند، پراید، ۲۰۶، XU7P و قطعات مصرفی)",
     unitPlacement: templateCfg.unitPlacement || "description",
-    batchSize: Number(templateCfg.batchSize) || 6,
+    batchSize: Number(templateCfg.batchSize) || 4,
     convertAudioWithFfmpeg: templateCfg.convertAudioWithFfmpeg !== false,
     lastFolder:
       repoRoot && fs.existsSync(path.join(repoRoot, "voices"))
