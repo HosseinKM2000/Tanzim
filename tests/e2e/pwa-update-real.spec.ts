@@ -62,11 +62,14 @@ test("real two-build update preserves durable work, old tabs, and offline bytes"
   };
 
   await context.addInitScript(({ value }) => {
+    for (const tour of ["app-overview", "settings-overview"]) {
+      localStorage.setItem(`tanzim:guided-tour:v2:${value.id}:${value.store_id}:${tour}`, "completed");
+    }
     localStorage.setItem("access_token", JSON.stringify("update-test-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify(value));
     localStorage.setItem("pwa-update-load-count", String(Number(localStorage.getItem("pwa-update-load-count") ?? "0") + 1));
   }, { value: user });
-  await context.route("http://localhost:8000/api/**", async (route) => {
+  await context.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/auth/me") return json(route, user);
     if (url.pathname.includes("entitlement")) return json(route, {
@@ -84,7 +87,7 @@ test("real two-build update preserves durable work, old tabs, and offline bytes"
     page.on("pageerror", (error) => startupErrors.push(error.stack ?? error.message));
     page.on("console", (message) => { if (message.type() === "error") startupErrors.push(message.text()); });
     await page.goto(`${origin}/setting/update`);
-    await page.waitForTimeout(500);
+    await page.getByRole("heading", { name: "بروزرسانی برنامه" }).waitFor({ timeout: 12_000 }).catch(() => undefined);
     if (!(await page.getByRole("heading", { name: "بروزرسانی برنامه" }).count())) {
       throw new Error(`startup failed at ${page.url()}: ${startupErrors.join(" | ")} server=${serverErrors.join(" | ")} body=${(await page.locator("body").innerText()).slice(0, 500)}`);
     }
@@ -96,7 +99,7 @@ test("real two-build update preserves durable work, old tabs, and offline bytes"
     })).toBe(true);
     await page.evaluate(async () => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open("inventory-db");
+        const request = indexedDB.open("tanzim-db-v2");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -150,6 +153,18 @@ test("real two-build update preserves durable work, old tabs, and offline bytes"
     await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? "none"), { timeout: 20_000 }).toBe("installed");
     await expect(page.getByRole("button", { name: "نصب نسخه جدید" })).toBeVisible();
 
+    const published = JSON.parse(await readFile(path.join(root, "app-release.json"), "utf8"));
+    // A cold navigation must not fall back to A while another tab holds activation.
+    await context.setOffline(true);
+    const cold = await context.newPage();
+    await cold.goto(`${origin}/setting/update`);
+    await expect(cold.locator('meta[name="tanzim-build"]')).toHaveAttribute("content", published.build_id);
+    await expect(cold.getByRole("heading", { name: "بروزرسانی برنامه" })).toBeVisible();
+    await cold.close();
+    await context.setOffline(false);
+    await page.getByRole("button", { name: "ذخیره آخرین نسخه برای استفاده آفلاین" }).click();
+    await expect(page.getByText(/برای استفاده آفلاین ذخیره و بررسی شد/)).toBeVisible({ timeout: 15_000 });
+
     await oldTab.evaluate(() => {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -192,7 +207,7 @@ test("real two-build update preserves durable work, old tabs, and offline bytes"
     await expect(page.getByRole("heading", { name: "بروزرسانی برنامه" })).toBeVisible();
     expect(await page.evaluate(async () => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open("inventory-db"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+        const request = indexedDB.open("tanzim-db-v2"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
       });
       const value = await new Promise<unknown>((resolve, reject) => {
         const request = database.transaction("syncQueue").objectStore("syncQueue").get("durable-queue");
@@ -221,7 +236,7 @@ test("real two-build update preserves durable work, old tabs, and offline bytes"
     await expect(offline.locator("main").first()).toBeVisible();
     const preserved = await offline.evaluate(async () => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open("inventory-db"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+        const request = indexedDB.open("tanzim-db-v2"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
       });
       const operation = await new Promise<Record<string, unknown>>((resolve, reject) => {
         const request = database.transaction("syncQueue").objectStore("syncQueue").get("durable-queue");

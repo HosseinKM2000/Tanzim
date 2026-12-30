@@ -35,49 +35,45 @@ const APP_SHELL = [
   "fonts/vazirmatn/Vazirmatn-Variable.woff2",
 ].map(scoped);
 
-async function manifestAssets() {
-  const response = await fetch(scoped(".vite/manifest.json"), {
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error("Vite manifest is unavailable");
-
-  const manifest = await response.json();
-  const assets = new Set();
-  for (const entry of Object.values(manifest)) {
-    for (const file of [entry.file, ...(entry.css || []), ...(entry.assets || [])]) {
-      if (file) assets.add(scoped(file));
-    }
-  }
-  if (assets.size === 0) throw new Error("Vite manifest has no application assets");
-  return [...assets];
-}
+// Stamped from the build manifest, including lazy routes. No public .vite directory required.
+const BUILD_ASSETS = /* build assets */ [];
+const RESOURCES = [...new Set([...APP_SHELL, ...BUILD_ASSETS.map(scoped)])];
+const LATEST = scoped(".__latest-complete");
+const INDEX_CACHE = "tanzim-offline-index";
+let saving;
 
 async function precacheApplication() {
+  if (!BUILD_ASSETS.length) throw new Error("Missing build assets");
   const cache = await caches.open(CACHE_NAME);
-  const resources = [...APP_SHELL, ...(await manifestAssets())];
-
-  // Installation is all-or-nothing. Activating a shell whose hashed route
-  // chunks are missing would make offline deep links fail with a blank page.
-  // Fetch every resource fresh (bypassing the HTTP cache) before committing
-  // anything so a new service worker never caches a stale previous shell.
-  const responses = await Promise.all(
-    resources.map(async (resource) => {
+  const existing = new Set((await cache.keys()).map(request => request.url));
+  // Never overwrite a working shell with a response from a different deployment.
+  // An incomplete build is not eligible until the last resource is stored.
+  const missing = RESOURCES.filter(resource => !existing.has(resource));
+  if (missing.length) await cache.delete(READY_MARKER);
+  for (let i = 0; i < missing.length; i += 8) {
+    await Promise.all(missing.slice(i, i + 8).map(async resource => {
       const response = await fetch(new Request(resource, { cache: "reload" }));
-      if (!response.ok) {
-        throw new Error(`Precache failed for ${resource}: ${response.status}`);
+      if (!response.ok) throw new Error(`Precache failed: ${response.status}`);
+      if (resource === scoped("./") || resource === scoped("index.html")) {
+        const html = await response.clone().text();
+        if (!html.includes(`name="tanzim-build" content="${BUILD_ID}"`)) throw new Error("Mixed shell");
+      } else if (response.headers.get("content-type")?.includes("text/html")) {
+        throw new Error("Unexpected HTML fallback");
       }
-      return [resource, response];
-    }),
-  );
-  for (const [resource, response] of responses) {
-    await cache.put(resource, response);
+      if (resource === scoped("app-release.json") && (await response.clone().json()).build_id !== BUILD_ID) {
+        throw new Error("Mixed release");
+      }
+      await cache.put(resource, response);
+    }));
   }
-  await cache.put(
-    READY_MARKER,
-    new Response(JSON.stringify({ cache: CACHE_NAME, resources: resources.length }), {
-      headers: { "content-type": "application/json" },
-    }),
-  );
+  if (!(await cache.match(READY_MARKER))) {
+    await cache.put(READY_MARKER, new Response(JSON.stringify({ cache: CACHE_NAME, resources: RESOURCES.length })));
+  }
+}
+
+function ensureSaved() {
+  if (!saving) saving = precacheApplication().finally(() => { saving = undefined; });
+  return saving;
 }
 
 async function isOfflineReady() {
@@ -91,6 +87,7 @@ async function notifyClients(message) {
 }
 
 async function cleanupObsoleteCachesIfSafe() {
+  if (self.registration.installing || self.registration.waiting) return false;
   const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (clients.some((client) => clientBuilds.get(client.id) !== BUILD_ID)) return false;
   const keys = await caches.keys();
@@ -104,7 +101,10 @@ async function cleanupObsoleteCachesIfSafe() {
 
 self.addEventListener("install", (event) => {
   // An update remains waiting until an open client explicitly accepts it.
-  event.waitUntil(precacheApplication());
+  event.waitUntil(ensureSaved().then(async () => {
+    const index = await caches.open(INDEX_CACHE);
+    await index.put(LATEST, new Response(BUILD_ID));
+  }));
 });
 
 self.addEventListener("activate", (event) => {
@@ -119,6 +119,15 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  if (event.data?.type === "tanzim-save-offline") {
+    const port = event.ports[0];
+    if (!port) return;
+    event.waitUntil(ensureSaved().then(
+      () => port.postMessage({ ready: true, buildId: BUILD_ID }),
+      () => port.postMessage({ ready: false }),
+    ));
+    return;
+  }
   if (event.data?.type === "tanzim-activate-update") {
     void self.skipWaiting();
     return;
@@ -158,6 +167,7 @@ async function matchActiveOrOwned(request) {
   for (const key of keys) {
     if (!key.startsWith(OWNED_CACHE_PREFIX) || key === CACHE_NAME) continue;
     const cache = await caches.open(key);
+    if (!(await cache.match(scoped(`.__offline-ready-${key.slice(OWNED_CACHE_PREFIX.length)}`)))) continue;
     const match = await cache.match(request, { ignoreVary: true });
     if (match) return match;
   }
@@ -165,9 +175,21 @@ async function matchActiveOrOwned(request) {
 }
 
 async function matchCachedShell() {
+  // A new navigation may use the fully installed waiting build. Open tabs keep
+  // their original JS and the regular guarded activation/reload workflow.
+  if (self.registration.waiting) {
+    const index = await caches.open(INDEX_CACHE);
+    const latest = await (await index.match(LATEST))?.text();
+    if (latest && latest !== BUILD_ID) {
+      const cache = await caches.open(OWNED_CACHE_PREFIX + latest);
+      if (await cache.match(scoped(`.__offline-ready-${latest}`))) {
+        const shell = await cache.match(scoped("index.html"), { ignoreVary: true });
+        if (shell) return shell;
+      }
+    }
+  }
   return (
-    (await matchActiveOrOwned(scoped("index.html"))) ||
-    (await matchActiveOrOwned(scoped("./"))) ||
+    (await (await caches.open(CACHE_NAME)).match(scoped("index.html"), { ignoreVary: true })) ||
     Response.error()
   );
 }
@@ -237,7 +259,7 @@ self.addEventListener("fetch", (event) => {
 
       try {
         const response = await fetch(request);
-        if (response.ok) {
+        if (response.ok && !response.headers.get("content-type")?.includes("text/html") && relativePath.startsWith("assets/")) {
           const cache = await caches.open(CACHE_NAME);
           await cache.put(request, response.clone());
         }

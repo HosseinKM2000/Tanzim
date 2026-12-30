@@ -95,6 +95,53 @@ export function bindUpdatePolling(
   };
 }
 
+let savingOffline: Promise<string> | null = null;
+
+async function cachePublishedBuild() {
+  if (!import.meta.env.PROD || !registration || !navigator.onLine) throw new Error("OFFLINE_UNAVAILABLE");
+  const current = registration;
+  const [release] = await Promise.all([loadRelease(), current.update()]);
+  if (!release.build_id) throw new Error("MISSING_BUILD");
+  const installing = current.installing;
+  if (installing) {
+    await new Promise<void>((resolve, reject) => {
+      const finish = (ok: boolean) => {
+        clearTimeout(timer);
+        installing.removeEventListener("statechange", check);
+        if (ok) resolve(); else reject(new Error("INSTALL_FAILED"));
+      };
+      const check = () => {
+        if (installing.state === "redundant") finish(false);
+        else if (installing.state !== "installing") finish(true);
+      };
+      const timer = setTimeout(() => finish(false), 120_000);
+      installing.addEventListener("statechange", check);
+      check();
+    });
+  }
+  const worker = current.waiting ?? current.active ?? installing;
+  if (!worker) throw new Error("NO_WORKER");
+  return new Promise<string>((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => {
+      channel.port1.close();
+      reject(new Error("OFFLINE_TIMEOUT"));
+    }, 60_000);
+    channel.port1.onmessage = ({ data }) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      if (data?.ready && data.buildId === release.build_id) resolve(release.version);
+      else reject(new Error("OFFLINE_BUILD_MISMATCH"));
+    };
+    worker.postMessage({ type: "tanzim-save-offline" }, [channel.port2]);
+  });
+}
+
+function saveOffline() {
+  savingOffline ??= cachePublishedBuild().finally(() => { savingOffline = null; });
+  return savingOffline;
+}
+
 async function loadRelease() {
   const response = await fetch(
     new URL("app-release.json", new URL(import.meta.env.BASE_URL, window.location.origin)),
@@ -184,10 +231,14 @@ export const appUpdateService = {
     void checkForUpdate();
   },
   checkForUpdate,
+  saveOffline,
   activateUpdate,
   reloadUpdate,
   connectRegistration(value: ServiceWorkerRegistration) {
     registration = value;
+    const refreshOffline = () => { void saveOffline().catch(() => undefined); };
+    window.addEventListener("online", refreshOffline);
+    refreshOffline();
     if (value.installing && snapshot.status === "current") {
       emit({ status: "installing", canInstall: Boolean(activation) });
     }
