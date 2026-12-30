@@ -9191,3 +9191,15 @@ button.sync-action-tile { width: 100%; font: inherit; cursor: pointer; }
 
 .device-lock-modal[open] { inset: 0; max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; padding: 1rem; border: 0; color: var(--gray-12); background: var(--color-background, Canvas); }
 .device-lock-modal::backdrop { background: Canvas; }
+
+.voice-launcher { right: max(1rem, env(safe-area-inset-right, 0px)); }
+.voice-launcher, .dashboard-support-link {
+  bottom: var(--app-content-bottom-inset);
+  min-height: 2.85rem;
+}
+html[data-keyboard-open="true"] .voice-launcher { display: none; }
+@media (min-width: 1200px) {
+  .voice-launcher, .dashboard-support-link {
+    bottom: max(1.15rem, env(safe-area-inset-bottom, 0px));
+  }
+}
