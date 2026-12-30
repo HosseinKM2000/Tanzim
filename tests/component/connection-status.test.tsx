@@ -8,6 +8,11 @@ import type { SyncStatus } from "@/shared/lib/infrastructure/sync/sync-status";
 const syncServiceMocks = vi.hoisted(() => ({ retry: vi.fn() }));
 
 let online = true;
+let manual = false;
+vi.mock("@/shared/lib/infrastructure/sync/sync-preference", () => ({
+  preferenceKey: () => "test",
+  readPreference: () => ({ mode: manual ? "manual" : "instant" }),
+}));
 let status: SyncStatus = {
   state: "idle",
   pending: 0,
@@ -35,12 +40,31 @@ describe("header connection status", () => {
     vi.useFakeTimers();
     syncServiceMocks.retry.mockReset();
     online = true;
+    manual = false;
     status = { state: "idle", pending: 0, lastSyncedAt: null, error: null };
   });
 
   afterEach(() => {
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
+  });
+
+  it.each(["manual", "offline"])("pulses without expanding for %s edits and still opens on click", mode => {
+    manual = mode === "manual";
+    online = mode !== "offline";
+    const { container, rerender } = renderStatus();
+    const badge = container.querySelector(".sync-status-badge")!;
+    expect(container.querySelector(".sync-change-pulse")).toBeNull();
+    status = { ...status, pending: 1 };
+    rerender(<Theme><ConnectionStatus /></Theme>);
+    const first = container.querySelector(".sync-change-pulse");
+    expect(first).not.toBeNull();
+    act(() => { window.dispatchEvent(new Event("tanzim:queue-compacted")); });
+    expect(container.querySelector(".sync-change-pulse")).not.toBe(first);
+    expect(badge).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(badge);
+    expect(badge).toHaveAttribute("aria-expanded", "true");
+    act(() => vi.advanceTimersByTime(4_000));
   });
 
   it("reveals on click and closes automatically", () => {
