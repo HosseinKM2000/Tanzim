@@ -73,7 +73,7 @@ function footer(ctx: Ctx, doc: InvoiceDocument, bottom: number, final: boolean) 
     if (doc.invoiceAddress) {
       ctx.save();
       ctx.font = "600 21px Vazirmatn, sans-serif";
-      let line = "آدرس فروشگاه: ";
+      let line = "";
       for (const char of doc.invoiceAddress) {
         if (ctx.measureText(line + char).width > WIDTH - 32) {
           const space = line.lastIndexOf(" ");
@@ -86,7 +86,7 @@ function footer(ctx: Ctx, doc: InvoiceDocument, bottom: number, final: boolean) 
       lines.push(line.trim());
       ctx.restore();
     }
-    if (doc.invoiceAccount) lines.push(`شماره حساب یا کارت: \u2066${doc.invoiceAccount}\u2069`);
+    if (doc.invoiceAccount) lines.push(`\u2066${doc.invoiceAccount}\u2069`);
     const step = Math.min(33, (H - 90 - sy - 135) / lines.length);
     lines.forEach((line, i) => text(ctx, line, W / 2, H - 90 - (lines.length - 1 - i) * step,
       { size: Math.min(21, step * .8), align: "center" }));
