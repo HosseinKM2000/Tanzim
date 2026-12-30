@@ -78,10 +78,10 @@ function ProtectedLayout() {
             <PermissionOnboardingCard active={showOperationalNav} />
             <Outlet />
           </main>
+          {showOperationalNav && <VoiceAssistantFab />}
         </div>
       </div>
       {showOperationalNav && <NavMenu />}
-      {showOperationalNav && <VoiceAssistantFab />}
       <InteractiveGuidedTour active={showOperationalNav} />
     </div>
   );

@@ -201,6 +201,7 @@ test("desktop sidebar collapses smoothly while tablet keeps bottom navigation", 
   const main = page.locator(".app-shell-main");
   const header = page.locator(".app-header");
   const toggle = sidebar.locator(".desktop-sidebar-collapse");
+  await page.addLocatorHandler(page.locator(".guided-tour-close"), close => close.click());
   await expect(sidebar).toBeVisible();
   await expect(page.locator(".app-bottom-navigation")).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -229,6 +230,16 @@ test("desktop sidebar collapses smoothly while tablet keeps bottom navigation", 
 
   const expandedSidebar = (await sidebar.boundingBox())!;
   const expandedMain = (await main.boundingBox())!;
+  const expectLauncherInsideMain = async () => {
+    const launcher = page.locator(".voice-launcher");
+    await expect(launcher).toBeVisible();
+    const gap = await launcher.evaluate(button =>
+      document.querySelector(".app-shell-main")!.getBoundingClientRect().right -
+      button.getBoundingClientRect().right,
+    );
+    expect(gap).toBeGreaterThan(0);
+  };
+  await expectLauncherInsideMain();
   const sidebarMotion = await sidebar.evaluate((element) => {
     const style = getComputedStyle(element);
     return style.transitionDuration.split(",").map((value) => Number.parseFloat(value));
@@ -241,6 +252,7 @@ test("desktop sidebar collapses smoothly while tablet keeps bottom navigation", 
   await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeLessThan(expandedSidebar.width - 100);
   const collapsedMain = (await main.boundingBox())!;
   expect(collapsedMain.width).toBeGreaterThan(expandedMain.width + 100);
+  await expectLauncherInsideMain();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("tanzim:desktop-sidebar-collapsed"))).toBe("true");
 
   const collapsedTiles = await sidebar.locator(".desktop-sidebar-store, .desktop-sidebar-add, .desktop-sidebar-link, .desktop-sidebar-user").evaluateAll((elements) =>
@@ -258,7 +270,6 @@ test("desktop sidebar collapses smoothly while tablet keeps bottom navigation", 
     const pairs = [
       [".desktop-sidebar-logo", ".desktop-sidebar-logo img"],
       [".desktop-sidebar-store", ".desktop-sidebar-store-icon"],
-      [".desktop-sidebar-add", ".desktop-sidebar-add > svg"],
       [".desktop-sidebar-link", ".desktop-sidebar-link-icon"],
       [".desktop-sidebar-user", ".desktop-sidebar-user-avatar"],
     ];

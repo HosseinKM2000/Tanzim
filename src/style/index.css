@@ -221,7 +221,12 @@ select[aria-invalid="true"],
   }
 
   .app-shell-main {
+    position: relative;
     width: 0;
+  }
+
+  .app-shell-main > .voice-launcher {
+    position: absolute;
   }
 
   .app-shell-frame > .app-bottom-navigation {
