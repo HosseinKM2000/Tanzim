@@ -1,5 +1,6 @@
 import { chromium, expect, test } from "@playwright/test";
-import { rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
 
 test("PWA manifest and service worker are served", async ({ request }) => {
   const manifestResponse = await request.get("/manifest.webmanifest");
@@ -45,6 +46,10 @@ test("PWA manifest and service worker are served", async ({ request }) => {
   const worker = await request.get("/sw.js");
   expect(worker.ok()).toBe(true);
   const source = await worker.text();
+  const release = await (await request.get("/app-release.json")).json();
+  expect(release.build_id).toBeTruthy();
+  expect(source).toContain(`const BUILD_ID = "${release.build_id}"`);
+  expect(await (await request.get("/index.html")).text()).toContain(`name="tanzim-build" content="${release.build_id}"`);
   expect(source).toContain("inventory-sync");
   expect(source).toContain('new Request(resource, { cache: "reload" })');
   expect(source).toContain("matchActiveOrOwned");
@@ -62,6 +67,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
     localStorage.setItem("access_token", JSON.stringify("offline-test-token"));
     localStorage.setItem("inventory-last-user", JSON.stringify({
       id,
+      store_id: id, membership_id: 9100, is_store_owner: true, store_operating_mode: "solo", store_policy_version: 1,
       first_name: "Offline",
       last_name: "User",
       username: "offline-user",
@@ -78,7 +84,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
       created_at: now,
     }));
     localStorage.setItem(`inventory-entitlement-v2:${id}`, JSON.stringify({
-      user_id: id,
+      user_id: id, store_id: id,
       plan: "pro",
       label: "Pro",
       status: "active",
@@ -100,7 +106,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
 
   await page.evaluate(async ({ id }) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -160,6 +166,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
   await page.close();
   await context.setOffline(true);
   const offlinePage = await context.newPage();
+  await offlinePage.addLocatorHandler(offlinePage.locator(".guided-tour-close"), close => close.click());
   await offlinePage.goto("/inventory/list");
   expect(await offlinePage.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   expect(await offlinePage.evaluate(async () => {
@@ -199,7 +206,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
 
   const created = await offlinePage.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -232,7 +239,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
   await expect(offlinePage.getByText("Offline CRUD Product").first()).toBeVisible();
   expect(await offlinePage.evaluate(async (id) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -255,7 +262,7 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
   await expect(offlinePage.getByText("Offline CRUD Product")).toHaveCount(0);
   expect(await offlinePage.evaluate(async (id) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -279,14 +286,18 @@ test("prepares unvisited core routes and local inventory for an offline cold pag
 });
 
 test("IndexedDB inventory survives a persistent browser-profile restart", async ({ browserName }, testInfo) => {
+  test.setTimeout(150_000);
   expect(browserName).toBe("chromium");
   const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:4173";
-  const userDataDir = testInfo.outputPath("persistent-storage-profile");
+  // Chromium nests hashed CacheStorage paths below the profile. Keep the
+  // profile short enough for Windows, within Playwright's output directory.
+  const userDataDir = mkdtempSync(join(testInfo.project.outputDir, "pw-"));
   const userId = 9101;
-  rmSync(userDataDir, { recursive: true, force: true });
   const launchOptions = {
     baseURL,
     headless: true,
+    isMobile: testInfo.project.use.isMobile,
+    viewport: testInfo.project.use.viewport,
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
   };
 
@@ -314,11 +325,13 @@ test("IndexedDB inventory survives a persistent browser-profile restart", async 
 
   let profilePage = persistentContext.pages()[0] ?? await persistentContext.newPage();
   await profilePage.goto(`${baseURL}/dashboard`);
+  await expect.poll(() => profilePage.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+    { timeout: 30_000 }).toBe(true);
   await expect.poll(async () => {
     try {
       await profilePage.evaluate(async ({ id }) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -358,12 +371,14 @@ test("IndexedDB inventory survives a persistent browser-profile restart", async 
   }).toBe(true);
   await persistentContext.close();
 
-  persistentContext = await chromium.launchPersistentContext(userDataDir, launchOptions);
+  persistentContext = await chromium.launchPersistentContext(userDataDir, { ...launchOptions, offline: true });
   profilePage = persistentContext.pages()[0] ?? await persistentContext.newPage();
   await profilePage.goto(`${baseURL}/dashboard`);
+  expect(await profilePage.evaluate(() => !navigator.onLine && Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await expect(profilePage.locator("main").first()).toBeVisible();
   await expect.poll(() => profilePage.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("inventory-db");
+      const request = indexedDB.open("tanzim-db-v2");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

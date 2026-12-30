@@ -1,5 +1,5 @@
 import path from "path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-vite-plugin";
@@ -10,16 +10,17 @@ const appVersion = (JSON.parse(readFileSync(new URL("./package.json", import.met
 const generatedBuildId = `${appVersion}-${new Date().toISOString().replace(/[-:.TZ]/g, "")}-${process.pid}`;
 const buildId = (process.env.TANZIM_BUILD_ID || process.env.GITHUB_SHA || generatedBuildId).replace(/[^a-zA-Z0-9._-]/g, "-");
 
-function stampServiceWorker() {
+function stampServiceWorker(): Plugin {
   return {
     name: "stamp-service-worker",
     transformIndexHtml(html: string) {
       return html.replace("</head>", `<meta name="tanzim-build" content="${buildId}"></head>`);
     },
-    closeBundle() {
-      const workerPath = new URL("./dist/sw.js", import.meta.url);
+    writeBundle({ dir }) {
+      if (!dir) throw new Error("Missing PWA output directory");
+      const workerPath = path.join(dir, "sw.js");
       const source = readFileSync(workerPath, "utf8");
-      const manifest = JSON.parse(readFileSync(new URL("./dist/.vite/manifest.json", import.meta.url), "utf8")) as Record<string, { file: string; css?: string[]; assets?: string[] }>;
+      const manifest = JSON.parse(readFileSync(path.join(dir, ".vite/manifest.json"), "utf8")) as Record<string, { file: string; css?: string[]; assets?: string[] }>;
       const assets = [...new Set(Object.values(manifest).flatMap(entry => [entry.file, ...entry.css ?? [], ...entry.assets ?? []]))];
       if (!assets.length) throw new Error("Missing offline assets");
       writeFileSync(workerPath, source.replaceAll("__TANZIM_BUILD_ID__", buildId)
@@ -28,10 +29,11 @@ function stampServiceWorker() {
   };
 }
 
-function stampAppRelease() {
+function stampAppRelease(): Plugin {
   return {
     name: "stamp-app-release",
-    closeBundle() {
+    writeBundle({ dir }) {
+      if (!dir) throw new Error("Missing PWA output directory");
       const changelog = JSON.parse(readFileSync(new URL("./public/app-release.json", import.meta.url), "utf8")) as Record<string, unknown>;
       const stamped = {
         ...changelog,
@@ -39,7 +41,7 @@ function stampAppRelease() {
         build_id: buildId,
         built_at: new Date().toISOString(),
       };
-      writeFileSync(new URL("./dist/app-release.json", import.meta.url), `${JSON.stringify(stamped, null, 2)}\n`);
+      writeFileSync(path.join(dir, "app-release.json"), `${JSON.stringify(stamped, null, 2)}\n`);
     },
   };
 }
