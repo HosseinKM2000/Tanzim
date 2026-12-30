@@ -1,4 +1,3 @@
-import Dexie from "dexie";
 import { queueStorage } from "../storage/queue-storage";
 import { syncResourceKey, type QueueAction, type SyncQueueItem } from "../storage/types";
 import { accessState } from "@/shared/access/access-state";
@@ -243,13 +242,6 @@ export const queueService = {
       policyVersion,
     });
     void requestBackgroundSync();
-    // A compacted edit keeps the same queue size. Signal only after commit.
-    if (compactable && typeof window !== "undefined") {
-      const notify = () => window.dispatchEvent(new Event("tanzim:queue-compacted"));
-      const transaction = Dexie.currentTransaction;
-      if (transaction) transaction.on("complete", notify);
-      else notify();
-    }
     return options.operationId ?? compactable?.operationId;
   },
 

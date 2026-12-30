@@ -8,11 +8,6 @@ import type { SyncStatus } from "@/shared/lib/infrastructure/sync/sync-status";
 const syncServiceMocks = vi.hoisted(() => ({ retry: vi.fn() }));
 
 let online = true;
-let manual = false;
-vi.mock("@/shared/lib/infrastructure/sync/sync-preference", () => ({
-  preferenceKey: () => "test",
-  readPreference: () => ({ mode: manual ? "manual" : "instant" }),
-}));
 let status: SyncStatus = {
   state: "idle",
   pending: 0,
@@ -40,7 +35,6 @@ describe("header connection status", () => {
     vi.useFakeTimers();
     syncServiceMocks.retry.mockReset();
     online = true;
-    manual = false;
     status = { state: "idle", pending: 0, lastSyncedAt: null, error: null };
   });
 
@@ -49,18 +43,13 @@ describe("header connection status", () => {
     vi.useRealTimers();
   });
 
-  it.each(["manual", "offline"])("pulses without expanding for %s edits and still opens on click", mode => {
-    manual = mode === "manual";
+  it.each(["online", "offline"])("keeps a single collapsed icon for %s edits and still opens on click", mode => {
     online = mode !== "offline";
     const { container, rerender } = renderStatus();
     const badge = container.querySelector(".sync-status-badge")!;
-    expect(container.querySelector(".sync-change-pulse")).toBeNull();
     status = { ...status, pending: 1 };
     rerender(<Theme><ConnectionStatus /></Theme>);
-    const first = container.querySelector(".sync-change-pulse");
-    expect(first).not.toBeNull();
-    act(() => { window.dispatchEvent(new Event("tanzim:queue-compacted")); });
-    expect(container.querySelector(".sync-change-pulse")).not.toBe(first);
+    expect(badge.querySelectorAll(".sync-status-icon > svg")).toHaveLength(1);
     expect(badge).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(badge);
     expect(badge).toHaveAttribute("aria-expanded", "true");
@@ -81,14 +70,15 @@ describe("header connection status", () => {
     expect(control).toHaveAttribute("data-revealed", "false");
   });
 
-  it("reveals again with the current result whenever status changes", () => {
+  it("keeps background sync quiet and updates an open status", () => {
     const { rerender } = renderStatus();
     const badge = screen.getByRole("button", { name: /نمایش وضعیت همگام‌سازی/ });
     const control = badge.closest(".sync-status-control");
 
     status = { ...status, state: "syncing" };
     rerender(<Theme><ConnectionStatus /></Theme>);
-    expect(control).toHaveAttribute("data-revealed", "true");
+    expect(control).toHaveAttribute("data-revealed", "false");
+    fireEvent.click(badge);
     expect(control).toHaveTextContent("ارسال");
 
     status = { ...status, state: "synced", lastSyncedAt: Date.now() };
