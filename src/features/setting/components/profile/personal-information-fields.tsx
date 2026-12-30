@@ -25,6 +25,8 @@ import {
 } from "../../validators/profile.schema";
 
 const emptyValues: ProfileFormValues = {
+  invoice_address: "",
+  invoice_account: "",
   store_name: "",
   first_name: "",
   last_name: "",
@@ -44,6 +46,10 @@ const PersonalInformationFields = () => {
     onSubmit(values) {
       const { store_name, phone: _phone, first_name, last_name, username, email } = values;
       const payload = {
+        ...(me?.is_store_owner && values.invoice_address.trim() !== (me.invoice_address ?? "")
+          ? { invoice_address: values.invoice_address.trim() || null } : {}),
+        ...(me?.is_store_owner && values.invoice_account.trim() !== (me.invoice_account ?? "")
+          ? { invoice_account: values.invoice_account.trim() || null } : {}),
         ...(first_name.trim() ? { first_name: first_name.trim() } : {}),
         ...(last_name.trim() ? { last_name: last_name.trim() } : {}),
         ...(username.trim() ? { username: username.trim() } : {}),
@@ -68,6 +74,8 @@ const PersonalInformationFields = () => {
     if (!me) return;
 
     loadForm({
+      invoice_address: me.invoice_address ?? "",
+      invoice_account: me.invoice_account ?? "",
       store_name: me.store_name ?? me.username,
       first_name: me.first_name ?? "",
       last_name: me.last_name ?? "",
@@ -182,6 +190,20 @@ const PersonalInformationFields = () => {
             </Flex>
           </FormField>
         </Grid>
+        {me?.is_store_owner && (
+          <Box mt="5">
+            <Text as="div" weight="bold">پاورقی فاکتور</Text>
+            <Text size="2" color="gray">این اطلاعات اختیاری در انتهای فاکتور چاپ می‌شوند. برای حذف، فیلد را خالی و ذخیره کنید.</Text>
+            <Grid columns={{ initial: "1", md: "2" }} gap="4" mt="3">
+              <FormField label="آدرس فروشگاه" id="invoice_address" error={form.errors.invoice_address}>
+                <TextInput name="invoice_address" size="3" maxLength={160} value={form.values.invoice_address} onChange={form.handleChange} />
+              </FormField>
+              <FormField label="شماره حساب یا کارت" id="invoice_account" error={form.errors.invoice_account}>
+                <TextInput name="invoice_account" size="3" dir="ltr" autoComplete="off" maxLength={34} value={form.values.invoice_account} onChange={form.handleChange} />
+              </FormField>
+            </Grid>
+          </Box>
+        )}
 
         <Grid mt="6">
           <Button type="submit" loading={updateProfile.isPending}>

@@ -11,6 +11,8 @@ const mobileSchema = z.string().transform((value, context) => {
 });
 
 export const profileSchema = z.object({
+  invoice_address: z.string().trim().max(160, "حداکثر ۱۶۰ نویسه"),
+  invoice_account: z.string().trim().max(34).regex(/^[0-9۰-۹٠-٩ -]*$/, "فقط عدد، فاصله و خط تیره مجاز است"),
   store_name: z.string().trim().min(1, "نام مجموعه الزامی است").max(160, "نام مجموعه بیش از حد طولانی است"),
   first_name: z.string().min(1, "نام الزامی است"),
   last_name: z.string().min(1, "نام خانوادگی الزامی است"),

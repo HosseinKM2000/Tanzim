@@ -16,6 +16,8 @@ export type User = {
   created_at: string;
   store_id?: number | null;
   store_name?: string | null;
+  invoice_address?: string | null;
+  invoice_account?: string | null;
   membership_id?: number | null;
   store_role_id?: number | null;
   store_role_name?: string | null;
@@ -86,6 +88,8 @@ export type OtpVerifyPayload = {
 };
 
 export type UpdateProfilePayload = {
+  invoice_address?: string | null;
+  invoice_account?: string | null;
   first_name?: string;
   last_name?: string;
   username?: string;

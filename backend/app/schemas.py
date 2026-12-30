@@ -168,6 +168,14 @@ class UserUpdate(BaseModel):
     email: EmailStr | None = None
     phone: str | None = Field(default=None, max_length=40)
     store_name: str | None = Field(default=None, min_length=1, max_length=160)
+    invoice_address: str | None = Field(default=None, max_length=160)
+    invoice_account: str | None = Field(default=None, max_length=34, pattern=r"^[0-9۰-۹٠-٩ -]*$")
+
+    @field_validator("invoice_address", "invoice_account")
+    @classmethod
+    def normalize_invoice_footer(cls, value: str | None) -> str | None:
+        return " ".join((value or "").split()) or None
+
     store_currency_unit: Literal["toman", "rial"] | None = None
 
     @model_validator(mode="before")
@@ -247,6 +255,8 @@ class UserOut(BaseModel):
     industry: IndustrySimpleOut | None = None
     store_id: int | None = None
     store_name: str | None = None
+    invoice_address: str | None = None
+    invoice_account: str | None = None
     membership_id: int | None = None
     store_role_id: int | None = None
     store_role_name: str | None = None

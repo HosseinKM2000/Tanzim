@@ -41,7 +41,7 @@ function header(ctx: Ctx, doc: InvoiceDocument, page: number, pages: number) {
 }
 const col = { right: RIGHT, index: RIGHT - 86, description: RIGHT - 570, quantity: RIGHT - 705, unit: RIGHT - 925, left: LEFT };
 function table(ctx: Ctx, doc: InvoiceDocument, rows: InvoiceDocument["lines"], offset: number, top: number) {
-  const head = 88, rowH = 53, bottom = top + head + ROWS * rowH; box(ctx, LEFT, top, WIDTH, bottom - top, 17, C.white, 2.2);
+  const head = 88, rowH = doc.invoiceAddress || doc.invoiceAccount ? 45 : 53, bottom = top + head + ROWS * rowH; box(ctx, LEFT, top, WIDTH, bottom - top, 17, C.white, 2.2);
   ctx.save(); ctx.beginPath(); ctx.roundRect(LEFT + 1, top + 1, WIDTH - 2, head, 16); ctx.clip(); ctx.fillStyle = C.header; ctx.fillRect(LEFT, top, WIDTH, head); ctx.restore();
   for (const x of [col.index, col.description, col.quantity, col.unit]) rule(ctx, x, top, x, bottom); rule(ctx, LEFT, top + head, RIGHT, top + head, 1.8);
   for (let i = 1; i < ROWS; i += 1) rule(ctx, LEFT, top + head + i * rowH, RIGHT, top + head + i * rowH, 1);
@@ -68,6 +68,29 @@ function footer(ctx: Ctx, doc: InvoiceDocument, bottom: number, final: boolean) 
   const sy = y + 132, sw = 520; box(ctx, LEFT + 18, sy, sw, 132, 16); box(ctx, RIGHT - sw - 18, sy, sw, 132, 16);
   text(ctx, "امضای فروشنده:", LEFT + sw - 8, sy + 37, { size: 20, weight: 750 }); text(ctx, "امضای خریدار:", RIGHT - 42, sy + 37, { size: 20, weight: 750 });
   rule(ctx, LEFT + 70, sy + 103, LEFT + sw - 55, sy + 103, 1, true); rule(ctx, RIGHT - sw + 45, sy + 103, RIGHT - 70, sy + 103, 1, true);
+  if (doc.invoiceAddress || doc.invoiceAccount) {
+    const lines: string[] = [];
+    if (doc.invoiceAddress) {
+      ctx.save();
+      ctx.font = "600 21px Vazirmatn, sans-serif";
+      let line = "آدرس فروشگاه: ";
+      for (const char of doc.invoiceAddress) {
+        if (ctx.measureText(line + char).width > WIDTH - 32) {
+          const space = line.lastIndexOf(" ");
+          const cut = space > line.length / 2 ? space + 1 : line.length;
+          lines.push(line.slice(0, cut).trim());
+          line = line.slice(cut);
+        }
+        line += char;
+      }
+      lines.push(line.trim());
+      ctx.restore();
+    }
+    if (doc.invoiceAccount) lines.push(`شماره حساب یا کارت: \u2066${doc.invoiceAccount}\u2069`);
+    const step = Math.min(33, (H - 90 - sy - 135) / lines.length);
+    lines.forEach((line, i) => text(ctx, line, W / 2, H - 90 - (lines.length - 1 - i) * step,
+      { size: Math.min(21, step * .8), align: "center" }));
+  }
   text(ctx, `صادرشده توسط ${doc.storeName} با تنظیم - tanzimapp.ir`, W / 2, H - 48, { size: 13, weight: 500, align: "center", color: C.muted });
 }
 function watermark(ctx: Ctx, doc: InvoiceDocument) { if (!doc.cancelled) return; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-.55); ctx.globalAlpha = .13; text(ctx, "باطل‌شده", 0, 0, { size: 135, weight: 900, align: "center", color: C.danger, baseline: "middle" }); ctx.restore(); }

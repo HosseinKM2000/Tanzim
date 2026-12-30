@@ -279,6 +279,10 @@ def update_user(
     store_currency_supplied = "store_currency_unit" in data
     store_currency_unit = data.pop("store_currency_unit", None)
 
+    for field in ("invoice_address", "invoice_account"):
+        if field in data:
+            setattr(owner_store_context(db, user).store, field, data.pop(field))
+
     if store_name_supplied:
         if not store_name:
             raise HTTPException(status_code=422, detail="STORE_NAME_REQUIRED")
