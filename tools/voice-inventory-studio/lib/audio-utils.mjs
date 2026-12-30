@@ -66,7 +66,7 @@ export function formatDisplayTimeFromFilename(fileName) {
   return `${match[1]}:${match[2]}:${match[3]}`;
 }
 
-export function scanAudioFolder(folderPath) {
+export function scanAudioFolder(folderPath, { recursive = true } = {}) {
   if (!folderPath || !fs.existsSync(folderPath)) {
     throw new Error("پوشه انتخاب‌شده وجود ندارد.");
   }
@@ -74,25 +74,57 @@ export function scanAudioFolder(folderPath) {
   if (!stat.isDirectory()) {
     throw new Error("مسیر انتخاب‌شده یک پوشه نیست.");
   }
-  const entries = fs.readdirSync(folderPath, { withFileTypes: true });
+
   const files = [];
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    const ext = path.extname(entry.name).toLowerCase();
-    if (!SUPPORTED_AUDIO_EXTENSIONS.has(ext)) continue;
-    const fullPath = path.join(folderPath, entry.name);
-    const fstat = fs.statSync(fullPath);
-    files.push({
-      name: entry.name,
-      fullPath,
-      size: fstat.size,
-      mtimeMs: fstat.mtimeMs,
-      mimeType: mimeForAudioFile(entry.name),
-      recordedTime: formatDisplayTimeFromFilename(entry.name),
-      sortKey: extractVoiceTimestampSortKey(entry.name, fstat.mtimeMs),
-    });
-  }
-  files.sort((a, b) => a.sortKey.localeCompare(b.sortKey, "en"));
+  const visitedDirs = new Set();
+
+  const visit = (dirPath) => {
+    let realDir = dirPath;
+    try {
+      realDir = fs.realpathSync(dirPath);
+    } catch {
+      // Keep the original path when realpath is unavailable.
+    }
+    if (visitedDirs.has(realDir)) return;
+    visitedDirs.add(realDir);
+
+    let entries;
+    try {
+      entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      const fullPath = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        if (recursive) visit(fullPath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!SUPPORTED_AUDIO_EXTENSIONS.has(ext)) continue;
+      let fstat;
+      try {
+        fstat = fs.statSync(fullPath);
+      } catch {
+        continue;
+      }
+      files.push({
+        name: entry.name,
+        fullPath,
+        size: fstat.size,
+        mtimeMs: fstat.mtimeMs,
+        mimeType: mimeForAudioFile(entry.name),
+        recordedTime: formatDisplayTimeFromFilename(entry.name),
+        sortKey: extractVoiceTimestampSortKey(entry.name, fstat.mtimeMs),
+      });
+    }
+  };
+
+  visit(folderPath);
+  files.sort((a, b) => a.sortKey.localeCompare(b.sortKey, "en") || a.name.localeCompare(b.name, "en"));
   return files;
 }
 

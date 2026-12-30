@@ -42,45 +42,131 @@ const STATIC_MIME = {
   ".json": "application/json; charset=utf-8",
 };
 
-async function runWindowsDialog(psScript) {
+// Helper injected into Windows dialog scripts. The app window is an Edge process in the
+// foreground, so a dialog spawned from this background Node process opens BEHIND Edge and
+// the user thinks the picker never appeared. This watches the PowerShell UI thread for its
+// native dialog (#32770) and brings it to the foreground as a topmost window.
+const DIALOG_FOCUS_CS = `
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class TanzimDialogFocus {
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int max);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  public delegate bool EnumThreadDelegate(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumThreadWindows(uint dwThreadId, EnumThreadDelegate lpfn, IntPtr lParam);
+
+  public static void PromoteDialogWhenReady(uint threadId, int timeoutMs) {
+    var thread = new System.Threading.Thread(() => {
+      var sw = System.Diagnostics.Stopwatch.StartNew();
+      while (sw.ElapsedMilliseconds < timeoutMs) {
+        IntPtr found = IntPtr.Zero;
+        EnumThreadWindows(threadId, (w, l) => {
+          if (!IsWindowVisible(w)) return true;
+          var sb = new StringBuilder(64);
+          GetClassName(w, sb, 64);
+          if (sb.ToString() == "#32770") { found = w; return false; }
+          return true;
+        }, IntPtr.Zero);
+        if (found != IntPtr.Zero) {
+          // HWND_TOPMOST = -1, SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+          SetWindowPos(found, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+          BringWindowToTop(found);
+          SetForegroundWindow(found);
+          SetWindowPos(found, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+          return;
+        }
+        System.Threading.Thread.Sleep(100);
+      }
+    });
+    thread.IsBackground = true;
+    thread.Start();
+  }
+}
+`;
+
+function psQuote(value) {
+  return `'${String(value ?? "").replace(/'/g, "''")}'`;
+}
+
+async function runWindowsDialog(bodyLines, { timeout = 300000 } = {}) {
   if (process.platform !== "win32") return null;
-  const wrapped = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ${psScript}`;
-  const { stdout } = await execFileAsync(
-    "powershell.exe",
-    ["-NoProfile", "-STA", "-Command", wrapped],
-    { timeout: 180000, windowsHide: true },
-  );
-  const value = stdout.trim();
-  return value || null;
+  // Pass the script as UTF-16LE base64 (-EncodedCommand) so Persian paths/messages never get
+  // mangled by console code pages or command-line quoting.
+  const script = [
+    "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "Add-Type -TypeDefinition @'",
+    DIALOG_FOCUS_CS,
+    "'@",
+    ...bodyLines,
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  try {
+    const { stdout } = await execFileAsync(
+      "powershell.exe",
+      ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+      { timeout, windowsHide: true },
+    );
+    const value = String(stdout || "").replace(/^\uFEFF/, "").trim();
+    return value || null;
+  } catch (err) {
+    if (err && err.killed) {
+      throw new Error("پنجره انتخاب فایل بیش از حد باز ماند و بسته شد. لطفاً دوباره تلاش کنید.");
+    }
+    const detail = String(err?.stderr || err?.message || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean);
+    throw new Error(
+      `باز کردن پنجره انتخاب فایل ویندوز ممکن نشد.${detail ? ` (${detail.slice(0, 200)})` : ""}`,
+    );
+  }
 }
 
 async function pickFolderDialog(initialDir = "") {
-  const escaped = String(initialDir || "").replace(/'/g, "''");
-  return runWindowsDialog(
-    `Add-Type -AssemblyName System.Windows.Forms; ` +
-      `$d = New-Object System.Windows.Forms.FolderBrowserDialog; ` +
-      `$d.Description = 'پوشه حاوی فایل‌های صوتی (وویس‌ها) را انتخاب کنید'; ` +
-      `$d.ShowNewFolderButton = $false; ` +
-      (escaped ? `if (Test-Path '${escaped}') { $d.SelectedPath = '${escaped}' }; ` : "") +
-      `$owner = New-Object System.Windows.Forms.Form; $owner.TopMost = $true; ` +
-      `if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }`,
+  const lines = [
+    "$d = New-Object System.Windows.Forms.FolderBrowserDialog",
+    `$d.Description = ${psQuote("پوشه حاوی فایل‌های صوتی (وویس‌ها) را انتخاب کنید")}`,
+    "$d.ShowNewFolderButton = $false",
+  ];
+  if (initialDir) {
+    lines.push(
+      `if (Test-Path -LiteralPath ${psQuote(initialDir)}) { $d.SelectedPath = ${psQuote(initialDir)} }`,
+    );
+  }
+  lines.push(
+    "[TanzimDialogFocus]::PromoteDialogWhenReady([TanzimDialogFocus]::GetCurrentThreadId(), 30000)",
+    "$result = $d.ShowDialog()",
+    "if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $d.SelectedPath) { Write-Output $d.SelectedPath }",
   );
+  return runWindowsDialog(lines);
 }
 
 async function saveExcelDialog(defaultFileName = "tanzim-voice-import.xlsx", initialDir = "") {
-  const escName = String(defaultFileName || "tanzim-voice-import.xlsx").replace(/'/g, "''");
-  const escDir = String(initialDir || "").replace(/'/g, "''");
-  return runWindowsDialog(
-    `Add-Type -AssemblyName System.Windows.Forms; ` +
-      `$d = New-Object System.Windows.Forms.SaveFileDialog; ` +
-      `$d.Title = 'ذخیره فایل اکسل ورود به تنظیم'; ` +
-      `$d.Filter = 'Excel Workbook (*.xlsx)|*.xlsx'; ` +
-      `$d.DefaultExt = 'xlsx'; ` +
-      `$d.FileName = '${escName}'; ` +
-      (escDir ? `if (Test-Path '${escDir}') { $d.InitialDirectory = '${escDir}' }; ` : "") +
-      `$owner = New-Object System.Windows.Forms.Form; $owner.TopMost = $true; ` +
-      `if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }`,
+  const lines = [
+    "$d = New-Object System.Windows.Forms.SaveFileDialog",
+    `$d.Title = ${psQuote("ذخیره فایل اکسل ورود به تنظیم")}`,
+    "$d.Filter = 'Excel Workbook (*.xlsx)|*.xlsx'",
+    "$d.DefaultExt = 'xlsx'",
+    `$d.FileName = ${psQuote(defaultFileName || "tanzim-voice-import.xlsx")}`,
+  ];
+  if (initialDir) {
+    lines.push(
+      `if (Test-Path -LiteralPath ${psQuote(initialDir)}) { $d.InitialDirectory = ${psQuote(initialDir)} }`,
+    );
+  }
+  lines.push(
+    "[TanzimDialogFocus]::PromoteDialogWhenReady([TanzimDialogFocus]::GetCurrentThreadId(), 30000)",
+    "$result = $d.ShowDialog()",
+    "if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $d.FileName) { Write-Output $d.FileName }",
   );
+  return runWindowsDialog(lines);
 }
 
 async function readJsonBody(req, maxBytes = 60 * 1024 * 1024) {
@@ -126,6 +212,8 @@ export function createVoiceStudioServer({
   const voices = new Map();
   const jobs = new Map();
   let activeFolder = "";
+  let folderDialogOpen = false;
+  let saveDialogOpen = false;
 
   function sortedVoicesList() {
     return Array.from(voices.values()).sort((a, b) => a.sortKey.localeCompare(b.sortKey, "en"));
@@ -163,6 +251,16 @@ export function createVoiceStudioServer({
     try {
       const urlObj = new URL(req.url || "/", "http://127.0.0.1");
       const pathname = urlObj.pathname;
+      if (req.method === "GET" && pathname === "/api/window") {
+        if (!server.listenerCount("studioWindow")) {
+          res.writeHead(204).end();
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+        res.write(": connected\n\n");
+        server.emit("studioWindow", res);
+        return;
+      }
 
       // Static UI & local Vazirmatn font (supports embedded SEA assets OR disk files)
       if (req.method === "GET" && (pathname === "/" || pathname.startsWith("/ui/") || pathname === "/fonts/Vazirmatn-Variable.woff2")) {
@@ -246,9 +344,20 @@ export function createVoiceStudioServer({
       }
 
       if (req.method === "POST" && pathname === "/api/dialog/folder") {
-        const cfg = loadConfig(repoRoot, configPath);
-        const selected = await pickFolderDialog(activeFolder || cfg.lastFolder || process.cwd());
-        sendJson(res, 200, { path: selected });
+        if (folderDialogOpen) {
+          sendJson(res, 200, { path: null, busy: true });
+          return;
+        }
+        folderDialogOpen = true;
+        try {
+          const cfg = loadConfig(repoRoot, configPath);
+          const appDir = globalThis.__TANZIM_VOICE_SEA__ ? path.dirname(process.execPath) : MODULE_DIR;
+          const startDir = activeFolder || cfg.lastFolder || appDir;
+          const selected = await pickFolderDialog(startDir);
+          sendJson(res, 200, { path: selected });
+        } finally {
+          folderDialogOpen = false;
+        }
         return;
       }
 
@@ -277,7 +386,10 @@ export function createVoiceStudioServer({
 
       if (req.method === "POST" && pathname === "/api/voices/upload") {
         const { files = [], append = true } = await readJsonBody(req, 120 * 1024 * 1024);
-        if (!append) voices.clear();
+        if (!append) {
+          voices.clear();
+          activeFolder = "";
+        }
         const added = [];
         for (const f of files) {
           const name = path.basename(String(f.name || `record_${Date.now()}.webm`));
@@ -458,7 +570,19 @@ export function createVoiceStudioServer({
           const cfg = loadConfig(repoRoot, configPath);
           const defaultDir = activeFolder || cfg.lastFolder || process.cwd();
           const stamp = new Date().toISOString().slice(0, 10);
-          const targetPath = savePath || (await saveExcelDialog(`tanzim-voices-${stamp}.xlsx`, defaultDir));
+          let targetPath = savePath;
+          if (!targetPath) {
+            if (saveDialogOpen) {
+              sendJson(res, 200, { ok: false, busy: true });
+              return;
+            }
+            saveDialogOpen = true;
+            try {
+              targetPath = await saveExcelDialog(`tanzim-voices-${stamp}.xlsx`, defaultDir);
+            } finally {
+              saveDialogOpen = false;
+            }
+          }
           if (!targetPath) {
             sendJson(res, 200, { ok: false, cancelled: true });
             return;
@@ -499,6 +623,8 @@ export function createVoiceStudioServer({
     }
   });
 
+  server.hasActiveWork = () => folderDialogOpen || saveDialogOpen ||
+    [...jobs.values()].some(job => job.status === "running");
   return server;
 }
 
@@ -515,6 +641,26 @@ export function startDesktopApp({ embeddedAssets = null, noLaunch = false } = {}
     }
 
     if (!noLaunch && process.platform === "win32") {
+      // Edge may hand the window to an existing process and exit immediately.
+      let windows = 0;
+      function closeWhenIdle() {
+        if (windows) return;
+        if (server.hasActiveWork()) {
+          closeTimer = setTimeout(closeWhenIdle, 30000);
+          return;
+        }
+        server.close();
+      }
+      let closeTimer = setTimeout(closeWhenIdle, 120000);
+      server.on("studioWindow", response => {
+        clearTimeout(closeTimer);
+        windows++;
+        const ping = setInterval(() => response.write(": ping\n\n"), 20000);
+        response.once("close", () => {
+          clearInterval(ping);
+          if (--windows === 0) closeTimer = setTimeout(closeWhenIdle, 60000);
+        });
+      });
       const edgeCandidates = [
         "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
         "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -536,9 +682,7 @@ export function startDesktopApp({ embeddedAssets = null, noLaunch = false } = {}
             "--no-first-run",
             "--disable-features=TranslateUI",
           ],
-          () => {
-            server.close(() => process.exit(0));
-          },
+          (error) => { if (error && !windows) execFile("cmd.exe", ["/c", "start", "", url]); },
         );
         child.unref?.();
       } else {

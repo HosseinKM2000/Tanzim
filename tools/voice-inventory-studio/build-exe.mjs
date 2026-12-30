@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, "..", "..");
-const distDir = path.join(__dirname, "dist");
+const distDir = path.resolve(__dirname, process.env.VOICE_STUDIO_DIST || "dist");
 const buildTmpDir = path.join(distDir, ".build-tmp");
 
 fs.mkdirSync(buildTmpDir, { recursive: true });
