@@ -1,3 +1,4 @@
+import { preferenceKey, readPreference } from "@/shared/lib/infrastructure/sync/sync-preference";
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import type { SyncStatus } from "@/shared/lib/infrastructure/sync/sync-status";
 import {
@@ -156,6 +157,18 @@ const ConnectionStatus = () => {
   const alertKey = online ? (indicator.kind === "error" ? "error" : "online") : "offline";
   const previousAlert = useRef(alertKey);
 
+  const [editVersion, setEditVersion] = useState(0);
+
+  useEffect(() => {
+    const onEdit = () => {
+      if (!online || readPreference(preferenceKey()).mode === "manual") {
+        setEditVersion(version => version + 1);
+      }
+    };
+    window.addEventListener("tanzim:queue-edit", onEdit);
+    return () => window.removeEventListener("tanzim:queue-edit", onEdit);
+  }, [online]);
+
   const revealStatus = useCallback(() => {
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
     setRevealed(true);
@@ -196,6 +209,20 @@ const ConnectionStatus = () => {
           <span className="sync-status-icon" aria-hidden="true">
             <SyncStateIcon kind={indicator.kind} />
           </span>
+          {editVersion > 0 && (
+            <svg
+              key={editVersion}
+              className="sync-edit-progress"
+              aria-hidden="true"
+              width="36" height="36" viewBox="0 0 36 36"
+              style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", pointerEvents: "none" }}
+              onAnimationEnd={() => setEditVersion(0)}
+            >
+              <circle cx="18" cy="18" r="17" pathLength="100" fill="none"
+                stroke="currentColor" strokeWidth="2" strokeDasharray="100 100"
+                transform="rotate(-90 18 18)" />
+            </svg>
+          )}
         </button>
       </Tooltip>
       <span className="sync-status-reveal" dir="rtl" aria-hidden={!revealed} aria-live="polite">
