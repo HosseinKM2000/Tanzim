@@ -1,5 +1,4 @@
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
-import { preferenceKey, readPreference } from "@/shared/lib/infrastructure/sync/sync-preference";
 import type { SyncStatus } from "@/shared/lib/infrastructure/sync/sync-status";
 import {
   useOnline,
@@ -153,11 +152,9 @@ const ConnectionStatus = () => {
   const action = getSyncHeaderAction(status, online);
   const [revealed, setRevealed] = useState(false);
   const [revealVersion, setRevealVersion] = useState(0);
-  const [pulse, setPulse] = useState(0);
-  const previousPending = useRef(status.pending);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statusSignature = `${online}:${status.state}:${status.pending}:${status.lastSyncedAt ?? ""}:${status.error ?? ""}`;
-  const previousStatusSignatureRef = useRef(statusSignature);
+  const alertKey = online ? (indicator.kind === "error" ? "error" : "online") : "offline";
+  const previousAlert = useRef(alertKey);
 
   const revealStatus = useCallback(() => {
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
@@ -169,26 +166,11 @@ const ConnectionStatus = () => {
     }, STATUS_REVEAL_DURATION_MS);
   }, []);
 
-  const quietChange = useCallback(() => {
-    if (online && readPreference(preferenceKey()).mode !== "manual") return false;
-    setPulse(value => value + 1);
-    return true;
-  }, [online]);
-
   useEffect(() => {
-    const onEdit = () => { quietChange(); };
-    window.addEventListener("tanzim:queue-compacted", onEdit);
-    return () => window.removeEventListener("tanzim:queue-compacted", onEdit);
-  }, [quietChange]);
-
-  useEffect(() => {
-    if (previousStatusSignatureRef.current === statusSignature) return;
-    previousStatusSignatureRef.current = statusSignature;
-    const changed = previousPending.current !== status.pending;
-    previousPending.current = status.pending;
-    if (changed && indicator.kind !== "error" && status.state !== "syncing" && quietChange()) return;
+    if (previousAlert.current === alertKey) return;
+    previousAlert.current = alertKey;
     revealStatus();
-  }, [revealStatus, statusSignature, status.pending, status.state, indicator.kind, quietChange]);
+  }, [alertKey, revealStatus]);
 
   useEffect(() => () => {
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
@@ -213,11 +195,6 @@ const ConnectionStatus = () => {
         >
           <span className="sync-status-icon" aria-hidden="true">
             <SyncStateIcon kind={indicator.kind} />
-            {pulse > 0 && (
-              <svg key={pulse} className="sync-change-pulse" width="34" height="34" viewBox="0 0 34 34" fill="none">
-                <circle cx="17" cy="17" r="16" stroke="currentColor" strokeWidth="2" pathLength="100" strokeDasharray="100" />
-              </svg>
-            )}
           </span>
         </button>
       </Tooltip>

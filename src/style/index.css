@@ -2454,35 +2454,10 @@ body:has(.inventory-filter-dialog) .rt-DialogOverlay {
 }
 
 .sync-status-icon {
-  position: relative;
   width: 28px;
   height: 28px;
   margin: 0;
   line-height: 0;
-}
-
-.sync-change-pulse {
-  position: absolute;
-  inset: -3px;
-  pointer-events: none;
-  transform: rotate(-90deg);
-  opacity: 0;
-  animation: sync-change-pulse 1.15s ease-out;
-}
-
-@keyframes sync-change-pulse {
-  0% { stroke-dashoffset: 100; opacity: 1; }
-  75% { stroke-dashoffset: 0; opacity: 1; }
-  100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sync-change-pulse { animation: sync-change-fade .6s ease-out; }
-}
-
-@keyframes sync-change-fade {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 
 .sync-status-icon > svg {
