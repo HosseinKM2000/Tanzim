@@ -1,8 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Badge, Box, Button, Callout, Card, Dialog, Flex, IconButton, Text, TextField } from "@radix-ui/themes";
-import { CheckIcon, Cross2Icon, PaperPlaneIcon, SpeakerLoudIcon, StopIcon, TrashIcon } from "@radix-ui/react-icons";
-import { Mic, Sparkles } from "lucide-react";
+import { Dialog } from "@radix-ui/themes";
+import {
+  AudioLines,
+  ChevronLeft,
+  CircleHelp,
+  LoaderCircle,
+  MessageSquareText,
+  Mic,
+  ReceiptText,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Trash2,
+  TriangleAlert,
+  Warehouse,
+  WifiOff,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { notifyToast } from "@/shared/lib/notifications/toast";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
@@ -15,12 +32,60 @@ import {
   type VoiceMatchedProduct,
   type VoicePreviewAction,
 } from "./voice.api";
+import {
+  VoiceErrorCard,
+  VoiceHistoryList,
+  VoiceResultCard,
+  VoiceThinkingCard,
+  previewValidationError,
+  type PriceUnit,
+} from "./voice-assistant-result";
+import "./voice-assistant.css";
 
-const QUICK_PROMPTS = [
-  { label: "📊 گزارش کلی انبار", command: "گزارش کلی انبار" },
-  { label: "⚠️ کالاهای کم‌موجود", command: "کالاهای کم‌موجود رو بگو" },
-  { label: "🧾 آمار فروش امروز", command: "فروش امروز چقدر بوده؟" },
-  { label: "❓ راهنمای فرمان‌ها", command: "راهنما" },
+type QuickPromptTone = "violet" | "amber" | "green" | "blue";
+
+type QuickPrompt = {
+  id: string;
+  label: string;
+  description: string;
+  command: string;
+  icon: LucideIcon;
+  tone: QuickPromptTone;
+};
+
+const QUICK_PROMPTS: readonly QuickPrompt[] = [
+  {
+    id: "inventory",
+    label: "گزارش کلی انبار",
+    description: "موجودی، ارزش و وضعیت کالاها",
+    command: "گزارش کلی انبار",
+    icon: Warehouse,
+    tone: "violet",
+  },
+  {
+    id: "low-stock",
+    label: "کالاهای کم‌موجود",
+    description: "فهرست کالاهای نیازمند تأمین",
+    command: "کالاهای کم‌موجود رو بگو",
+    icon: TriangleAlert,
+    tone: "amber",
+  },
+  {
+    id: "sales",
+    label: "آمار فروش امروز",
+    description: "تعداد و مبلغ فاکتورهای امروز",
+    command: "فروش امروز چقدر بوده؟",
+    icon: ReceiptText,
+    tone: "green",
+  },
+  {
+    id: "help",
+    label: "راهنمای فرمان‌ها",
+    description: "نمونه دستورهای قابل اجرا",
+    command: "راهنما",
+    icon: CircleHelp,
+    tone: "blue",
+  },
 ];
 
 type BrowserSpeechRecognition = {
@@ -29,8 +94,9 @@ type BrowserSpeechRecognition = {
   maxAlternatives: number;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
   onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
   onend: (() => void) | null;
 };
 
@@ -43,18 +109,41 @@ function getSpeechRecognitionCtor(): (new () => BrowserSpeechRecognition) | null
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-function formatAmount(toman: number | null | undefined, unit: "TOMAN" | "RIAL" = "TOMAN"): string {
-  if (toman == null) return "—";
-  const mult = unit === "RIAL" ? 10 : 1;
-  const label = unit === "RIAL" ? "ریال" : "تومان";
-  return `${(toman * mult).toLocaleString("fa-IR")} ${label}`;
+function formatTimer(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  const twoDigits = String(remainder).padStart(2, "0").replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)] ?? digit);
+  return `${minutes.toLocaleString("fa-IR")}:${twoDigits}`;
 }
 
-function formatTimer(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${m.toLocaleString("fa-IR")}:${String(s).padStart(2, "0").replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)] ?? d)}`;
+const VOICE_ERROR_MESSAGES: Record<string, string> = {
+  VOICE_ACTION_FORBIDDEN: "شما اجازه انجام این تغییر را ندارید.",
+  VOICE_ACTION_INVALID: "این عملیات پشتیبانی نمی‌شود.",
+  VOICE_TEXT_EMPTY: "متنی برای پردازش دریافت نشد.",
+  INSUFFICIENT_STOCK: "موجودی کافی نیست؛ تعداد کاهش را کمتر وارد کنید.",
+  INVENTORY_LIMIT_REACHED: "ظرفیت کالاهای پلن شما تکمیل شده است.",
+  PRODUCT_QUANTITY_LIMIT_ERROR: "تعداد واردشده بیشتر از حد مجاز است.",
+  QUANTITY_INVALID: "تعداد واردشده معتبر نیست.",
+  PRICE_INVALID: "مبلغ واردشده معتبر نیست.",
+  PRODUCT_NAME_REQUIRED: "نام کالا را وارد کنید.",
+  PRODUCT_NOT_FOUND: "کالای انتخاب‌شده پیدا نشد.",
+  ITEM_ID_REQUIRED: "کالای مقصد مشخص نیست.",
+  ENTITLEMENT_EXPIRED: "اشتراک فعلی شما اجازه این عملیات را نمی‌دهد.",
+};
+
+function voiceErrorMessage(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message.trim() : "";
+  if (!raw) return fallback;
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(raw)) {
+    return "ارتباط با سرور برقرار نشد. اتصال اینترنت خود را بررسی کنید.";
+  }
+  if (VOICE_ERROR_MESSAGES[raw]) return VOICE_ERROR_MESSAGES[raw];
+  if (raw.startsWith("CAPABILITY_REQUIRED")) return "اشتراک فعلی شما اجازه این عملیات را نمی‌دهد.";
+  if (/^[A-Z][A-Z0-9_.:-]+$/.test(raw)) return fallback;
+  return raw;
 }
+
+type VoiceState = "idle" | "recording" | "transcribing" | "busy" | "offline";
 
 export function VoiceAssistantFab() {
   const queryClient = useQueryClient();
@@ -62,48 +151,88 @@ export function VoiceAssistantFab() {
   const [open, setOpen] = useState(false);
   const [inputText, setInputText] = useState("");
   const [recording, setRecording] = useState(false);
+  const [requestingMic, setRequestingMic] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [transcribing, setTranscribing] = useState(false);
   const [history, setHistory] = useState<VoiceCommandResponse[]>([]);
   const [activePreview, setActivePreview] = useState<VoicePreviewAction | null>(null);
   const [speaking, setSpeaking] = useState(false);
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const [lastAttempt, setLastAttempt] = useState("");
+  const [executeError, setExecuteError] = useState<string | null>(null);
+
+  const openRef = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+  const cancelledRecordingRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const latestResult = history[0] ?? null;
 
   useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
+  useEffect(() => {
     if (!recording) return;
     const id = window.setInterval(() => {
-      setRecordSeconds((s) => s + 1);
+      setRecordSeconds((seconds) => seconds + 1);
     }, 1000);
     return () => window.clearInterval(id);
   }, [recording]);
 
   useEffect(() => {
     return () => {
+      cancelledRecordingRef.current = true;
       try {
         mediaRecorderRef.current?.stop();
       } catch {
         // ignore
       }
       try {
+        speechRecRef.current?.abort?.();
         speechRecRef.current?.stop();
       } catch {
         // ignore
+      }
+      const audio = audioRef.current;
+      if (audio) {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audioRef.current = null;
+      }
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+        audioUrlRef.current = null;
+      }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
       }
     };
   }, []);
 
   const commandMutation = useMutation({
     mutationFn: (text: string) => sendVoiceCommand(text),
-    onSuccess: (data) => {
-      setHistory((prev) => [data, ...prev].slice(0, 6));
-      setActivePreview(data.requires_confirmation && data.preview ? { ...data.preview } : null);
+    onMutate: () => {
+      setCommandError(null);
+      setExecuteError(null);
     },
-    onError: (err: unknown) => {
-      notifyToast.error(err instanceof Error ? err.message : "خطا در پردازش دستور صوتی");
+    onSuccess: (data) => {
+      setHistory((previous) => [data, ...previous].slice(0, 6));
+      setActivePreview(data.requires_confirmation && data.preview ? { ...data.preview } : null);
+      setExecuteError(null);
+      setCommandError(null);
+      setInputText("");
+    },
+    onError: (error: unknown) => {
+      const message = voiceErrorMessage(error, "خطا در پردازش دستور صوتی. لطفاً دوباره تلاش کنید.");
+      setCommandError(message);
+      notifyToast.error(message);
     },
   });
 
@@ -120,9 +249,10 @@ export function VoiceAssistantFab() {
     onSuccess: async (data) => {
       notifyToast.success(data.reply);
       setActivePreview(null);
-      setHistory((prev) =>
-        prev.map((item, idx) =>
-          idx === 0
+      setExecuteError(null);
+      setHistory((previous) =>
+        previous.map((item, index) =>
+          index === 0
             ? { ...item, requires_confirmation: false, preview: null, reply: data.reply }
             : item,
         ),
@@ -134,16 +264,55 @@ export function VoiceAssistantFab() {
       }
       await queryClient.invalidateQueries();
     },
-    onError: (err: unknown) => {
-      notifyToast.error(err instanceof Error ? err.message : "خطا در اجرای دستور");
+    onError: (error: unknown) => {
+      const message = voiceErrorMessage(error, "خطا در اجرای دستور. لطفاً دوباره تلاش کنید.");
+      setExecuteError(message);
+      notifyToast.error(message);
     },
   });
+
+  const busy = requestingMic || commandMutation.isPending || executeMutation.isPending;
+
+  useEffect(() => {
+    if (!open) return;
+    const body = bodyRef.current;
+    if (!body || typeof body.scrollTo !== "function") return;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    body.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+  }, [open, latestResult, commandMutation.isPending]);
+
+  const runCommand = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    if (!online) {
+      notifyToast.warning("دستیار صوتی به اتصال اینترنت نیاز دارد.");
+      return;
+    }
+    setLastAttempt(clean);
+    setCommandError(null);
+    setExecuteError(null);
+    commandMutation.mutate(clean);
+  };
+
+  const runQuickPrompt = (prompt: QuickPrompt) => {
+    if (!online || busy || recording || transcribing) return;
+    setInputText(prompt.command);
+    runCommand(prompt.command);
+  };
 
   const startRecording = async () => {
     if (!online) {
       notifyToast.warning("دستیار صوتی برای تبدیل صدا و پردازش به اینترنت نیاز دارد.");
       return;
     }
+    if (recording || transcribing || busy) return;
+
+    cancelledRecordingRef.current = false;
+    setCommandError(null);
+    setExecuteError(null);
 
     // Prefer server-side DongiGPT Whisper recording when MediaRecorder is available
     if (
@@ -151,8 +320,15 @@ export function VoiceAssistantFab() {
       navigator.mediaDevices?.getUserMedia &&
       typeof MediaRecorder !== "undefined"
     ) {
+      let acquired: MediaStream | undefined;
+      setRequestingMic(true);
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        acquired = stream;
+        if (!openRef.current || cancelledRecordingRef.current) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
         const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
           ? "audio/webm;codecs=opus"
           : MediaRecorder.isTypeSupported("audio/mp4")
@@ -160,24 +336,43 @@ export function VoiceAssistantFab() {
             : "";
         const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
         chunksRef.current = [];
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        recorder.ondataavailable = (event) => {
+          if (event.data.size > 0) chunksRef.current.push(event.data);
+        };
+        recorder.onerror = () => {
+          stream.getTracks().forEach((track) => track.stop());
+          setRecording(false);
+          setRecordSeconds(0);
+          if (openRef.current && !cancelledRecordingRef.current) {
+            notifyToast.error("ضبط صدا با مشکل مواجه شد؛ دوباره تلاش کنید یا دستور را تایپ کنید.");
+          }
         };
         recorder.onstop = async () => {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((track) => track.stop());
+          if (cancelledRecordingRef.current || !openRef.current) return;
           const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-          if (blob.size < 200) return;
+          if (blob.size < 200) {
+            notifyToast.warning("صدای کافی ضبط نشد؛ دوباره تلاش کنید.");
+            return;
+          }
           setTranscribing(true);
           try {
-            const tr = await transcribeVoiceAudio(blob, blob.type.includes("mp4") ? "voice.m4a" : "voice.webm");
-            if (tr.text?.trim()) {
-              setInputText(tr.text.trim());
-              commandMutation.mutate(tr.text.trim());
+            const transcription = await transcribeVoiceAudio(
+              blob,
+              blob.type.includes("mp4") ? "voice.m4a" : "voice.webm",
+            );
+            if (cancelledRecordingRef.current || !openRef.current) return;
+            const text = transcription.text?.trim();
+            if (text) {
+              setInputText(text);
+              runCommand(text);
             } else {
               notifyToast.warning("صدایی تشخیص داده نشد؛ نزدیک‌تر به میکروفون صحبت کنید.");
             }
           } catch {
-            notifyToast.warning("سرویس تبدیل صوت موقتاً در دسترس نیست؛ می‌توانید دستور را تایپ کنید.");
+            if (openRef.current && !cancelledRecordingRef.current) {
+              notifyToast.warning("سرویس تبدیل صوت موقتاً در دسترس نیست؛ می‌توانید دستور را تایپ کنید.");
+            }
           } finally {
             setTranscribing(false);
           }
@@ -188,7 +383,10 @@ export function VoiceAssistantFab() {
         setRecording(true);
         return;
       } catch {
-        // Fallback to browser SpeechRecognition below
+        acquired?.getTracks().forEach(track => track.stop());
+        if (!openRef.current || cancelledRecordingRef.current) return;
+      } finally {
+        setRequestingMic(false);
       }
     }
 
@@ -197,23 +395,44 @@ export function VoiceAssistantFab() {
       notifyToast.warning("دسترسی میکروفون فعال نیست. لطفاً اجازه میکروفون را بدهید یا دستور را تایپ کنید.");
       return;
     }
-    const rec = new Ctor();
-    rec.lang = "fa-IR";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onresult = (ev) => {
-      const txt = ev.results?.[0]?.[0]?.transcript?.trim();
-      if (txt) {
-        setInputText(txt);
-        commandMutation.mutate(txt);
+    const recognition = new Ctor();
+    recognition.lang = "fa-IR";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      if (cancelledRecordingRef.current || !openRef.current) return;
+      const text = event.results?.[0]?.[0]?.transcript?.trim();
+      if (text) {
+        setInputText(text);
+        runCommand(text);
       }
     };
-    rec.onerror = () => setRecording(false);
-    rec.onend = () => setRecording(false);
-    speechRecRef.current = rec;
+    recognition.onerror = (event) => {
+      setRecording(false);
+      setRecordSeconds(0);
+      if (!openRef.current || cancelledRecordingRef.current) return;
+      if (event?.error === "not-allowed" || event?.error === "service-not-allowed") {
+        notifyToast.warning("دسترسی میکروفون داده نشد. از تنظیمات مرورگر اجازه دهید یا دستور را تایپ کنید.");
+      } else if (event?.error === "no-speech") {
+        notifyToast.warning("صدایی شنیده نشد؛ دوباره تلاش کنید.");
+      } else if (event?.error !== "aborted") {
+        notifyToast.warning("شناسایی صدا در مرورگر ممکن نشد؛ می‌توانید دستور را تایپ کنید.");
+      }
+    };
+    recognition.onend = () => {
+      if (!cancelledRecordingRef.current) {
+        setRecording(false);
+        setRecordSeconds(0);
+      }
+    };
+    speechRecRef.current = recognition;
     setRecordSeconds(0);
-    rec.start();
-    setRecording(true);
+    try {
+      recognition.start();
+      setRecording(true);
+    } catch {
+      notifyToast.warning("شروع ضبط صدا ممکن نشد؛ دوباره تلاش کنید یا دستور را تایپ کنید.");
+    }
   };
 
   const stopRecording = () => {
@@ -231,469 +450,474 @@ export function VoiceAssistantFab() {
     }
   };
 
+  const cancelActiveCapture = () => {
+    cancelledRecordingRef.current = true;
+    setRecording(false);
+    setRecordSeconds(0);
+    try {
+      mediaRecorderRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    try {
+      if (speechRecRef.current?.abort) speechRecRef.current.abort();
+      else speechRecRef.current?.stop();
+    } catch {
+      // ignore
+    }
+  };
+
   const submitText = () => {
     const clean = inputText.trim();
     if (!clean) return;
-    if (!online) {
-      notifyToast.warning("دستیار صوتی به اتصال اینترنت نیاز دارد.");
-      return;
+    runCommand(clean);
+  };
+
+  const stopSpeaking = () => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audioRef.current = null;
     }
-    commandMutation.mutate(clean);
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
   };
 
   const speakReply = async (text: string) => {
-    if (!text || speaking) return;
+    if (!text) return;
+    if (speaking) {
+      stopSpeaking();
+      return;
+    }
     setSpeaking(true);
+    const fallbackToBrowserSpeech = () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "fa-IR";
+        utterance.onend = () => setSpeaking(false);
+        utterance.onerror = () => setSpeaking(false);
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utterance);
+      } else {
+        setSpeaking(false);
+      }
+    };
     try {
       const blob = await fetchVoiceSpeechBlob(text);
+      if (!openRef.current) {
+        setSpeaking(false);
+        return;
+      }
       const url = URL.createObjectURL(blob);
+      audioUrlRef.current = url;
       const audio = new Audio(url);
-      audio.onended = () => {
-        URL.revokeObjectURL(url);
+      audioRef.current = audio;
+      const finish = () => {
+        if (audioRef.current === audio) audioRef.current = null;
+        if (audioUrlRef.current === url) {
+          URL.revokeObjectURL(url);
+          audioUrlRef.current = null;
+        }
         setSpeaking(false);
       };
-      audio.onerror = () => {
-        URL.revokeObjectURL(url);
-        setSpeaking(false);
-      };
+      audio.onended = finish;
+      audio.onerror = finish;
       await audio.play();
     } catch {
-      setSpeaking(false);
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = "fa-IR";
-        window.speechSynthesis.speak(u);
+      const audio = audioRef.current;
+      if (audio) {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audioRef.current = null;
       }
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+        audioUrlRef.current = null;
+      }
+      if (!openRef.current) {
+        setSpeaking(false);
+        return;
+      }
+      fallbackToBrowserSpeech();
     }
   };
 
-  const selectAlternativeProduct = (prod: VoiceMatchedProduct) => {
-    setActivePreview((prev) =>
-      prev
+  const selectAlternativeProduct = (product: VoiceMatchedProduct) => {
+    setExecuteError(null);
+    setActivePreview((previous) =>
+      previous
         ? {
-            ...prev,
-            item_id: prod.item_id,
-            product_name: prod.name,
-            current_quantity: prod.quantity,
-            current_sale_price: prod.sale_price,
-            current_purchase_price: prod.purchase_price,
+            ...previous,
+            item_id: product.item_id,
+            product_name: product.name,
+            current_quantity: product.quantity,
+            current_sale_price: product.sale_price,
+            current_purchase_price: product.purchase_price,
           }
         : null,
     );
   };
 
-  const priceUnit: "TOMAN" | "RIAL" = latestResult?.price_display_unit ?? "TOMAN";
+  const updatePreview = (updater: (previous: VoicePreviewAction) => VoicePreviewAction) => {
+    setExecuteError(null);
+    setActivePreview((previous) => (previous ? updater(previous) : previous));
+  };
+
+  const cancelPreview = () => {
+    setExecuteError(null);
+    setActivePreview(null);
+    setHistory((previous) =>
+      previous.map((item, index) =>
+        index === 0
+          ? {
+              ...item,
+              requires_confirmation: false,
+              preview: null,
+              reply: "باشه، تغییری ثبت نشد. هر وقت خواستید دوباره بگویید.",
+            }
+          : item,
+      ),
+    );
+  };
+
+  const confirmPreview = () => {
+    if (!online || busy || !activePreview || previewValidationError(activePreview)) return;
+    setExecuteError(null);
+    executeMutation.mutate(activePreview);
+  };
+
+  const clearConversation = () => {
+    if (recording) cancelActiveCapture();
+    stopSpeaking();
+    setHistory([]);
+    setActivePreview(null);
+    setInputText("");
+    setCommandError(null);
+    setLastAttempt("");
+    setExecuteError(null);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    openRef.current = nextOpen;
+    if (!nextOpen) {
+      cancelActiveCapture();
+      stopSpeaking();
+    }
+    setOpen(nextOpen);
+  };
+
+  const voiceState: VoiceState = recording
+    ? "recording"
+    : transcribing
+      ? "transcribing"
+      : !online
+        ? "offline"
+        : busy
+          ? "busy"
+          : "idle";
+
+  const voiceCopy = (() => {
+    if (requestingMic) return { title: "در انتظار دسترسی به میکروفون", hint: "اجازهٔ استفاده از میکروفون را در مرورگر تأیید کنید." };
+    switch (voiceState) {
+      case "recording":
+        return {
+          title: `در حال شنیدن صدای شما… ${formatTimer(recordSeconds)}`,
+          hint: "پس از پایان جمله، برای ارسال روی دکمه توقف بزنید.",
+        };
+      case "transcribing":
+        return {
+          title: "در حال تبدیل صدا به متن…",
+          hint: "چند لحظه صبر کنید تا دستور شما آماده شود.",
+        };
+      case "offline":
+        return {
+          title: "اتصال اینترنت برقرار نیست",
+          hint: "برای استفاده از دستیار صوتی، اتصال خود را بررسی کنید.",
+        };
+      case "busy":
+        return {
+          title: "دستیار در حال پردازش درخواست قبلی است",
+          hint: "پس از پایان پردازش می‌توانید فرمان تازه‌ای بگویید.",
+        };
+      default:
+        return {
+          title: "برای شروع روی میکروفون بزنید",
+          hint: "مثلاً بگویید «۵ تا به موجودی لنت اضافه کن».",
+        };
+    }
+  })();
+
+  const micDisabled = !recording && (!online || transcribing || busy);
+  const micLabel = recording
+    ? "توقف ضبط و ارسال صدا"
+    : transcribing
+      ? "در حال تبدیل صدا به متن"
+      : !online
+        ? "ضبط صدا در حالت آفلاین ممکن نیست"
+        : busy
+          ? "دستیار در حال پردازش است"
+          : "شروع ضبط فرمان صوتی";
+  const sendDisabled = !inputText.trim() || !online || recording || transcribing || busy;
+  const priceUnit: PriceUnit = latestResult?.price_display_unit ?? "TOMAN";
+  const promptsDisabled = !online || busy || recording || transcribing;
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => handleOpenChange(true)}
         aria-label="دستیار صوتی تنظیم"
         title="دستیار صوتی هوشمند تنظیم"
-        style={{
-          background: "linear-gradient(135deg, #6d28d9 0%, #4f46e5 100%)",
-          boxShadow: "0 10px 26px rgba(109, 40, 217, 0.38)",
-        }}
-        className="voice-launcher z-40 flex items-center gap-1.5 rounded-full px-3.5 text-white transition hover:scale-105 active:scale-95"
+        className="voice-launcher voice-launcher-button"
       >
-        <Mic size={20} />
-        <span className="hidden text-xs font-bold sm:inline">دستیار صوتی</span>
+        <Mic aria-hidden="true" />
+        <span className="voice-launcher-label">دستیار صوتی</span>
       </button>
 
-      <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog.Content dir="rtl" maxWidth="540px" style={{ maxHeight: "88dvh", overflowY: "auto" }}>
-          <Flex justify="between" align="center" mb="2">
-            <Flex align="center" gap="2">
-              <Mic size={18} className="text-violet-600" />
-              <Dialog.Title mb="0">دستیار صوتی تنظیم</Dialog.Title>
-              <Badge color="violet" variant="soft">
-                <Sparkles size={12} /> هوشمند فارسی
-              </Badge>
-            </Flex>
-            <Flex align="center" gap="1">
-              {history.length > 0 && (
-                <IconButton
-                  variant="ghost"
-                  color="gray"
-                  size="1"
-                  title="پاک‌سازی گفتگو"
-                  onClick={() => {
-                    setHistory([]);
-                    setActivePreview(null);
-                    setInputText("");
-                  }}
-                >
-                  <TrashIcon />
-                </IconButton>
-              )}
-              <Dialog.Close>
-                <IconButton variant="ghost" color="gray" aria-label="بستن">
-                  <Cross2Icon />
-                </IconButton>
-              </Dialog.Close>
-            </Flex>
-          </Flex>
-          <Dialog.Description size="2" color="gray" mb="3">
-            با صدا یا متن استعلام بگیرید، گزارش انبار و فروش امروز را بخواهید یا موجودی و قیمت را تغییر دهید؛ هر تغییر ابتدا با پیش‌نمایش به تأیید شما می‌رسد.
-          </Dialog.Description>
+      <Dialog.Root open={open} onOpenChange={handleOpenChange}>
+        <Dialog.Content
+          dir="rtl"
+          className="voice-assistant-dialog"
+          aria-describedby="voice-assistant-description"
+        >
+          <div className="voice-assistant-shell">
+            <header className="voice-assistant-header">
+              <div className="voice-assistant-brand">
+                <span className="voice-assistant-brand-icon" aria-hidden="true">
+                  <AudioLines />
+                </span>
+                <div className="voice-assistant-brand-copy">
+                  <div className="voice-assistant-title-row">
+                    <Dialog.Title className="voice-assistant-title">دستیار صوتی تنظیم</Dialog.Title>
+                    <span className="voice-ai-pill">
+                      <Sparkles aria-hidden="true" />
+                      هوش مصنوعی فارسی
+                    </span>
+                  </div>
+                  <Dialog.Description id="voice-assistant-description" className="sr-only">
+                    با صدا یا متن بپرسید، گزارش بگیرید یا موجودی و قیمت را تغییر دهید؛ هر تغییر پیش از ثبت به تأیید شما می‌رسد.
+                  </Dialog.Description>
+                </div>
+              </div>
 
-          {!online && (
-            <Callout.Root color="amber" mb="3" size="1">
-              <Callout.Text>
-                اتصال اینترنت برقرار نیست. دستیار صوتی برای تبدیل صدا و تحلیل هوشمند به اینترنت نیاز دارد.
-              </Callout.Text>
-            </Callout.Root>
-          )}
+              <div className="voice-assistant-header-actions">
+                {history.length > 0 && (
+                  <button
+                    type="button"
+                    className="voice-new-chat-button"
+                    disabled={busy || transcribing || recording}
+                    onClick={clearConversation}
+                    aria-label="شروع گفتگوی جدید"
+                    title="شروع گفتگوی جدید"
+                  >
+                    <Trash2 aria-hidden="true" />
+                    <span>گفتگوی جدید</span>
+                  </button>
+                )}
+                <Dialog.Close>
+                  <button type="button" className="voice-icon-button" aria-label="بستن دستیار صوتی" title="بستن">
+                    <X aria-hidden="true" />
+                  </button>
+                </Dialog.Close>
+              </div>
+            </header>
 
-          <Flex direction="column" gap="3">
-            <Flex justify="center" align="center" direction="column" gap="1" py="1">
-              <Button
-                size="3"
-                color={recording ? "crimson" : "violet"}
-                variant={recording ? "solid" : "soft"}
-                loading={transcribing}
-                disabled={!online && !recording}
-                onClick={recording ? stopRecording : startRecording}
-                style={{ minWidth: "220px" }}
-              >
-                {recording ? <StopIcon /> : <Mic size={18} />}
-                {recording
-                  ? `توقف و ارسال صدا (${formatTimer(recordSeconds)})`
-                  : transcribing
-                    ? "در حال تبدیل صدا به متن..."
-                    : "شروع ضبط فرمان صوتی"}
-              </Button>
-              {recording && (
-                <Text size="1" color="crimson" weight="medium">
-                  ● در حال شنیدن صدای شما... پس از پایان جمله روی توقف بزنید
-                </Text>
-              )}
-            </Flex>
+            {!online && (
+              <div className="voice-assistant-offline" role="status">
+                <WifiOff aria-hidden="true" />
+                <span>اتصال اینترنت برقرار نیست. برای تبدیل صدا و تحلیل هوشمند، اتصال خود را بررسی کنید.</span>
+              </div>
+            )}
 
-            <Flex gap="2" align="center">
-              <Box flexGrow="1">
-                <TextField.Root
-                  placeholder="یا بنویسید (مثلاً: ۵ تا به لنت اضافه کن / فروش امروز چقدر بود؟)"
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") submitText();
-                  }}
+            <div className="voice-assistant-body" ref={bodyRef}>
+              {commandMutation.isPending && <VoiceThinkingCard />}
+              {commandError && !commandMutation.isPending && (
+                <VoiceErrorCard
+                  message={commandError}
+                  canRetry={online && Boolean(lastAttempt)}
+                  onRetry={() => runCommand(lastAttempt)}
                 />
-              </Box>
-              <Button
-                color="violet"
-                onClick={submitText}
-                loading={commandMutation.isPending}
-                disabled={!inputText.trim() || !online}
-                aria-label="ارسال دستور"
-              >
-                <PaperPlaneIcon />
-              </Button>
-            </Flex>
+              )}
 
-            <Flex wrap="wrap" gap="1">
-              {QUICK_PROMPTS.map((q) => (
-                <Button
-                  key={q.command}
-                  size="1"
-                  variant="surface"
-                  color="gray"
-                  disabled={!online || commandMutation.isPending}
-                  onClick={() => {
-                    setInputText(q.command);
-                    commandMutation.mutate(q.command);
-                  }}
+              {latestResult ? (
+                <>
+                  <VoiceResultCard
+                    result={latestResult}
+                    activePreview={activePreview}
+                    priceUnit={priceUnit}
+                    speaking={speaking}
+                    confirming={executeMutation.isPending}
+                    executeError={executeError}
+                    onSpeak={() => void speakReply(latestResult.reply)}
+                    onSelectAlternative={selectAlternativeProduct}
+                    onPreviewChange={updatePreview}
+                    onCancelPreview={cancelPreview}
+                    onConfirm={confirmPreview}
+                  />
+                  <VoiceHistoryList items={history.slice(1, 4)} />
+                </>
+              ) : !commandMutation.isPending && !commandError ? (
+                <WelcomePanel disabled={promptsDisabled} onSelectPrompt={runQuickPrompt} />
+              ) : null}
+            </div>
+
+            <footer className="voice-composer">
+              <div className="voice-composer__voice" data-state={voiceState}>
+                <button
+                  type="button"
+                  className="voice-mic-button"
+                  data-state={voiceState}
+                  disabled={micDisabled}
+                  onClick={recording ? stopRecording : () => void startRecording()}
+                  aria-label={micLabel}
+                  title={micLabel}
                 >
-                  {q.label}
-                </Button>
-              ))}
-            </Flex>
-
-            {latestResult && (
-              <Card variant="surface">
-                <Flex justify="between" align="center" mb="2" wrap="wrap" gap="2">
-                  <Flex align="center" gap="2">
-                    <Badge color={latestResult.source === "dongigpt" ? "violet" : "gray"} variant="soft">
-                      {latestResult.source === "dongigpt" ? "هوش مصنوعی تنظیم" : "پردازش سریع"}
-                    </Badge>
-                    <Text size="1" color="gray">{latestResult.store_name}</Text>
-                  </Flex>
-                  <IconButton
-                    size="1"
-                    variant="ghost"
-                    color="gray"
-                    title="پخش صوتی پاسخ"
-                    disabled={speaking}
-                    onClick={() => speakReply(latestResult.reply)}
-                  >
-                    <SpeakerLoudIcon />
-                  </IconButton>
-                </Flex>
-
-                <Text size="1" color="gray" as="div" mb="1">
-                  شما: «{latestResult.transcript}»
-                </Text>
-                <Text size="2" weight="medium" as="div" style={{ whiteSpace: "pre-line" }}>
-                  {latestResult.reply}
-                </Text>
-
-                {latestResult.data?.summary && (
-                  <Box
-                    mt="3"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                      gap: "8px",
-                    }}
-                  >
-                    <Box className="rounded-lg bg-black/5 p-2.5 text-xs">
-                      <Text color="gray" as="div" size="1">تعداد کالاها</Text>
-                      <Text weight="bold" size="3">{latestResult.data.summary.total_items.toLocaleString("fa-IR")} قلم</Text>
-                    </Box>
-                    <Box className="rounded-lg bg-black/5 p-2.5 text-xs">
-                      <Text color="gray" as="div" size="1">مجموع موجودی</Text>
-                      <Text weight="bold" size="3">{latestResult.data.summary.total_units.toLocaleString("fa-IR")} عدد</Text>
-                    </Box>
-                    <Box className="rounded-lg bg-black/5 p-2.5 text-xs">
-                      <Text color="gray" as="div" size="1">کم‌موجود / ناموجود</Text>
-                      <Text weight="bold" size="2" color={latestResult.data.summary.out_of_stock_count > 0 ? "crimson" : "amber"}>
-                        {latestResult.data.summary.low_stock_count.toLocaleString("fa-IR")} / {latestResult.data.summary.out_of_stock_count.toLocaleString("fa-IR")}
-                      </Text>
-                    </Box>
-                    <Box className="rounded-lg bg-black/5 p-2.5 text-xs">
-                      <Text color="gray" as="div" size="1">ارزش فروش کل انبار</Text>
-                      <Text weight="bold" size="2">{formatAmount(latestResult.data.summary.total_sale_value_toman, priceUnit)}</Text>
-                    </Box>
-                  </Box>
+                  {transcribing ? (
+                    <LoaderCircle className="voice-spin" aria-hidden="true" />
+                  ) : recording ? (
+                    <Square aria-hidden="true" />
+                  ) : (
+                    <Mic aria-hidden="true" />
+                  )}
+                </button>
+                <div className="voice-composer__voice-copy" aria-live="polite">
+                  <strong>{voiceCopy.title}</strong>
+                  <span>{voiceCopy.hint}</span>
+                </div>
+                {recording && (
+                  <span className="voice-wave" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
                 )}
+              </div>
 
-                {latestResult.data?.sales_summary && (
-                  <Box
-                    mt="3"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                      gap: "8px",
-                    }}
-                  >
-                    <Box className="rounded-lg bg-emerald-500/10 p-2.5 text-xs">
-                      <Text color="gray" as="div" size="1">فروش امروز ({latestResult.data.sales_summary.sale_count.toLocaleString("fa-IR")} فاکتور)</Text>
-                      <Text weight="bold" size="2" color="green">
-                        {formatAmount(latestResult.data.sales_summary.sale_total_toman, priceUnit)}
-                      </Text>
-                    </Box>
-                    <Box className="rounded-lg bg-blue-500/10 p-2.5 text-xs">
-                      <Text color="gray" as="div" size="1">خرید امروز ({latestResult.data.sales_summary.purchase_count.toLocaleString("fa-IR")} فاکتور)</Text>
-                      <Text weight="bold" size="2" color="blue">
-                        {latestResult.data.sales_summary.purchase_total_toman != null
-                          ? formatAmount(latestResult.data.sales_summary.purchase_total_toman, priceUnit)
-                          : `${latestResult.data.sales_summary.purchase_count.toLocaleString("fa-IR")} فاکتور`}
-                      </Text>
-                    </Box>
-                  </Box>
-                )}
+              <form
+                className="voice-composer__text"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitText();
+                }}
+              >
+                <MessageSquareText className="voice-composer__input-icon" aria-hidden="true" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputText}
+                  onChange={(event) => setInputText(event.target.value)}
+                  placeholder="یا دستور را اینجا بنویسید…"
+                  aria-label="متن دستور برای دستیار صوتی"
+                  autoComplete="off"
+                  enterKeyHint="send"
+                  dir="auto"
+                  disabled={recording || transcribing || busy}
+                />
+                <button
+                  type="submit"
+                  className="voice-send-button"
+                  disabled={sendDisabled}
+                  aria-label="ارسال دستور"
+                  title="ارسال دستور"
+                >
+                  {commandMutation.isPending ? (
+                    <LoaderCircle className="voice-spin" aria-hidden="true" />
+                  ) : (
+                    <Send aria-hidden="true" />
+                  )}
+                </button>
+              </form>
 
-                {latestResult.matched_products.length > 0 && !activePreview && (
-                  <Flex direction="column" gap="1" mt="3">
-                    {latestResult.matched_products.slice(0, 5).map((p) => (
-                      <Flex
-                        key={p.item_id}
-                        justify="between"
-                        align="center"
-                        gap="2"
-                        className="rounded-md bg-black/5 px-2.5 py-1.5 text-xs"
+              {history.length > 0 ? (
+                <div className="voice-composer__chips" aria-label="دستورهای سریع">
+                  {QUICK_PROMPTS.map((prompt) => {
+                    const PromptIcon = prompt.icon;
+                    return (
+                      <button
+                        key={prompt.id}
+                        type="button"
+                        className="voice-chip"
+                        data-tone={prompt.tone}
+                        disabled={promptsDisabled}
+                        onClick={() => runQuickPrompt(prompt)}
                       >
-                        <Box className="min-w-0">
-                          <Text weight="medium" as="div" className="truncate">{p.name}</Text>
-                          {p.sku && <Text size="1" color="gray">کد: {p.sku}</Text>}
-                        </Box>
-                        <Flex align="center" gap="2" className="shrink-0">
-                          {p.sale_price > 0 && (
-                            <Text size="1" color="gray">{formatAmount(p.sale_price, priceUnit)}</Text>
-                          )}
-                          <Badge color={p.quantity === 0 ? "crimson" : "violet"} variant="soft">
-                            {p.quantity.toLocaleString("fa-IR")} عدد
-                          </Badge>
-                        </Flex>
-                      </Flex>
-                    ))}
-                  </Flex>
-                )}
-
-                {latestResult.data?.low_stock_items && latestResult.data.low_stock_items.length > 0 && (
-                  <Flex direction="column" gap="1" mt="3">
-                    {latestResult.data.low_stock_items.slice(0, 8).map((p) => (
-                      <Flex
-                        key={p.item_id}
-                        justify="between"
-                        align="center"
-                        className="rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="truncate">{p.name}</span>
-                        <Badge color={p.quantity === 0 ? "crimson" : "amber"} variant="soft">
-                          {p.quantity === 0 ? "ناموجود" : `${p.quantity.toLocaleString("fa-IR")} عدد`}
-                        </Badge>
-                      </Flex>
-                    ))}
-                  </Flex>
-                )}
-
-                {activePreview && (
-                  <Box mt="3" className="rounded-lg border border-violet-500/35 bg-violet-500/5 p-3">
-                    <Text size="2" weight="bold" as="div" mb="2">
-                      پیش‌نمایش تغییر (قبل از ثبت، قابل ویرایش است)
-                    </Text>
-
-                    {activePreview.action !== "create_product" && latestResult.matched_products.length > 1 && (
-                      <Box mb="2">
-                        <Text size="1" color="gray" as="div" mb="1">انتخاب کالای دقیق از نتایج مشابه:</Text>
-                        <Flex wrap="wrap" gap="1">
-                          {latestResult.matched_products.slice(0, 4).map((prod) => (
-                            <Button
-                              key={prod.item_id}
-                              size="1"
-                              variant={activePreview.item_id === prod.item_id ? "solid" : "soft"}
-                              color="violet"
-                              onClick={() => selectAlternativeProduct(prod)}
-                            >
-                              {prod.name} ({prod.quantity.toLocaleString("fa-IR")})
-                            </Button>
-                          ))}
-                        </Flex>
-                      </Box>
-                    )}
-
-                    <Flex direction="column" gap="2" mb="3">
-                      {activePreview.action === "create_product" ? (
-                        <Box>
-                          <Text size="1" color="gray" as="div" mb="1">نام کالای جدید</Text>
-                          <TextField.Root
-                            size="2"
-                            value={activePreview.product_name}
-                            onChange={(e) =>
-                              setActivePreview((prev) => (prev ? { ...prev, product_name: e.target.value } : null))
-                            }
-                          />
-                        </Box>
-                      ) : (
-                        <Text size="2">
-                          کالا: <strong>{activePreview.product_name}</strong>{" "}
-                          <Text size="1" color="gray">
-                            (موجودی فعلی: {activePreview.current_quantity.toLocaleString("fa-IR")} عدد)
-                          </Text>
-                        </Text>
-                      )}
-
-                      {(activePreview.action === "stock_in" ||
-                        activePreview.action === "stock_out" ||
-                        activePreview.action === "create_product") && (
-                        <Box>
-                          <Text size="1" color="gray" as="div" mb="1">
-                            {activePreview.action === "create_product"
-                              ? "موجودی اولیه (عدد)"
-                              : activePreview.action === "stock_in"
-                                ? "تعداد افزایش (عدد)"
-                                : "تعداد کاهش (عدد)"}
-                          </Text>
-                          <TextField.Root
-                            size="2"
-                            type="number"
-                            min={activePreview.action === "create_product" ? 0 : 1}
-                            value={activePreview.quantity ?? ""}
-                            onChange={(e) => {
-                              const n = Number.parseInt(e.target.value, 10);
-                              setActivePreview((prev) =>
-                                prev ? { ...prev, quantity: Number.isFinite(n) ? n : 0 } : null,
-                              );
-                            }}
-                          />
-                        </Box>
-                      )}
-
-                      {(activePreview.action === "update_price" || activePreview.action === "create_product") && (
-                        <Flex gap="2" wrap="wrap">
-                          {(activePreview.sale_price != null || activePreview.action === "create_product") && (
-                            <Box flexGrow="1">
-                              <Text size="1" color="gray" as="div" mb="1">قیمت فروش (تومان)</Text>
-                              <TextField.Root
-                                size="2"
-                                type="number"
-                                min={0}
-                                value={activePreview.sale_price ?? ""}
-                                onChange={(e) => {
-                                  const raw = e.target.value.trim();
-                                  const n = raw === "" ? null : Number.parseInt(raw, 10);
-                                  setActivePreview((prev) =>
-                                    prev ? { ...prev, sale_price: n != null && Number.isFinite(n) ? n : null } : null,
-                                  );
-                                }}
-                              />
-                            </Box>
-                          )}
-                          {(activePreview.purchase_price != null || activePreview.action === "create_product") && (
-                            <Box flexGrow="1">
-                              <Text size="1" color="gray" as="div" mb="1">قیمت خرید (تومان - اختیاری)</Text>
-                              <TextField.Root
-                                size="2"
-                                type="number"
-                                min={0}
-                                value={activePreview.purchase_price ?? ""}
-                                onChange={(e) => {
-                                  const raw = e.target.value.trim();
-                                  const n = raw === "" ? null : Number.parseInt(raw, 10);
-                                  setActivePreview((prev) =>
-                                    prev ? { ...prev, purchase_price: n != null && Number.isFinite(n) ? n : null } : null,
-                                  );
-                                }}
-                              />
-                            </Box>
-                          )}
-                        </Flex>
-                      )}
-                    </Flex>
-
-                    <Flex gap="2" justify="end">
-                      <Button
-                        size="2"
-                        variant="soft"
-                        color="gray"
-                        onClick={() => setActivePreview(null)}
-                      >
-                        انصراف
-                      </Button>
-                      <Button
-                        size="2"
-                        color="green"
-                        loading={executeMutation.isPending}
-                        onClick={() => executeMutation.mutate(activePreview)}
-                      >
-                        <CheckIcon />{" "}
-                        {activePreview.action === "create_product" ? "تأیید و ثبت کالای جدید" : "تأیید و ثبت در انبار"}
-                      </Button>
-                    </Flex>
-                  </Box>
-                )}
-              </Card>
-            )}
-
-            {history.length > 1 && (
-              <Box>
-                <Text size="1" color="gray" weight="medium" as="div" mb="1">فرمان‌های قبلی این نشست:</Text>
-                <Flex direction="column" gap="1">
-                  {history.slice(1, 4).map((h, idx) => (
-                    <Box key={`${h.transcript}-${idx}`} className="rounded-md bg-black/5 px-2.5 py-1.5 text-xs">
-                      <Text color="gray" as="span">«{h.transcript}» → </Text>
-                      <Text as="span">{h.reply.split("\n")[0]}</Text>
-                    </Box>
-                  ))}
-                </Flex>
-              </Box>
-            )}
-          </Flex>
+                        <PromptIcon aria-hidden="true" />
+                        {prompt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="voice-composer__hint">
+                  <ShieldCheck aria-hidden="true" />
+                  هر تغییر فقط پس از تأیید شما در انبار ثبت می‌شود.
+                </p>
+              )}
+            </footer>
+          </div>
         </Dialog.Content>
       </Dialog.Root>
     </>
+  );
+}
+
+function WelcomePanel({
+  disabled,
+  onSelectPrompt,
+}: {
+  disabled: boolean;
+  onSelectPrompt: (prompt: QuickPrompt) => void;
+}) {
+  return (
+    <section className="voice-welcome" aria-label="شروع گفتگو با دستیار صوتی">
+      <div className="voice-welcome__orb" aria-hidden="true">
+        <AudioLines />
+        <Sparkles className="voice-welcome__sparkle" />
+      </div>
+      <h2>چه کمکی از من برمیاد؟</h2>
+      <p>موجودی و قیمت را بررسی کنید یا از فروش امروز گزارش بگیرید.</p>
+
+      <div className="voice-suggestions">
+        <div className="voice-section-heading">
+          <h3>پیشنهاد برای شروع</h3>
+          <span>روی هر مورد بزنید</span>
+        </div>
+        <div className="voice-suggestion-grid">
+          {QUICK_PROMPTS.map((prompt) => {
+            const PromptIcon = prompt.icon;
+            return (
+              <button
+                key={prompt.id}
+                type="button"
+                className="voice-suggestion-card"
+                data-tone={prompt.tone}
+                disabled={disabled}
+                onClick={() => onSelectPrompt(prompt)}
+              >
+                <span className="voice-suggestion-icon" aria-hidden="true">
+                  <PromptIcon />
+                </span>
+                <span className="voice-suggestion-copy">
+                  <strong>{prompt.label}</strong>
+                  <small>{prompt.description}</small>
+                </span>
+                <ChevronLeft className="voice-suggestion-arrow" aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
   );
 }
