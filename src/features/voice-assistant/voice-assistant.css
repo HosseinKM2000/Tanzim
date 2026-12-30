@@ -1,11 +1,12 @@
 .voice-launcher-button {
   z-index: 40; display: inline-flex; align-items: center; gap: .45rem;
-  padding: 0 .95rem; border-radius: 2rem; background: var(--accent-9);
-  color: var(--accent-contrast); font-size: .82rem; font-weight: 700;
-  box-shadow: 0 6px 20px var(--accent-a6); cursor: pointer;
+  padding: 0 .95rem; border-radius: 2rem;
+  background: linear-gradient(135deg, #8055d6, #6843ba);
+  color: white; font-size: .82rem; font-weight: 700;
+  box-shadow: 0 6px 18px rgb(105 67 186 / 30%); cursor: pointer;
 }
 .voice-launcher-button svg { width: 20px; }
-.voice-launcher-button:hover { background: var(--accent-10); }
+.voice-launcher-button:hover { background: linear-gradient(135deg, #7649cf, #5d3ca4); }
 
 .radix-themes .rt-DialogContent.voice-assistant-dialog {
   width: min(660px, calc(100vw - 32px)) !important; max-inline-size: none !important;
