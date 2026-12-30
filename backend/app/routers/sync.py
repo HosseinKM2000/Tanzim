@@ -40,6 +40,15 @@ from ..services.subscription_service import entitlement_for_user, locked_invento
 from ..services.tool_policy import tool_allowed
 from ..services.authorization_service import is_admin
 from ..services.activity_service import record_store_activity
+from ..services.activity_log_formatter import (
+    emit_sync_batch_activity_alerts,
+    snapshot_barcode,
+    snapshot_category,
+    snapshot_invoice,
+    snapshot_label,
+    snapshot_product_by_id,
+    snapshot_sku,
+)
 from ..services.store_authorization import StorePermission, effective_permissions
 from ..services.store_service import active_store_context
 from ..services.store_mode_policy import validate_sync_acceptance
@@ -1457,6 +1466,85 @@ async def _apply_product_operation(
     )
 
 
+def _capture_before_snapshot(
+    db: DbSession,
+    store_id: int,
+    operation: SyncOperationIn,
+) -> dict[str, Any] | None:
+    if operation.operation == "CREATE":
+        return None
+    try:
+        if operation.entity == "product":
+            return snapshot_product_by_id(db, store_id, operation.entity_id)
+        if operation.entity == "category":
+            return snapshot_category(
+                db.scalar(select(Category).where(Category.id == operation.entity_id, Category.store_id == store_id))
+            )
+        if operation.entity == "label":
+            return snapshot_label(
+                db.scalar(select(Label).where(Label.id == operation.entity_id, Label.store_id == store_id))
+            )
+        if operation.entity == "barcode":
+            return snapshot_barcode(
+                db,
+                db.scalar(select(ProductBarcode).where(ProductBarcode.id == operation.entity_id, ProductBarcode.store_id == store_id)),
+            )
+        if operation.entity == "product_sku":
+            return snapshot_sku(
+                db,
+                db.scalar(select(ProductSku).where(ProductSku.id == operation.entity_id, ProductSku.store_id == store_id)),
+            )
+        if operation.entity == "invoice":
+            return snapshot_invoice(
+                db.scalar(
+                    select(Invoice)
+                    .options(selectinload(Invoice.lines))
+                    .where(Invoice.id == operation.entity_id, Invoice.store_id == store_id)
+                )
+            )
+    except Exception:
+        logger.debug("Failed to capture before snapshot for %s #%s", operation.entity, operation.entity_id)
+    return None
+
+
+def _capture_after_snapshot(
+    db: DbSession,
+    store_id: int,
+    operation: SyncOperationIn,
+    result: SyncOperationResult,
+) -> dict[str, Any] | None:
+    if result.status != "applied" or operation.operation == "DELETE":
+        return None
+    try:
+        if operation.entity == "product":
+            return snapshot_product_by_id(db, store_id, operation.entity_id)
+        if operation.entity == "category":
+            return snapshot_category(
+                db.scalar(select(Category).where(Category.id == operation.entity_id, Category.store_id == store_id))
+            )
+        if operation.entity == "label":
+            return snapshot_label(
+                db.scalar(select(Label).where(Label.id == operation.entity_id, Label.store_id == store_id))
+            )
+        if operation.entity == "barcode":
+            return snapshot_barcode(
+                db,
+                db.scalar(select(ProductBarcode).where(ProductBarcode.id == operation.entity_id, ProductBarcode.store_id == store_id)),
+            )
+        if operation.entity == "product_sku":
+            if isinstance(result.record, dict) and "replacement" in result.record:
+                return result.record
+            return snapshot_sku(
+                db,
+                db.scalar(select(ProductSku).where(ProductSku.id == operation.entity_id, ProductSku.store_id == store_id)),
+            )
+        if isinstance(result.record, dict):
+            return result.record
+    except Exception:
+        logger.debug("Failed to capture after snapshot for %s #%s", operation.entity, operation.entity_id)
+    return None
+
+
 @router.post("/batch", response_model=SyncBatchResponse)
 async def push_batch(
     http_request: Request,
@@ -1472,6 +1560,7 @@ async def push_batch(
     batch_request = SyncBatchRequest.model_validate_json(operations_json)
     image_files = {file.filename: file for file in files or [] if file.filename}
     results: list[SyncOperationResult] = []
+    applied_log_entries: list[dict[str, Any]] = []
 
     for operation in batch_request.operations:
         fingerprint = await _operation_fingerprint(
@@ -1508,6 +1597,7 @@ async def push_batch(
 
         if operation.entity == "invoice":
             payload = operation.payload or {}
+            before_snap = _capture_before_snapshot(db, current_user.store_id, operation)
             try:
                 with db.begin_nested():
                     if operation.operation == "CREATE":
@@ -1567,6 +1657,7 @@ async def push_batch(
             record_store_activity(
                 db, current_user, action=action, target_entity="invoice",
                 target_id=operation.entity_id, operation_id=operation.operation_id,
+                before=before_snap,
                 after=_activity_evidence(operation, result),
                 outcome="applied" if result.status == "applied" else ("conflict" if result.status == "conflict" else "rejected"),
                 client_occurred_at=operation.client_occurred_at,
@@ -1578,10 +1669,19 @@ async def push_batch(
                 execution_mode=operation.execution_mode, policy_version=operation.policy_version,
             ))
             db.commit()
+            if result.status == "applied":
+                applied_log_entries.append({
+                    "op": operation,
+                    "result": result,
+                    "before": before_snap,
+                    "after": result.record if isinstance(result.record, dict) else None,
+                    "action": action,
+                })
             results.append(result)
             continue
 
         if operation.entity in {"barcode", "product_sku", "inventory_movement"}:
+            before_snap = _capture_before_snapshot(db, current_user.store_id, operation)
             try:
                 with db.begin_nested():
                     if operation.entity == "barcode":
@@ -1596,6 +1696,7 @@ async def push_batch(
                 action = f"inventory.scan.{(operation.payload or {}).get('kind', 'change')}"
             else:
                 action = f"{operation.entity}.{operation.operation.lower()}"
+            after_snap = _capture_after_snapshot(db, current_user.store_id, operation, result)
             record_store_activity(
                 db,
                 current_user,
@@ -1603,16 +1704,26 @@ async def push_batch(
                 target_entity=operation.entity,
                 target_id=operation.entity_id,
                 operation_id=operation.operation_id,
+                before=before_snap,
                 after=_activity_evidence(operation, result),
                 outcome="applied" if result.status == "applied" else ("conflict" if result.status == "conflict" else "rejected"),
                 client_occurred_at=operation.client_occurred_at,
             )
             db.add(SyncOperation(store_id=current_user.store_id, actor_user_id=current_user.id, user_id=current_user.data_owner_id, operation_id=operation.operation_id, request_fingerprint=fingerprint, result_payload=result.model_dump_json(), execution_mode=operation.execution_mode, policy_version=operation.policy_version))
             db.commit()
+            if result.status == "applied":
+                applied_log_entries.append({
+                    "op": operation,
+                    "result": result,
+                    "before": before_snap,
+                    "after": after_snap,
+                    "action": action,
+                })
             results.append(result)
             continue
 
         if operation.entity in {"label", "category"}:
+            before_snap = _capture_before_snapshot(db, current_user.store_id, operation)
             try:
                 with db.begin_nested():
                     tool_id = "labels" if operation.entity == "label" else "categories"
@@ -1634,12 +1745,22 @@ async def push_batch(
                         entity_record.store_id = current_user.store_id
             except ValueError as error:
                 result = SyncOperationResult(operation_id=operation.operation_id, status="fatal_error", entity_id=operation.entity_id, error=str(error))
-            record_store_activity(db, current_user, action=f"sync.{operation.operation.lower()}", target_entity=operation.entity, target_id=operation.entity_id, operation_id=operation.operation_id, after=_activity_evidence(operation, result), outcome="applied" if result.status == "applied" else "rejected", client_occurred_at=operation.client_occurred_at)
+            after_snap = _capture_after_snapshot(db, current_user.store_id, operation, result)
+            record_store_activity(db, current_user, action=f"sync.{operation.operation.lower()}", target_entity=operation.entity, target_id=operation.entity_id, operation_id=operation.operation_id, before=before_snap, after=_activity_evidence(operation, result), outcome="applied" if result.status == "applied" else "rejected", client_occurred_at=operation.client_occurred_at)
             db.add(SyncOperation(store_id=current_user.store_id, actor_user_id=current_user.id, user_id=current_user.data_owner_id, operation_id=operation.operation_id, request_fingerprint=fingerprint, result_payload=result.model_dump_json(), execution_mode=operation.execution_mode, policy_version=operation.policy_version))
             db.commit()
+            if result.status == "applied":
+                applied_log_entries.append({
+                    "op": operation,
+                    "result": result,
+                    "before": before_snap,
+                    "after": after_snap,
+                    "action": f"sync.{operation.operation.lower()}",
+                })
             results.append(result)
             continue
 
+        before_snap = _capture_before_snapshot(db, current_user.store_id, operation)
         try:
             with db.begin_nested():
                 result = await _apply_product_operation(
@@ -1656,6 +1777,7 @@ async def push_batch(
                 entity_id=operation.entity_id,
                 error=str(error),
             )
+        after_snap = _capture_after_snapshot(db, current_user.store_id, operation, result)
 
         db.add(
             SyncOperation(
@@ -1669,8 +1791,16 @@ async def push_batch(
                 policy_version=operation.policy_version,
             )
         )
-        record_store_activity(db, current_user, action=f"sync.{operation.operation.lower()}", target_entity=operation.entity, target_id=operation.entity_id, operation_id=operation.operation_id, after=_activity_evidence(operation, result), outcome="applied" if result.status == "applied" else ("conflict" if result.status == "conflict" else "rejected"), client_occurred_at=operation.client_occurred_at)
+        record_store_activity(db, current_user, action=f"sync.{operation.operation.lower()}", target_entity=operation.entity, target_id=operation.entity_id, operation_id=operation.operation_id, before=before_snap, after=_activity_evidence(operation, result), outcome="applied" if result.status == "applied" else ("conflict" if result.status == "conflict" else "rejected"), client_occurred_at=operation.client_occurred_at)
         db.commit()
+        if result.status == "applied":
+            applied_log_entries.append({
+                "op": operation,
+                "result": result,
+                "before": before_snap,
+                "after": after_snap,
+                "action": f"sync.{operation.operation.lower()}",
+            })
         results.append(result)
 
     cursor = db.scalar(
@@ -1769,146 +1899,16 @@ async def push_batch(
         elif isinstance(raw_record.get("product"), dict):
             result.record = {**raw_record, "product": _project_record(raw_record["product"], permissions, projection_schema)}
     try:
-        applied_ops = [
-            (operations_by_id.get(res.operation_id), res)
-            for res in results
-            if res.status == "applied" and operations_by_id.get(res.operation_id) is not None
-        ]
-        if applied_ops:
-            from ..services.central_logger_service import format_fa_number
-            from ..services.logging_service import send_shagerd_telegram_alert
-
-            st_obj = db.get(Store, current_user.store_id)
-            st_name = st_obj.name if st_obj and st_obj.name else f"فروشگاه #{current_user.store_id}"
-            store_label = f"{st_name} ({current_user.phone})" if current_user.phone else st_name
-            req_ip = http_request.client.host if http_request.client else None
-            req_ua = http_request.headers.get("user-agent")
-
-            invoice_ops = [(op, res) for op, res in applied_ops if op.entity == "invoice"]
-            product_creates = [(op, res) for op, res in applied_ops if op.entity == "product" and op.operation == "CREATE"]
-            other_ops = [
-                (op, res)
-                for op, res in applied_ops
-                if op.entity != "invoice" and not (op.entity == "product" and op.operation == "CREATE")
-            ]
-
-            for op, res in invoice_ops[:5]:
-                rec = res.record if isinstance(res.record, dict) else {}
-                inv_type = str(rec.get("invoice_type") or (op.payload or {}).get("invoice_type") or "sale")
-                if op.operation == "CANCEL":
-                    inv_title = "🗑️ لغو فاکتور"
-                    ev_type = "admin"
-                elif inv_type == "purchase":
-                    inv_title = "📥 فاکتور خرید جدید در انبار ثبت شد"
-                    ev_type = "purchase"
-                else:
-                    inv_title = "📤 فاکتور فروش جدید ثبت شد"
-                    ev_type = "sale"
-                lines_list = rec.get("lines") if isinstance(rec.get("lines"), list) else ((op.payload or {}).get("lines") or [])
-                total_amt = int(rec.get("total_amount") or 0)
-                counterparty_name = rec.get("counterparty_name") or (rec.get("counterparty") or {}).get("name") or "-"
-                send_shagerd_telegram_alert(
-                    event_type=ev_type,
-                    title=inv_title,
-                    fields={
-                        "فروشگاه": store_label,
-                        "🏢 طرف حساب": counterparty_name,
-                        "📋 شماره/عنوان فاکتور": rec.get("invoice_number") or rec.get("title") or "-",
-                        "📦 تعداد اقلام": f"{format_fa_number(len(lines_list))} قلم",
-                        "💵 مبلغ خالص پرداختی": f"{format_fa_number(total_amt)} تومان",
-                    },
-                    db=db,
-                    user_id=current_user.id,
-                    store_id=current_user.store_id,
-                    path="/api/sync/batch",
-                    status_code=200,
-                    ip_address=req_ip,
-                    user_agent=req_ua,
-                    dedupe=False,
-                )
-
-            if 1 <= len(product_creates) <= 3:
-                for op, res in product_creates:
-                    p = op.payload or {}
-                    rec = res.record if isinstance(res.record, dict) else {}
-                    prod_name = rec.get("custom_label") or p.get("custom_label") or (p.get("catalog_product") or {}).get("name") or "-"
-                    qty = rec.get("quantity", p.get("quantity", 0))
-                    sale_p = rec.get("sale_price", rec.get("price", p.get("sale_price", p.get("price"))))
-                    buy_p = rec.get("purchase_price", p.get("purchase_price"))
-                    fields_map: dict[str, object] = {
-                        "فروشگاه": store_label,
-                        "📦 نام کالا": str(prod_name)[:80],
-                        "🔢 موجودی": f"{format_fa_number(qty)} عدد",
-                    }
-                    if buy_p is not None:
-                        fields_map["💵 قیمت خرید"] = f"{format_fa_number(buy_p)} تومان"
-                    if sale_p is not None:
-                        fields_map["💰 قیمت فروش"] = f"{format_fa_number(sale_p)} تومان"
-                    send_shagerd_telegram_alert(
-                        event_type="inventory",
-                        title="📦 کالای جدید در انبار ثبت شد",
-                        fields=fields_map,
-                        db=db,
-                        user_id=current_user.id,
-                        store_id=current_user.store_id,
-                        path="/api/sync/batch",
-                        status_code=200,
-                        ip_address=req_ip,
-                        user_agent=req_ua,
-                        dedupe=False,
-                    )
-            elif len(product_creates) > 3:
-                sample_names = [
-                    str((op.payload or {}).get("custom_label") or ((op.payload or {}).get("catalog_product") or {}).get("name") or "")[:40]
-                    for op, _ in product_creates[:4]
-                ]
-                sample_names = [n for n in sample_names if n]
-                send_shagerd_telegram_alert(
-                    event_type="inventory",
-                    title="📦 ورود گروهی کالا به انبار",
-                    fields={
-                        "فروشگاه": store_label,
-                        "🔢 تعداد کالاهای جدید": f"{format_fa_number(len(product_creates))} کالا",
-                        "نمونه اقلام": "، ".join(sample_names) if sample_names else "-",
-                    },
-                    db=db,
-                    user_id=current_user.id,
-                    store_id=current_user.store_id,
-                    path="/api/sync/batch",
-                    status_code=200,
-                    ip_address=req_ip,
-                    user_agent=req_ua,
-                    dedupe=False,
-                )
-
-            if other_ops:
-                entities_summary = ", ".join(sorted({op.entity for op, _ in other_ops}))
-                sample_names = []
-                for op, _ in other_ops[:3]:
-                    p = op.payload or {}
-                    nm = p.get("custom_label") or p.get("name")
-                    if nm:
-                        sample_names.append(str(nm)[:40])
-                send_shagerd_telegram_alert(
-                    event_type="inventory",
-                    title="🔄 به‌روزرسانی انبار و دسته‌بندی",
-                    fields={
-                        "فروشگاه": store_label,
-                        "🔢 تعداد عملیات": format_fa_number(len(other_ops)),
-                        "بخش‌ها": entities_summary,
-                        "نمونه اقلام": "، ".join(sample_names) if sample_names else "-",
-                    },
-                    db=db,
-                    user_id=current_user.id,
-                    store_id=current_user.store_id,
-                    path="/api/sync/batch",
-                    status_code=200,
-                    ip_address=req_ip,
-                    user_agent=req_ua,
-                    dedupe=True,
-                )
+        if applied_log_entries:
+            emit_sync_batch_activity_alerts(
+                db,
+                current_user,
+                applied_entries=applied_log_entries,
+                ip_address=http_request.client.host if http_request.client else None,
+                user_agent=http_request.headers.get("user-agent"),
+            )
     except Exception:
-        pass
+        logger.exception("Failed to emit sync batch activity alerts")
 
     return SyncBatchResponse(results=results, cursor=cursor)
 

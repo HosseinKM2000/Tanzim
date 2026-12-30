@@ -221,23 +221,6 @@ def process_invoice_ocr(
                 },
                 notify_telegram=False,
             )
-            from ..services.logging_service import send_shagerd_telegram_alert
-            send_shagerd_telegram_alert(
-                event_type="inventory",
-                title="اسکن هوشمند فاکتور (OCR)",
-                fields={
-                    "کاربر": current_user.username,
-                    "فروشگاه": f"#{current_user.store_id}",
-                    "تعداد اقلام": len(parsed.get("lines", [])),
-                    "مدل": settings.AI_VISION_MODEL,
-                    "زمان پردازش": f"{duration_ms}ms",
-                },
-                db=db,
-                user_id=current_user.id,
-                store_id=current_user.store_id,
-                path="/api/invoices/ocr",
-                status_code=200,
-            )
         except Exception:
             pass
     return parsed

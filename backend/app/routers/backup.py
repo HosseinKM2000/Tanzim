@@ -1,7 +1,9 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
 from ..deps import CurrentUser, DbSession, require_backup_access
+from ..services.activity_log_formatter import log_operational_event
+from ..services.central_logger_service import format_fa_number
 from ..services.store_service import owner_store_context
 from ..models import InventoryItem
 from ..schemas import InventoryOut
@@ -12,6 +14,7 @@ router = APIRouter(prefix="/backup", tags=["backup"])
 
 @router.get("", response_model=list[InventoryOut])
 def get_backup(
+    request: Request,
     current_user: CurrentUser,
     db: DbSession,
 ):
@@ -26,8 +29,15 @@ def get_backup(
         )
         .order_by(InventoryItem.created_at.desc(), InventoryItem.id.desc())
     )
+    items = list(db.scalars(stmt))
+    projected = [project_inventory_item(db, current_user, item) for item in items]
+    log_operational_event(
+        db, current_user, event_type="admin", title="💾 دریافت پشتیبان از انبار",
+        extra_fields={"📦 تعداد کالا": f"{format_fa_number(len(projected))} کالا"},
+        path="/api/backup", request=request,
+    )
 
-    return [project_inventory_item(db, current_user, item) for item in db.scalars(stmt)]
+    return projected
 
 
 @router.post("/restore")

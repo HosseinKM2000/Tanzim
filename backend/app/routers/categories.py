@@ -1,8 +1,9 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select, func
 
 from ..deps import CurrentCategoryWriter, CurrentCategoryUser, DbSession
 from ..models import Category, Industry, InventoryItem, ReferenceSector, Store
+from ..services.activity_log_formatter import log_category_event, snapshot_category
 from ..schemas import (
     CategoryCreate,
     CategoryOut,
@@ -72,6 +73,7 @@ def list_categories(
 )
 def create_category(
     payload: CategoryCreate,
+    request: Request,
     current_user: CurrentCategoryWriter,
     db: DbSession,
 ) -> Category:
@@ -112,6 +114,7 @@ def create_category(
     db.add(category)
     db.commit()
     db.refresh(category)
+    log_category_event(db, current_user, "create", after=snapshot_category(category), path="/api/categories", request=request)
 
     return category
 
@@ -120,6 +123,7 @@ def create_category(
 def update_category(
     category_id: int,
     payload: CategoryUpdate,
+    request: Request,
     current_user: CurrentCategoryWriter,
     db: DbSession,
 ) -> Category:
@@ -142,6 +146,7 @@ def update_category(
             detail="این دسته بندی قبلا ثبت شده است",
         )
 
+    before_snap = snapshot_category(category)
     for field, value in payload.model_dump(exclude_unset=True).items():
         if field == "is_active" and category.origin not in ("custom", "legacy"):
             raise HTTPException(status_code=409, detail="CATEGORY_LIFECYCLE_INVALID")
@@ -150,6 +155,11 @@ def update_category(
 
     db.commit()
     db.refresh(category)
+    log_category_event(
+        db, current_user, "update",
+        before=before_snap, after=snapshot_category(category),
+        path=f"/api/categories/{category_id}", request=request,
+    )
 
     return category
 
@@ -160,6 +170,7 @@ def update_category(
 )
 def delete_category(
     category_id: int,
+    request: Request,
     current_user: CurrentCategoryWriter,
     db: DbSession,
 ) -> None:
@@ -175,9 +186,14 @@ def delete_category(
 
     if category.origin == "system":
         raise HTTPException(status_code=409, detail="SYSTEM_CATEGORY_IMMUTABLE")
+    before_snap = snapshot_category(category)
     category.is_active = False
     category.version += 1
     db.commit()
+    log_category_event(
+        db, current_user, "delete",
+        before=before_snap, path=f"/api/categories/{category_id}", request=request,
+    )
 
 
 @router.get("/stats", response_model=list[CategoryWithStats])

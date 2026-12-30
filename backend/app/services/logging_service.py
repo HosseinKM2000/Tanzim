@@ -39,7 +39,9 @@ _FIELD_EMOJI_MAP: dict[str, str] = {
     "مدیر": "👤",
     "نام مدیر": "👤",
     "کاربر": "👤",
+    "انجام‌دهنده": "🧑‍💼",
     "مشتری": "👤",
+    "طرف حساب": "🏢",
     "نقش": "🏷️",
     "نقش ثبت‌شده": "🏷️",
     "کانال": "📡",
@@ -50,6 +52,20 @@ _FIELD_EMOJI_MAP: dict[str, str] = {
     "مبلغ خالص پرداختی": "💵",
     "تعداد اقلام": "📦",
     "اقلام خرید": "📦",
+    "نام کالا": "📦",
+    "دسته‌بندی": "🗂️",
+    "موجودی": "🔢",
+    "قیمت فروش": "💰",
+    "قیمت خرید": "💵",
+    "تغییرات": "📝",
+    "جزئیات": "📝",
+    "کد کالا": "🔖",
+    "بارکد": "🔖",
+    "دلیل": "💬",
+    "یادداشت": "💬",
+    "عملیات": "⚙️",
+    "حوزه کاری": "🏭",
+    "واحد قیمت": "💱",
     "نحوه پرداخت": "💳",
     "شرکت پخش": "🏢",
     "شماره فاکتور": "📋",
@@ -465,6 +481,21 @@ def send_telewhat_alert(
     threading.Thread(target=_run, daemon=True).start()
 
 
+_SENSITIVE_FIELD_TOKENS = (
+    "password", "passwd", "token", "secret", "api_key", "apikey", "cookie", "authorization", "رمز",
+)
+
+
+def _redact_alert_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    safe: dict[str, Any] = {}
+    for k, v in fields.items():
+        low = str(k).lower().replace("_", "").replace("-", "").replace(" ", "")
+        if any(tok in low for tok in _SENSITIVE_FIELD_TOKENS):
+            continue
+        safe[k] = v
+    return safe
+
+
 def send_shagerd_telegram_alert(
     *,
     event_type: str,  # "signup", "login", "otp", "sale", "purchase", "ocr", "payment", "admin", "inventory", "error", "test"
@@ -485,6 +516,7 @@ def send_shagerd_telegram_alert(
     user_agent: str | None = None,
 ) -> None:
     """Send standardized Persian emoji-formatted Telegram activity alerts and persist an AppLog row."""
+    fields = _redact_alert_fields(fields)
     resolved_source = (source or ("telegram" if event_type == "test" else "backend")).strip()
     store_name: str | None = None
     if db is not None:
@@ -498,7 +530,7 @@ def send_shagerd_telegram_alert(
             level=level,
             source=resolved_source,
             event=event_type,
-            message=f"{title} — {' | '.join(summary_parts[:4])}"[:4000],
+            message=f"{title} — {' | '.join(summary_parts[:10])}"[:4000],
             user_id=user_id,
             store_id=store_id,
             request_id=request_id,

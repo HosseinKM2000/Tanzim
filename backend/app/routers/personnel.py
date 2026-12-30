@@ -4,7 +4,7 @@ import string
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -16,7 +16,9 @@ from ..schemas import (
     StoreOperatingModeOut, TeamActivationRequest,
 )
 from ..security import hash_password
+from ..services.activity_log_formatter import log_operational_event
 from ..services.activity_service import record_store_activity
+from ..services.central_logger_service import format_fa_number
 from ..services.auth_service import username_taken
 from ..services.authorization_service import is_admin
 from ..services.store_authorization import normalize_permissions
@@ -95,19 +97,25 @@ def list_roles(current_user: CurrentUser, db: DbSession):
 
 
 @router.post("/store/roles", response_model=StoreRoleOut, status_code=status.HTTP_201_CREATED)
-def create_role(payload: StoreRoleCreate, current_user: CurrentUser, db: DbSession):
+def create_role(payload: StoreRoleCreate, request: Request, current_user: CurrentUser, db: DbSession):
     context = owner_store_context(db, current_user)
     _require_personnel_management(db, context.store, current_user)
-    role = StoreRole(store_id=context.store.id, name=payload.name.strip(), permissions_json=json.dumps(normalize_permissions(payload.permissions)))
+    perms = normalize_permissions(payload.permissions)
+    role = StoreRole(store_id=context.store.id, name=payload.name.strip(), permissions_json=json.dumps(perms))
     db.add(role)
     db.flush()
-    record_store_activity(db, current_user, action="role.created", target_entity="role", target_id=role.id, after={"name": role.name, "permissions": json.loads(role.permissions_json)})
+    record_store_activity(db, current_user, action="role.created", target_entity="role", target_id=role.id, after={"name": role.name, "permissions": perms})
     db.commit()
+    log_operational_event(
+        db, current_user, event_type="admin", title="🏷️ ایجاد نقش جدید پرسنل",
+        extra_fields={"🏷️ نام نقش": role.name, "🔐 تعداد مجوزها": f"{format_fa_number(len(perms))} مجوز"},
+        path="/api/store/roles", status_code=201, request=request,
+    )
     return _role_out(db, role)
 
 
 @router.patch("/store/roles/{role_id}", response_model=StoreRoleOut)
-def update_role(role_id: int, payload: StoreRoleUpdate, current_user: CurrentUser, db: DbSession):
+def update_role(role_id: int, payload: StoreRoleUpdate, request: Request, current_user: CurrentUser, db: DbSession):
     context = owner_store_context(db, current_user)
     _require_personnel_management(db, context.store, current_user)
     role = db.scalar(select(StoreRole).where(StoreRole.id == role_id, StoreRole.store_id == context.store.id))
@@ -115,21 +123,33 @@ def update_role(role_id: int, payload: StoreRoleUpdate, current_user: CurrentUse
     before = {"name": role.name, "permissions": json.loads(role.permissions_json)}
     if payload.name is not None: role.name = payload.name.strip()
     if payload.permissions is not None: role.permissions_json = json.dumps(normalize_permissions(payload.permissions))
-    record_store_activity(db, current_user, action="role.updated", target_entity="role", target_id=role.id, before=before, after={"name": role.name, "permissions": json.loads(role.permissions_json)})
+    after_perms = json.loads(role.permissions_json)
+    record_store_activity(db, current_user, action="role.updated", target_entity="role", target_id=role.id, before=before, after={"name": role.name, "permissions": after_perms})
     db.commit()
+    log_operational_event(
+        db, current_user, event_type="admin", title="✏️ ویرایش نقش پرسنل",
+        extra_fields={"🏷️ نام نقش": role.name, "🔐 تعداد مجوزها": f"{format_fa_number(len(after_perms))} مجوز"},
+        path=f"/api/store/roles/{role_id}", request=request,
+    )
     return _role_out(db, role)
 
 
 @router.delete("/store/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_role(role_id: int, current_user: CurrentUser, db: DbSession):
+def delete_role(role_id: int, request: Request, current_user: CurrentUser, db: DbSession):
     context = owner_store_context(db, current_user)
     _require_personnel_management(db, context.store, current_user)
     role = db.scalar(select(StoreRole).where(StoreRole.id == role_id, StoreRole.store_id == context.store.id))
     if role is None: raise HTTPException(status_code=404, detail="ROLE_NOT_FOUND")
     if db.scalar(select(StoreMembership.id).where(StoreMembership.role_id == role.id).limit(1)):
         raise HTTPException(status_code=409, detail="ROLE_ASSIGNED")
-    record_store_activity(db, current_user, action="role.deleted", target_entity="role", target_id=role.id, before={"name": role.name})
+    role_name = role.name
+    record_store_activity(db, current_user, action="role.deleted", target_entity="role", target_id=role.id, before={"name": role_name})
     db.delete(role); db.commit()
+    log_operational_event(
+        db, current_user, event_type="admin", title="🗑️ حذف نقش پرسنل",
+        extra_fields={"🏷️ نام نقش": role_name},
+        path=f"/api/store/roles/{role_id}", status_code=204, request=request,
+    )
 
 
 @router.get("/store/personnel/capacity", response_model=PersonnelCapacityOut)
@@ -144,7 +164,7 @@ def operating_mode(current_user: CurrentUser, db: DbSession):
 
 
 @router.post("/store/operating-mode/activate-team", response_model=StoreOperatingModeOut)
-def activate_team(payload: TeamActivationRequest, current_user: CurrentUser, db: DbSession):
+def activate_team(payload: TeamActivationRequest, request: Request, current_user: CurrentUser, db: DbSession):
     result = activate_team_mode(db, current_user, payload)
     existing_activity = db.scalar(select(StoreActivity.id).where(
         StoreActivity.store_id == current_user.store_id,
@@ -162,6 +182,12 @@ def activate_team(payload: TeamActivationRequest, current_user: CurrentUser, db:
             after={"operating_mode": result.operating_mode, "policy_version": result.policy_version},
         )
     db.commit()
+    if existing_activity is None:
+        log_operational_event(
+            db, current_user, event_type="admin", title="👥 فعال‌سازی حالت تیمی فروشگاه",
+            extra_fields={"⚙️ حالت جدید": "تیمی (چندکاربره)"},
+            path="/api/store/operating-mode/activate-team", request=request,
+        )
     return result
 
 
@@ -173,7 +199,7 @@ def list_personnel(current_user: CurrentUser, db: DbSession):
 
 
 @router.post("/store/personnel", response_model=PersonnelCreated, status_code=status.HTTP_201_CREATED)
-def create_personnel(payload: PersonnelCreate, current_user: CurrentUser, db: DbSession):
+def create_personnel(payload: PersonnelCreate, request: Request, current_user: CurrentUser, db: DbSession):
     context = owner_store_context(db, current_user)
     store = db.scalar(select(Store).where(Store.id == context.store.id).with_for_update())
     _require_team_mode(store)
@@ -188,11 +214,17 @@ def create_personnel(payload: PersonnelCreate, current_user: CurrentUser, db: Db
     db.add(membership); db.flush()
     record_store_activity(db, current_user, action="personnel.created", target_entity="membership", target_id=membership.id, after={"user_id": user.id, "role_id": role.id, "status": "active"})
     db.commit()
+    full_name = f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username
+    log_operational_event(
+        db, current_user, event_type="admin", title="👤 افزودن همکار جدید به فروشگاه",
+        extra_fields={"👤 همکار": f"{full_name} (@{user.username})", "🏷️ نقش": role.name},
+        path="/api/store/personnel", status_code=201, request=request,
+    )
     return PersonnelCreated(**_personnel_out(db, membership).model_dump(), temporary_password=password)
 
 
 @router.patch("/store/personnel/{membership_id}", response_model=PersonnelOut)
-def update_personnel(membership_id: int, payload: PersonnelUpdate, current_user: CurrentUser, db: DbSession):
+def update_personnel(membership_id: int, payload: PersonnelUpdate, request: Request, current_user: CurrentUser, db: DbSession):
     context = owner_store_context(db, current_user)
     _require_personnel_management(db, context.store, current_user)
     membership = db.scalar(select(StoreMembership).where(StoreMembership.id == membership_id, StoreMembership.store_id == context.store.id, StoreMembership.is_owner.is_(False)).with_for_update())
@@ -211,11 +243,22 @@ def update_personnel(membership_id: int, payload: PersonnelUpdate, current_user:
         membership.status = "active" if payload.active else "inactive"
     record_store_activity(db, current_user, action="personnel.updated", target_entity="membership", target_id=membership.id, before=before, after={"role_id": membership.role_id, "status": membership.status})
     db.commit()
+    member_user = membership.user
+    full_name = f"{member_user.first_name or ''} {member_user.last_name or ''}".strip() or member_user.username
+    log_operational_event(
+        db, current_user, event_type="admin", title="✏️ ویرایش دسترسی همکار",
+        extra_fields={
+            "👤 همکار": f"{full_name} (@{member_user.username})",
+            "🏷️ نقش": membership.role.name if membership.role else "-",
+            "وضعیت": "فعال" if membership.status == "active" else "غیرفعال",
+        },
+        path=f"/api/store/personnel/{membership_id}", request=request,
+    )
     return _personnel_out(db, membership)
 
 
 @router.post("/store/personnel/{membership_id}/temporary-credentials", response_model=PersonnelCreated)
-def reset_personnel_credentials(membership_id: int, current_user: CurrentUser, db: DbSession):
+def reset_personnel_credentials(membership_id: int, request: Request, current_user: CurrentUser, db: DbSession):
     context = owner_store_context(db, current_user)
     _require_personnel_management(db, context.store, current_user)
     membership = db.scalar(select(StoreMembership).where(StoreMembership.id == membership_id, StoreMembership.store_id == context.store.id, StoreMembership.is_owner.is_(False)))
@@ -225,6 +268,13 @@ def reset_personnel_credentials(membership_id: int, current_user: CurrentUser, d
     for session in membership.user.sessions: session.is_active = False
     record_store_activity(db, current_user, action="personnel.credentials_reset", target_entity="membership", target_id=membership.id)
     db.commit()
+    member_user = membership.user
+    full_name = f"{member_user.first_name or ''} {member_user.last_name or ''}".strip() or member_user.username
+    log_operational_event(
+        db, current_user, event_type="admin", title="🔑 بازنشانی ورود موقت همکار",
+        extra_fields={"👤 همکار": f"{full_name} (@{member_user.username})"},
+        path=f"/api/store/personnel/{membership_id}/temporary-credentials", request=request,
+    )
     return PersonnelCreated(**_personnel_out(db, membership).model_dump(), temporary_password=password)
 
 

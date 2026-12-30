@@ -54,6 +54,7 @@ export type CheckoutStatus = {
     active: boolean;
     id: string;
     title: string;
+    badge_prefix?: string;
     ends_at: string;
     discounts: Record<string, number>;
   } | null;
