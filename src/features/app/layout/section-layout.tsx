@@ -1,3 +1,4 @@
+import {VoiceAssistantFab} from "@/features/voice-assistant/voice-assistant-drawer";
 import { Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 
 import Header from "./header";
@@ -37,6 +38,7 @@ export function SectionLayout() {
           <main className="workspace-shell app-responsive-page app-shell-content min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
             <Outlet />
           </main>
+          {showOperationalNav && (pathname.startsWith("/tools") || ["/setting/appearance","/setting/products","/setting/support"].includes(pathname)) && <VoiceAssistantFab />}
         </div>
       </div>
       {showOperationalNav && <NavMenu />}

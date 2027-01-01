@@ -65,15 +65,16 @@ test("voice assistant keeps the composer accessible and previews stock before sa
   await seedAuthenticatedUser(page, "USER", true);
   await page.addInitScript(theme => localStorage.setItem("inventory-appearance", theme), mobile ? "dark" : "light");
   await page.addLocatorHandler(page.locator(".guided-tour-close"), close => close.click());
+  let analyses = 0;
   let executions = 0;
   await page.route("**/voice/execute", route => { executions++; return route.abort(); });
-  await page.route("**/voice/command", route => route.fulfill({ json: {
+  await page.route("**/voice/command", async route => { analyses++; await new Promise(resolve=>setTimeout(resolve,1400)); return route.fulfill({ json: {
     transcript: "دو عدد لنت اضافه کن", intent: "stock_in", source: "fallback",
     reply: "تغییر موجودی را بررسی کنید.", store_id: 8101, store_name: "فروشگاه نمونه",
     requires_confirmation: true, matched_products: [], data: {},
-    preview: { action: "stock_in", item_id: 1, product_name: "لنت", current_quantity: 3,
+    preview: { action: "stock_in", item_id: 1, product_name: "لنت".repeat(90), current_quantity: 3,
       quantity: 2, current_sale_price: 0, current_purchase_price: null, sale_price: null, purchase_price: null },
-  } }));
+  } }); });
   await page.goto("/dashboard");
   await page.locator(".voice-launcher").click();
   const dialog = page.locator(".voice-assistant-dialog");
@@ -81,8 +82,12 @@ test("voice assistant keeps the composer accessible and previews stock before sa
   await expect(dialog.locator(".voice-mic-button")).toBeInViewport({ ratio: 1 });
   await expect(dialog.locator(".voice-send-button")).toBeDisabled();
   await testInfo.attach("welcome", { body: await dialog.screenshot({ scale: "css" }), contentType: "image/png" });
-  await dialog.locator(".voice-composer input").fill("دو عدد لنت اضافه کن");
+  await dialog.locator(".voice-composer textarea").fill("دو عدد لنت اضافه کن");
   await dialog.locator(".voice-send-button").click();
+  await expect(dialog.getByText("تأیید و بررسی")).toBeVisible();
+  expect(analyses).toBe(0);
+  await dialog.getByText("تأیید و بررسی").click();
+  await expect(dialog.locator("progress")).toBeVisible();
   await expect(dialog.locator(".voice-preview__flow")).toContainText("۵");
   await dialog.locator(".voice-preview input").first().fill("4");
   await expect(dialog.locator(".voice-preview__flow")).toContainText("۷");
@@ -92,6 +97,11 @@ test("voice assistant keeps the composer accessible and previews stock before sa
   await dialog.locator(".voice-btn--ghost").click();
   await expect(dialog.locator(".voice-preview")).toHaveCount(0);
   expect(executions).toBe(0);
+  await dialog.locator(".voice-composer textarea").fill("تغییر رمز عبور");
+  await dialog.locator(".voice-send-button").click();
+  await expect(dialog.locator(".voice-task")).toContainText("امور امنیتی");
+  expect(analyses).toBe(1);
+  await dialog.locator(".voice-task .voice-btn--ghost").click();
   await page.evaluate(() => {
     Object.defineProperty(window, "MediaRecorder", { value: undefined });
     Object.defineProperty(window, "SpeechRecognition", { value: class {

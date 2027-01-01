@@ -27,6 +27,7 @@ export function buildPdfFileFromCanvases(
   fileName: string,
   pageWidth = 1240,
   pageHeight = 1754,
+  points = "595 842",
 ): File {
   const objects: Uint8Array[] = [new Uint8Array(), bytes("<< /Type /Catalog /Pages 2 0 R >>")];
   const kids: string[] = [];
@@ -46,14 +47,14 @@ export function buildPdfFileFromCanvases(
       image,
       bytes("\nendstream"),
     ]);
-    const command = bytes(`q 595 0 0 842 0 0 cm /Im${index} Do Q`);
+    const command = bytes(`q ${points.split(" ")[0]} 0 0 ${points.split(" ")[1]} 0 0 cm /Im${index} Do Q`);
     objects[contentId] = concat([
       bytes(`<< /Length ${command.length} >>\nstream\n`),
       command,
       bytes("\nendstream"),
     ]);
     objects[pageId] = bytes(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im${index} ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${points}] /Resources << /XObject << /Im${index} ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`,
     );
   });
 

@@ -1603,6 +1603,7 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   await context.setOffline(true);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "PDF", exact: true }).click();
+  await page.getByRole("button",{name:"ذخیره PDF"}).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^invoice-.*\.pdf$/);
   const path = await download.path();
@@ -1610,6 +1611,7 @@ test("hardware scan selects without changing stock and exports a real offline Pe
   expect(bytes.subarray(0, 8).toString()).toBe("%PDF-1.4");
   expect(bytes.toString("latin1").match(/\/Type \/Page\b/g)?.length).toBeGreaterThanOrEqual(1);
   await page.getByRole("button", { name: "ارسال PDF", exact: true }).click();
+  await page.getByRole("button",{name:"ادامه ارسال"}).click();
   await expect(page.getByRole("heading", { name: "فاکتور ثبت شد" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
@@ -1621,6 +1623,7 @@ test("cancelled purchase snapshot produces a multipage PDF without current produ
   await expect(page.getByText("خرید چندصفحه‌ای باطل‌شده", { exact: true })).toBeVisible(); await context.setOffline(true);
   const card = page.getByText("خرید چندصفحه‌ای باطل‌شده", { exact: true }).locator("xpath=ancestor::*[contains(@class,'invoice-history-card')]");
   const downloadPromise = page.waitForEvent("download"); await card.getByRole("button", { name: "دریافت PDF" }).click();
+  await page.getByRole("button",{name:"ذخیره PDF"}).click();
   const path = await (await downloadPromise).path(); const bytes = await import("node:fs/promises").then((fs) => fs.readFile(path!));
   expect(bytes.toString("latin1").match(/\/Type \/Page\b/g)?.length).toBeGreaterThan(1);
 });
@@ -1910,4 +1913,39 @@ test("switching an invoice line from unit to pack scales the price and line tota
   await page.getByRole("option", { name: "عدد", exact: true }).click();
   await expect(page.getByLabel("قیمت ردیف 1")).toHaveValue("900");
   expect(await totalText()).toMatch(/^1,800\s/);
+});
+
+test("custom A5 invoice preview and physical dimensions", async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name.includes("mobile");
+  await page.setViewportSize(mobile ? { width: 355, height: 750 } : { width: 1667, height: 869 });
+  await seed(page, [
+    { id: 701, invoice_type: "purchase", title: "سیستم سپهر", counterparty: "فروشگاه سپهر", status: "posted", total_amount: 13, actor_user_id: owner.id, actor_membership_id: owner.membership_id, post_operation_id: "history-701", posted_at: now, lines: [{ id: 1701, product_id: 501, product_name: "کالای تست", quantity: 3, unit: "عدد", pack_size: null, base_quantity: 3, unit_price: 13, line_total: 39, before_quantity: 2, after_quantity: 5, returned_base_quantity: 0 }] },
+    { id: 702, invoice_type: "sale", title: "پیکسل", counterparty: "علی رضایی", status: "posted", total_amount: 210000, actor_user_id: owner.id, actor_membership_id: owner.membership_id, post_operation_id: "history-702", posted_at: now, lines: [{ id: 1702, product_id: 501, product_name: "کالای تست", quantity: 2, unit: "عدد", pack_size: null, base_quantity: 2, unit_price: 105000, line_total: 210000, before_quantity: 5, after_quantity: 3, returned_base_quantity: 0 }] },
+  ]);
+
+  await page.getByRole("tab", { name: "فاکتورهای ثبت‌شده" }).click();
+  await page.getByRole("button",{name:"دریافت PDF"}).first().click();
+  await page.getByRole("button",{name:"A5 عمودی با اعداد درشت"}).click();
+  await expect(page.getByAltText("پیش‌نمایش صفحه اول")).toBeVisible();
+  await page.getByRole("button",{name:"ذخیره تنظیمات"}).click();
+  await expect(page.getByRole("button",{name:/ذخیره شد/})).toBeDisabled();
+  await page.reload();
+  await page.getByRole("tab",{name:"فاکتورهای ثبت‌شده"}).click();
+  await page.getByRole("button",{name:"دریافت PDF"}).last().click();
+  await expect(page.getByRole("radio",{name:"A5",exact:true})).toBeChecked();
+  await expect(page.getByText("۱۹۰٪",{exact:true})).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath("preview.png")});
+  const download = page.waitForEvent("download");
+  await page.getByRole("button",{name:"ذخیره PDF"}).click();
+  const file=await download;
+  const path=await file.path(); const bytes=await import("node:fs/promises").then(fs=>fs.readFile(path!));
+  expect(bytes.toString("latin1")).toContain("/MediaBox [0 0 419.53 595.28]");
+  await file.saveAs(testInfo.outputPath("sample.pdf"));
+  await page.getByRole("button",{name:"دریافت PDF"}).first().click();
+  await page.getByRole("radio",{name:"افقی",exact:true}).click();
+  const landscape = page.waitForEvent("download");
+  await page.getByRole("button",{name:"ذخیره PDF"}).click();
+  const landscapePath = await (await landscape).path();
+  const wide = await import("node:fs/promises").then(fs=>fs.readFile(landscapePath!));
+  expect(wide.toString("latin1")).toContain("/MediaBox [0 0 595.28 419.53]");
 });

@@ -1,3 +1,5 @@
+import { PrintOptions } from "./print-options";
+import type { Layout } from "./invoice-template-pdf";
 import { liveQuery } from "dexie";
 import { productKeys } from "@/features/app/inventory/query/query-keys";
 import { dashboardKeys } from "@/features/app/dashboard/query/dashboard-query-keys";
@@ -565,9 +567,15 @@ export function InvoicesPage() {
       setErrorCode(diagnosticErrorCode(cause));
     } finally { commitInFlight.current = false; setBusy(false); }
   };
-  const runOutput = async (invoice: Invoice, action: OutputAction) => {
+  const [pendingOutput, setPendingOutput] = useState<{invoice: Invoice; action: "print"|"share"|"download"} | null>(null);
+  const [preferences, setPreferences] = useState<{user:number;store:number;layout:Layout}>();
+  const runOutput = async (invoice: Invoice, action: OutputAction, layout?: Layout) => {
+    if (!layout && action !== "spreadsheet" && action !== "link") {
+      setPendingOutput({ invoice, action });
+      return;
+    }
     setOutputBusy(invoice.id); setError(null); setErrorCode(null);
-    try { await invoiceOutput[action](invoice); }
+    try { await invoiceOutput[action](invoice, layout); }
     catch (cause) { setError(userErrorMessage(cause, "ساخت سند انجام نشد.")); setErrorCode(diagnosticErrorCode(cause)); }
     finally { setOutputBusy(null); }
   };
@@ -1091,6 +1099,11 @@ export function InvoicesPage() {
         {title.trim() ? <div><dt>عنوان فاکتور</dt><dd>{title.trim()}</dd></div> : null}
       </dl>
     </div>} onConfirm={() => void commit()}/>
+    {pendingOutput && <PrintOptions {...pendingOutput} initial={preferences && preferences.user === pendingOutput.invoice.local_user_id && preferences.store === pendingOutput.invoice.local_store_id ? preferences.layout : undefined} close={() => setPendingOutput(null)} apply={layout => {
+      if (pendingOutput.invoice.local_user_id && pendingOutput.invoice.local_store_id) setPreferences({user:pendingOutput.invoice.local_user_id,store:pendingOutput.invoice.local_store_id,layout});
+      setPendingOutput(null);
+      void runOutput(pendingOutput.invoice, pendingOutput.action, layout);
+    }} />}
     <ConfirmDialog open={shareDraftOpen} onOpenChange={setShareDraftOpen} title="اشتراک پیش‌نویس" description="این فاکتور هنوز ثبت نهایی نشده است. پیش‌نویس برای مشتری ارسال شود؟" confirmLabel="اشتراک پیش‌نویس" loading={outputBusy !== null} onConfirm={() => { setShareDraftOpen(false); void exportDraft("share"); }}/>
     <ProductImageDialog product={previewProduct} onOpenChange={(open) => { if (!open) setPreviewProduct(null); }} />
     <Dialog.Root open={successInvoice !== null} onOpenChange={(open) => { if (!open) setSuccessInvoice(null); }}><Dialog.Content dir="rtl" maxWidth="520px" className="invoice-success-dialog"><div className="invoice-success-icon"><CheckIcon /></div><Dialog.Title>{successInvoice?.status === "archived" ? "فاکتور روی دستگاه بایگانی شد" : "فاکتور ثبت شد"}</Dialog.Title><Dialog.Description>{successInvoice?.status === "archived" ? "موجودی تغییر نکرده است." : successInvoice?.status === "pending" ? "فاکتور در انتظار همگام‌سازی است." : "نسخهٔ سند را دریافت کنید یا برای مشتری بفرستید."}</Dialog.Description>{successInvoice ? <><div className="invoice-success-summary"><span>{successInvoice.title}</span><b>{toman(successInvoice.total_amount)}</b></div><Flex gap="2" mt="4" wrap="wrap" justify="center" className="invoice-success-actions"><Button variant="soft" className="invoice-success-action invoice-success-action-pdf" onClick={() => void runOutput(successInvoice, "download")} loading={outputBusy === successInvoice.id}><FileTextIcon /> PDF</Button><Button variant="soft" className="invoice-success-action invoice-success-action-print" onClick={() => void runOutput(successInvoice, "print")}><ReaderIcon /> چاپ</Button><Button variant="soft" className="invoice-success-action invoice-success-action-sheet" onClick={() => void runOutput(successInvoice, "spreadsheet")}>اکسل</Button><Button variant="soft" className="invoice-success-action invoice-success-action-share" onClick={() => void runOutput(successInvoice, "share")}><Share2Icon /> ارسال PDF</Button>{successInvoice.status === "accepted" && <Button variant="soft" className="invoice-success-action invoice-success-action-link" onClick={() => void runOutput(successInvoice, "link")}>لینک مشتری (۷ روز)</Button>}</Flex></> : null}<Dialog.Close><Button mt="4" variant="soft" color="red" className="invoice-success-close">بستن</Button></Dialog.Close></Dialog.Content></Dialog.Root>

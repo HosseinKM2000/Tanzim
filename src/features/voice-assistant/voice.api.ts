@@ -107,6 +107,7 @@ export function transcribeVoiceAudio(blob: Blob, filename = "voice.webm"): Promi
   return apiFetch<VoiceTranscribeResponse>("/voice/transcribe", {
     method: "POST",
     formData: form,
+    signal: AbortSignal.timeout?.(90000),
   });
 }
 
@@ -114,6 +115,7 @@ export function sendVoiceCommand(text: string): Promise<VoiceCommandResponse> {
   return apiFetch<VoiceCommandResponse>("/voice/command", {
     method: "POST",
     json: { text },
+    signal: AbortSignal.timeout?.(60000),
   });
 }
 

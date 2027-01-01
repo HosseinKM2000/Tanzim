@@ -57,7 +57,7 @@ function AdminAiUsagePage() {
 
   return (
     <ManagementPage
-      title="مصرف و هزینه هوش مصنوعی و OCR"
+      title="مصرف و هزینه خدمات پردازش و OCR"
       description="پایش زنده سهمیه DongiGPT، مدل فعال خواندن فاکتور و گزارش مصرف و هزینه به تفکیک مدل و فروشگاه."
       icon={CubeIcon}
     >
@@ -79,7 +79,7 @@ function AdminAiUsagePage() {
         {isError ? (
           <Callout.Root color="red">
             <Callout.Icon><ExclamationTriangleIcon /></Callout.Icon>
-            <Callout.Text>دریافت گزارش مصرف هوش مصنوعی ناموفق بود.</Callout.Text>
+            <Callout.Text>دریافت گزارش مصرف خدمات پردازش ناموفق بود.</Callout.Text>
           </Callout.Root>
         ) : null}
 
@@ -196,7 +196,7 @@ function AdminAiUsagePage() {
         </Grid>
 
         <Card size="2">
-          <Heading size="3" mb="3">آخرین درخواست‌های OCR و هوش مصنوعی</Heading>
+          <Heading size="3" mb="3">آخرین درخواست‌های OCR و خدمات پردازش</Heading>
           <Box style={{ overflowX: "auto" }}>
             <Table.Root variant="surface" size="2">
               <Table.Header>

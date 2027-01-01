@@ -1,3 +1,5 @@
+import {planCommand, ActionCard, type Proposal} from "./assistant-actions";
+import {captureSyncAccountContext} from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "@radix-ui/themes";
@@ -24,6 +26,7 @@ import { notifyToast } from "@/shared/lib/notifications/toast";
 import { useOnline } from "@/shared/lib/infrastructure/sync/use-sync-status";
 import { syncService } from "@/shared/lib/infrastructure/sync/sync-service";
 import {
+  getVoiceStatus,
   executeVoiceAction,
   fetchVoiceSpeechBlob,
   sendVoiceCommand,
@@ -78,6 +81,8 @@ const QUICK_PROMPTS: readonly QuickPrompt[] = [
     icon: ReceiptText,
     tone: "green",
   },
+  {id:"backup",label:"نسخه پشتیبان",description:"دانلود روی دستگاه",command:"پشتیبان بگیر",icon:ShieldCheck,tone:"violet"},
+  {id:"label",label:"ساخت برچسب",description:"نام را پیش از ثبت بررسی کنید",command:"برچسب کارت بساز",icon:ReceiptText,tone:"violet"},
   {
     id: "help",
     label: "راهنمای فرمان‌ها",
@@ -150,6 +155,14 @@ export function VoiceAssistantFab() {
   const online = useOnline();
   const [open, setOpen] = useState(false);
   const [inputText, setInputText] = useState("");
+  const [serverSpeech,setServerSpeech]=useState<boolean|null>(null);
+  const [browserSpeech,setBrowserSpeech]=useState(false);
+  useEffect(()=>{
+    if(!open||!online)return;
+    let current=true;
+    getVoiceStatus().then(status=>{if(current)setServerSpeech(status.server_stt_available)}).catch(()=>{if(current)setServerSpeech(null)});
+    return ()=>{current=false};
+  },[open,online]);
   const [recording, setRecording] = useState(false);
   const [requestingMic, setRequestingMic] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -169,7 +182,7 @@ export function VoiceAssistantFab() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+
 
   const latestResult = history[0] ?? null;
 
@@ -271,7 +284,10 @@ export function VoiceAssistantFab() {
     },
   });
 
-  const busy = requestingMic || commandMutation.isPending || executeMutation.isPending;
+  const [proposal,propose]=useState<Proposal|null>(null);
+  const [working,setWorking]=useState(false);
+  const stage=requestingMic?"در انتظار اجازه میکروفون":transcribing?"تبدیل صدا به متن":commandMutation.isPending?"بررسی متن و آماده‌سازی پیشنهاد":executeMutation.isPending||working?"انجام درخواست تأییدشده":"";
+  const busy = working || requestingMic || commandMutation.isPending || executeMutation.isPending;
 
   useEffect(() => {
     if (!open) return;
@@ -282,19 +298,23 @@ export function VoiceAssistantFab() {
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     body.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
-  }, [open, latestResult, commandMutation.isPending]);
+  }, [open, latestResult, stage, proposal]);
 
   const runCommand = (text: string) => {
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean || busy) return;
     if (!online) {
       notifyToast.warning("دستیار صوتی به اتصال اینترنت نیاز دارد.");
       return;
     }
     setLastAttempt(clean);
+    stopSpeaking();
     setCommandError(null);
     setExecuteError(null);
-    commandMutation.mutate(clean);
+    setActivePreview(null);
+    const plan=planCommand(clean)??{kind:"analyze" as const,title:"این متن برای بررسی ارسال شود؟ ثبت تغییرات به تأیید جداگانه نیاز دارد."};
+    propose({plan,text:clean,account:captureSyncAccountContext()});
+    setInputText("");
   };
 
   const runQuickPrompt = (prompt: QuickPrompt) => {
@@ -316,6 +336,7 @@ export function VoiceAssistantFab() {
 
     // Prefer server-side DongiGPT Whisper recording when MediaRecorder is available
     if (
+      !browserSpeech && serverSpeech !== false &&
       typeof navigator !== "undefined" &&
       navigator.mediaDevices?.getUserMedia &&
       typeof MediaRecorder !== "undefined"
@@ -590,7 +611,7 @@ export function VoiceAssistantFab() {
   };
 
   const confirmPreview = () => {
-    if (!online || busy || !activePreview || previewValidationError(activePreview)) return;
+    if (!online || busy || recording || transcribing || !activePreview || previewValidationError(activePreview)) return;
     setExecuteError(null);
     executeMutation.mutate(activePreview);
   };
@@ -598,6 +619,7 @@ export function VoiceAssistantFab() {
   const clearConversation = () => {
     if (recording) cancelActiveCapture();
     stopSpeaking();
+    propose(null);
     setHistory([]);
     setActivePreview(null);
     setInputText("");
@@ -609,6 +631,9 @@ export function VoiceAssistantFab() {
   const handleOpenChange = (nextOpen: boolean) => {
     openRef.current = nextOpen;
     if (!nextOpen) {
+      setBrowserSpeech(false);
+      setActivePreview(null);
+      propose(null);
       cancelActiveCapture();
       stopSpeaking();
     }
@@ -650,13 +675,13 @@ export function VoiceAssistantFab() {
         };
       default:
         return {
-          title: "برای شروع روی میکروفون بزنید",
-          hint: "مثلاً بگویید «۵ تا به موجودی لنت اضافه کن».",
+          title: serverSpeech===false&&!browserSpeech?"تبدیل صدا روی سرور فعال نیست":"برای شروع روی میکروفون بزنید",
+          hint: serverSpeech===false&&!browserSpeech?"می‌توانید دستور را تایپ کنید.":"مثلاً بگویید «۵ تا به موجودی لنت اضافه کن».",
         };
     }
   })();
 
-  const micDisabled = !recording && (!online || transcribing || busy);
+  const micDisabled = !recording && (!online || transcribing || busy || (serverSpeech===false&&!browserSpeech));
   const micLabel = recording
     ? "توقف ضبط و ارسال صدا"
     : transcribing
@@ -676,7 +701,7 @@ export function VoiceAssistantFab() {
         type="button"
         onClick={() => handleOpenChange(true)}
         aria-label="دستیار صوتی تنظیم"
-        title="دستیار صوتی هوشمند تنظیم"
+        title="دستیار صوتی تنظیم"
         className="voice-launcher voice-launcher-button"
       >
         <Mic aria-hidden="true" />
@@ -700,7 +725,7 @@ export function VoiceAssistantFab() {
                     <Dialog.Title className="voice-assistant-title">دستیار صوتی تنظیم</Dialog.Title>
                     <span className="voice-ai-pill">
                       <Sparkles aria-hidden="true" />
-                      هوش مصنوعی فارسی
+                      فارسی
                     </span>
                   </div>
                   <Dialog.Description id="voice-assistant-description" className="sr-only">
@@ -734,12 +759,12 @@ export function VoiceAssistantFab() {
             {!online && (
               <div className="voice-assistant-offline" role="status">
                 <WifiOff aria-hidden="true" />
-                <span>اتصال اینترنت برقرار نیست. برای تبدیل صدا و تحلیل هوشمند، اتصال خود را بررسی کنید.</span>
+                <span>اتصال اینترنت برقرار نیست. برای تبدیل صدا و بررسی دستور، اتصال خود را بررسی کنید.</span>
               </div>
             )}
 
             <div className="voice-assistant-body" ref={bodyRef}>
-              {commandMutation.isPending && <VoiceThinkingCard />}
+              {stage && <VoiceThinkingCard key={stage} stage={stage} />}
               {commandError && !commandMutation.isPending && (
                 <VoiceErrorCard
                   message={commandError}
@@ -748,7 +773,7 @@ export function VoiceAssistantFab() {
                 />
               )}
 
-              {latestResult ? (
+              {proposal ? <ActionCard key={proposal.text} proposal={proposal} analyze={()=>{propose(null);commandMutation.mutate(proposal.text)}} working={working} setWorking={setWorking} close={()=>propose(null)} done={()=>handleOpenChange(false)} /> : stage ? null : latestResult ? (
                 <>
                   <VoiceResultCard
                     result={latestResult}
@@ -768,9 +793,36 @@ export function VoiceAssistantFab() {
               ) : !commandMutation.isPending && !commandError ? (
                 <WelcomePanel disabled={promptsDisabled} onSelectPrompt={runQuickPrompt} />
               ) : null}
+              {latestResult && !stage && !proposal && !activePreview && !commandError && (
+                <div className="voice-composer__chips" role="group" aria-label="دستورهای سریع">
+                  <strong>دستورهای پیشنهادی</strong>
+                  {QUICK_PROMPTS.map((prompt) => {
+                    const PromptIcon = prompt.icon;
+                    return (
+                      <button
+                        key={prompt.id}
+                        type="button"
+                        className="voice-chip"
+                        data-tone={prompt.tone}
+                        disabled={promptsDisabled}
+                        onClick={() => runQuickPrompt(prompt)}
+                      >
+                        <PromptIcon aria-hidden="true" />
+                        {prompt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <footer className="voice-composer">
+              {serverSpeech===false && !recording && !stage && <div className="voice-speech-choice">
+                {getSpeechRecognitionCtor()?<label>
+                  <input type="checkbox" checked={browserSpeech} onChange={e=>setBrowserSpeech(e.target.checked)}/>
+                  استفاده از تشخیص گفتار مرورگر (ممکن است صدا به سرویس مرورگر ارسال شود)
+                </label>: "تبدیل صدا در دسترس نیست. دستور را تایپ کنید."}
+              </div>}
               <div className="voice-composer__voice" data-state={voiceState}>
                 <button
                   type="button"
@@ -812,9 +864,14 @@ export function VoiceAssistantFab() {
                 }}
               >
                 <MessageSquareText className="voice-composer__input-icon" aria-hidden="true" />
-                <input
-                  ref={inputRef}
-                  type="text"
+                <textarea
+                  rows={1}
+                  onKeyDown={event=>{
+                    if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){
+                      event.preventDefault();
+                      if(!sendDisabled)submitText();
+                    }
+                  }}
                   value={inputText}
                   onChange={(event) => setInputText(event.target.value)}
                   placeholder="یا دستور را اینجا بنویسید…"
@@ -839,26 +896,7 @@ export function VoiceAssistantFab() {
                 </button>
               </form>
 
-              {history.length > 0 ? (
-                <div className="voice-composer__chips" aria-label="دستورهای سریع">
-                  {QUICK_PROMPTS.map((prompt) => {
-                    const PromptIcon = prompt.icon;
-                    return (
-                      <button
-                        key={prompt.id}
-                        type="button"
-                        className="voice-chip"
-                        data-tone={prompt.tone}
-                        disabled={promptsDisabled}
-                        onClick={() => runQuickPrompt(prompt)}
-                      >
-                        <PromptIcon aria-hidden="true" />
-                        {prompt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
+              {!history.length && (
                 <p className="voice-composer__hint">
                   <ShieldCheck aria-hidden="true" />
                   هر تغییر فقط پس از تأیید شما در انبار ثبت می‌شود.

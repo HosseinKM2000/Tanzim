@@ -2,15 +2,15 @@ import { apiFetch } from "@/shared/api/client";
 import { toast } from "sonner";
 import { assertSyncAccountCurrent } from "@/shared/lib/infrastructure/sync/sync-account-context";
 import { buildInvoiceDocument, invoiceFileName } from "./invoice-document";
-import { createInvoicePdf, renderInvoicePages } from "./invoice-template-pdf";
+import { dimensions, standard, createInvoicePdf, renderInvoicePages } from "./invoice-template-pdf";
 import type { Invoice } from "./types";
 
 function customerDocument(invoice: Invoice) {
   return buildInvoiceDocument(invoice);
 }
-async function pdf(invoice: Invoice) {
+async function pdf(invoice: Invoice, layout = standard) {
   const document = customerDocument(invoice);
-  const file = await createInvoicePdf(document);
+  const file = await createInvoicePdf(document, layout);
   assertSyncAccountCurrent(document.account);
   return { document, file };
 }
@@ -53,30 +53,33 @@ export const invoiceOutput = {
     await navigator.clipboard.writeText(url);
     toast.success("لینک هفت‌روزهٔ مشتری کپی شد.");
   },
-  async download(invoice: Invoice) {
-    const { document, file } = await pdf(invoice);
+  async download(invoice: Invoice, layout = standard) {
+    const { document, file } = await pdf(invoice, layout);
     const url = URL.createObjectURL(file); const anchor = window.document.createElement("a");
     anchor.href = url; anchor.download = invoiceFileName(document); anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
   },
-  async share(invoice: Invoice) {
-    const { document, file } = await pdf(invoice);
+  async share(invoice: Invoice, layout = standard) {
+    const { document, file } = await pdf(invoice, layout);
     if (!navigator.share || !navigator.canShare?.({ files: [file] })) throw new Error("اشتراک‌گذاری فایل در این دستگاه پشتیبانی نمی‌شود؛ PDF را دریافت کنید.");
     try { await navigator.share({ files: [file], title: document.title }); }
     catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; }
   },
-  async print(invoice: Invoice) {
+  async print(invoice: Invoice, layout = standard) {
     const document = customerDocument(invoice);
-    const pages = await renderInvoicePages(document);
+    const pages = await renderInvoicePages(document, layout);
+    const [width,height] = dimensions(layout);
     assertSyncAccountCurrent(document.account);
     const images = pages.map((page) => `<img alt="" src="${page.toDataURL("image/png")}">`).join("");
     const frame = window.document.createElement("iframe"); frame.hidden = true; window.document.body.append(frame);
     frame.contentDocument!.write(`<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8"><style>
-      @page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}img{display:block;width:210mm;height:297mm;object-fit:fill;break-after:page}img:last-child{break-after:auto}
+      @page{size:${width}mm ${height}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}img{display:block;width:${width}mm;height:${height}mm;object-fit:fill;break-after:page}img:last-child{break-after:auto}
     </style></head><body>
       ${images}
     </body></html>`);
     frame.contentDocument!.close(); assertSyncAccountCurrent(document.account);
     frame.contentWindow?.addEventListener("afterprint", () => frame.remove(), { once: true });
-    setTimeout(() => { frame.contentWindow?.focus(); frame.contentWindow?.print(); }, 100);
+    await Promise.all(Array.from(frame.contentDocument!.images, image => image.decode()));
+    assertSyncAccountCurrent(document.account);
+    frame.contentWindow?.focus(); frame.contentWindow?.print();
   },
 };

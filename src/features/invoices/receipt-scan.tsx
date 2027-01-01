@@ -75,7 +75,7 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
     <Dialog.Trigger><Button type="button" variant="soft" className="invoice-receipt-scan-trigger"><ScanLine size={16} /> {label}</Button></Dialog.Trigger>
     <Dialog.Content dir="rtl" maxWidth="460px"><Dialog.Title>{label}</Dialog.Title>
       <Dialog.Description>
-        عکس فاکتور {type === "sale" ? "فروش" : "خرید"} را با دوربین بگیرید یا از گالری انتخاب کنید تا هوش مصنوعی تنظیم اقلام، تعداد و قیمت‌ها را استخراج کند.
+        عکس فاکتور {type === "sale" ? "فروش" : "خرید"} را با دوربین بگیرید یا از گالری انتخاب کنید تا تنظیم اقلام، تعداد و قیمت‌ها را استخراج کند.
       </Dialog.Description>
       <Flex direction="column" gap="3" mt="4">
         <input ref={cameraRef} aria-label="گرفتن عکس فاکتور" type="file" accept="image/*" capture="environment" hidden disabled={busy} onChange={e => { const next = e.target.files?.[0]; if (next) setFiles((current) => [...current, next].slice(0, OCR_MAX_PAGES)); setPreview(null); }} />
@@ -87,7 +87,7 @@ export function ReceiptScan({ type, onRead }: { type: "purchase" | "sale"; onRea
         {files.length > 0 && <Text size="2" color="gray">{files.length.toLocaleString("fa-IR")} صفحه: {files.map((item) => item.name).join("، ")}</Text>}
         <label>واحد پول سند <SelectInput value={currency} disabled={busy} onValueChange={value => { setCurrency(value); setPreview(null); }} options={[{ value: "auto", label: "تشخیص خودکار" }, { value: "rial", label: "ریال" }, { value: "toman", label: "تومان" }]} /></label>
         {error && <Text color="red" role="alert">{error}</Text>}
-        <Button type="button" loading={busy} disabled={!files.length || busy} onClick={() => void scan()}>ارسال و خواندن با هوش مصنوعی</Button>
+        <Button type="button" loading={busy} disabled={!files.length || busy} onClick={() => void scan()}>ارسال و خواندن فاکتور</Button>
         {preview && <Flex direction="column" gap="2">
           {type === "sale" && preview.buyer_name ? <Text size="2">خریدار: {preview.buyer_name}</Text> : null}
           {ocrTotalsMismatch({ printed_total: preview.printed_total ?? null, calculated_total: preview.calculated_total ?? 0 }) ? <Text color="amber" size="2">جمع ردیف‌ها با جمع کل فاکتور یکی نیست.</Text> : null}

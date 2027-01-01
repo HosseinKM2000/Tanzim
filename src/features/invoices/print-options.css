@@ -1,0 +1,56 @@
+.radix-themes .rt-DialogContent.invoice-layout-dialog {
+  --edge: clamp(16px, 4vmin, 48px);
+  position: fixed !important;
+  inset: 0 !important;
+  margin: auto !important;
+  transform: none !important;
+  width: min(760px, calc(100dvw - 2 * var(--edge))) !important;
+  height: fit-content;
+  max-height: calc(100dvh - 2 * var(--edge)) !important;
+  padding: clamp(14px, 2.5vmin, 24px) !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.invoice-layout-dialog .invoice-layout-body {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-block: 12px;
+  padding: 6px 10px;
+}
+.invoice-layout-dialog .invoice-layout-actions {
+  flex: none;
+  border-top: 1px solid var(--gray-a5);
+  padding-top: 12px;
+}
+@media (max-height: 480px) {
+  .invoice-layout-dialog .rt-Heading {
+    margin-bottom: 0 !important;
+  }
+  .invoice-layout-dialog .invoice-layout-body {
+    margin-block: 6px;
+  }
+}
+@media (max-width: 360px) {
+  .invoice-layout-dialog .invoice-layout-body {
+    padding-inline: 4px;
+  }
+  .invoice-layout-body .rt-SegmentedControlItem {
+    padding-inline: 4px;
+    min-width: 0;
+  }
+  .invoice-layout-body .rt-Flex {
+    min-width: 0;
+  }
+}
+.invoice-layout-body .rt-SegmentedControlRoot {
+  min-width: 0;
+}
+@media (max-width: 360px) {
+  .invoice-layout-body .rt-SegmentedControlRoot {
+    --segmented-control-item-padding-x: 3px;
+    font-size: 12px;
+  }
+}

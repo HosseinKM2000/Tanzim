@@ -1,3 +1,4 @@
+import {useEffect,useState} from "react";
 import {
   ArrowLeft,
   AudioLines,
@@ -168,7 +169,7 @@ export function VoiceResultCard({
               <strong>دستیار تنظیم</strong>
               <span className="voice-source-pill" data-source={result.source}>
                 {result.source === "dongigpt" ? <Sparkles aria-hidden="true" /> : <Zap aria-hidden="true" />}
-                {result.source === "dongigpt" ? "هوش مصنوعی" : "پردازش سریع"}
+                {result.source === "dongigpt" ? "پاسخ دستیار" : "پردازش سریع"}
               </span>
             </div>
             <span className="voice-result__store">
@@ -591,15 +592,17 @@ function VoicePreviewPanel({
   );
 }
 
-export function VoiceThinkingCard() {
+export function VoiceThinkingCard({stage="بررسی دستور"}:{stage?:string}) {
+  const [elapsed,tick]=useState(0);
+  useEffect(()=>{const timer=setInterval(()=>tick(n=>n+1),1000);return ()=>clearInterval(timer)},[]);
   return (
     <article className="voice-result voice-result--thinking" role="status" aria-live="polite">
       <span className="voice-thinking__avatar" aria-hidden="true">
         <AudioLines />
       </span>
       <div className="voice-thinking__copy">
-        <strong>در حال بررسی دستور شما…</strong>
-        <span>دستیار دارد موجودی و فرمان شما را بررسی می‌کند.</span>
+        <strong>{stage}…</strong>
+        <span>{elapsed>=12?"این مرحله بیشتر از معمول طول کشیده است. ":""}<bdi aria-hidden="true">{elapsed.toLocaleString("fa-IR")} ثانیه</bdi><progress aria-label={stage}/></span>
       </div>
       <span className="voice-thinking__dots" aria-hidden="true">
         <i />
