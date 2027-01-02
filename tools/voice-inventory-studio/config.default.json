@@ -1,0 +1,14 @@
+{
+  "provider": "dongi_multimodal",
+  "dongiChatUrl": "https://api.chat.dongigpt.ir/api/v1/public/chat",
+  "dongiLocalChatUrl": "http://127.0.0.1:8031/api/v1/public/chat",
+  "useLocalFallback": false,
+  "dongiSttUrl": "https://api.chat.dongigpt.ir/api/v1/public/transcribe",
+  "dongiToken": "",
+  "dongiModel": "netarz-gemini-3.1-flash-lite",
+  "geminiModel": "gemini-2.5-flash",
+  "industryContext": "لوازم یدکی خودرو (پژو، سمند، پراید، ۲۰۶، XU7P و قطعات مصرفی)",
+  "unitPlacement": "description",
+  "batchSize": 4,
+  "convertAudioWithFfmpeg": true
+}

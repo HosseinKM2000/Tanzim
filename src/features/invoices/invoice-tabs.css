@@ -1,0 +1,30 @@
+.invoice-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .3rem;
+  margin-block: .65rem 1rem;
+  padding: .3rem;
+  border: 1px solid var(--gray-a6);
+  border-radius: .8rem;
+  background: var(--color-panel-solid);
+}
+
+.invoice-tabs [role="tab"] {
+  min-width: 0;
+  min-height: 2.8rem;
+  padding-inline: .35rem;
+  border-radius: .55rem;
+  font-weight: 700;
+  white-space: normal;
+  text-align: center;
+}
+
+.invoice-tabs .rt-TabsTriggerInner { display: inline-flex; align-items: center; gap: .35rem; }
+
+.invoice-tabs [role="tab"][aria-selected="true"] {
+  background: var(--amber-a4);
+  color: var(--amber-11);
+}
+
+.invoice-tabs svg { flex: 0 0 1rem; }
+.invoice-editor-tab[hidden] { display: none; }

@@ -1,0 +1,31 @@
+check_id,scope,status,evidence_or_blocker
+TZ-CAT-CON-0001,metadata_staging,PASS,PK 241 linked to family 1:auto-connectors
+TZ-CAT-CON-0002,metadata_staging,PASS,PK 242 linked to family 1:auto-connectors
+TZ-CAT-CON-0003,metadata_staging,PASS,PK 243 linked to family 1:auto-connectors
+TZ-CAT-CON-0004,metadata_staging,PASS,PK 244 linked to family 1:auto-connectors
+TZ-CAT-CON-0005,metadata_staging,BLOCKED,TITLE_NEEDS_RECHECK; metadata PK 245 staged but not certified
+TZ-CAT-CON-0006,metadata_staging,PASS,PK 246 linked to family 1:auto-connectors
+TZ-CAT-CON-0007,metadata_staging,PASS,PK 247 linked to family 1:auto-connectors
+TZ-CAT-CON-0008,metadata_staging,PASS,PK 248 linked to family 1:auto-connectors
+TZ-CAT-CON-0009,metadata_staging,BLOCKED,TITLE_NEEDS_RECHECK; metadata PK 249 staged but not certified
+TZ-CAT-CON-0010,metadata_staging,PASS,PK 250 linked to family 1:auto-connectors
+TZ-CAT-CON-0011,metadata_staging,PASS,PK 251 linked to family 1:auto-connectors
+TZ-CAT-CON-0012,metadata_staging,PASS,PK 252 linked to family 1:auto-connectors
+TZ-CAT-CON-0013,metadata_staging,PASS,PK 253 linked to family 1:auto-connectors
+TZ-CAT-CON-0014,metadata_staging,PASS,PK 254 linked to family 1:auto-connectors
+TZ-CAT-CON-0015,metadata_staging,PASS,PK 255 linked to family 1:auto-connectors
+TZ-CAT-CON-0016,metadata_staging,PASS,PK 256 linked to family 1:auto-connectors
+TZ-CAT-CON-0017,metadata_staging,PASS,PK 257 linked to family 1:auto-connectors
+TZ-CAT-CON-0018,metadata_staging,PASS,PK 258 linked to family 1:auto-connectors
+TZ-CAT-CON-0019,metadata_staging,PASS,PK 259; exact product name verified in PostgreSQL
+TZ-CAT-CON-0020,metadata_staging,PASS,PK 260 linked to family 1:auto-connectors
+T0-ZIP,source_integrity,PASS,SHA-256 ad728eae471344a5a76806c0217c6d3f7e1788bcae7f958cdf4bfe13c95e46e1; 20 records and 50 manifest files verified
+T1-DRYRUN,dry_run,PASS,20 new before staging and zero database deltas
+T1-IDEMPOTENCY,idempotency,PASS,second run 0 new 20 reuse 0 conflict and zero deltas
+T1-NO-FANOUT,operational_safety,PASS,inventory categories labels invoices sync operations releases pointers and media all delta zero
+T2-CUSTOMER-API,online_catalog,PASS,authenticated industry 25 cursor page returned 20 items and included PK 259
+T2-FAMILY,family_membership,PASS,one industry-scoped family auto-connectors with 20 links
+T3-MEDIA,reference_media,BLOCKED,20 of 20 public reuse rights NOT_VERIFIED; no media ingested
+T3-RELEASE,publication,BLOCKED,current release pointer remains empty by instruction
+T4-OFFLINE,offline_family,BLOCKED,no approved immutable release or media manifest exists for this batch
+T5-PHYSICAL,device_validation,BLOCKED,no physical mobile device attached in this run
